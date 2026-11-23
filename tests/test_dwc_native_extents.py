@@ -6,6 +6,7 @@ production provider. The AC ABI rejection regression remains separate.
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
 
 import test_shared_provider_native as provider
 
@@ -109,6 +110,10 @@ int main(void){
             if relative in native.LIBC_DECLARATIONS:
                 expected = native.native_libc(relative, expected)
             expected = native.dwc_native_callback_abi(relative, expected)
+            if relative == native.native_network.HTTP_SOURCE:
+                expected = native.native_network.http(original, expected)
+            if relative == 'lib/NitroDWC/src/auth_request.c':
+                expected = native.native_network.auth_fields(expected, native.replace)
             actual = native.adapt(relative, original, GAME)
             self.assertEqual(actual, expected)
             source = self.work / (relative.rsplit('/', 1)[1])
@@ -137,7 +142,11 @@ int main(void){
             text = native.adapt(relative, (GAME / relative).read_text(), GAME)
             functions += ''.join(provider.block(text, start) for start in starts)
         relative = 'lib/NitroDWC/src/ap_connect_control.c'
-        ac = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        # Retain this original DS allocation/cleanup layout regression. The
+        # production host attachment replaces the public AC entry points; its
+        # lifecycle is exercised separately by native_access.
+        with patch.object(native.native_network, 'access', side_effect=lambda relative, original, text: text):
+            ac = native.adapt(relative, (GAME / relative).read_text(), GAME)
         declarations = ''
         for name in ('Ctx', 'Globals', 'InitParam'):
             begin = ac.index('typedef struct ' + name + ' {')

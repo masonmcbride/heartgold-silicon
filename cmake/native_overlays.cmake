@@ -234,6 +234,19 @@ target_sources(hg_dwc_main PRIVATE ${hg_dwc_download_outputs})
 target_link_libraries(heartgold PRIVATE hg_dwc_main)
 target_sources(hg_dwc_main PRIVATE
     "${native_root}/lib/NitroDWC/src/net_common.c")
+target_sources(hg_dwc_main PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/native_access.c")
+target_include_directories(hg_dwc_main PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
+add_executable(test_native_access tests/test_native_access.c
+    hardware_drivers/wireless/native_access.c)
+target_compile_definitions(test_native_access PRIVATE "$<TARGET_PROPERTY:heartgold_main,COMPILE_DEFINITIONS>")
+target_include_directories(test_native_access PRIVATE
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless"
+    "$<TARGET_PROPERTY:heartgold_main,INCLUDE_DIRECTORIES>")
+target_link_libraries(test_native_access PRIVATE nitro_config)
+target_compile_options(test_native_access PRIVATE -UNDEBUG
+    "-idirafter${PROJECT_SOURCE_DIR}/upstream/pokeheartgold/lib/include")
+add_dependencies(test_native_access heartgold_native_headers)
+add_test(NAME native_access COMMAND test_native_access)
 
 
 set(hg_ovy0_wifi_source "${native_root}/src/wifi_connection.c")

@@ -211,6 +211,7 @@ def emit_reviewed(blocks):
         elif b['section'] not in seen_sections: lines.append('.p2align 2')
         seen_sections.add(b['section'])
         if b['public']: lines.append('.globl _'+b['symbol'])
+        if b.get('alias_owner'): lines.append('.alt_entry _'+b['symbol'])
         lines.append('_'+b['symbol']+':')
         for kind,value in b['native_items']:
             if b['section']=='__bss': lines.append('.space '+str(len(value)))

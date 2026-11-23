@@ -108,6 +108,7 @@ add_custom_target(fx_constants DEPENDS "${fx_header}")
 
 # --- 6. Native host services --------------------------------------------------
 add_library(native_host STATIC hardware_drivers/cartridge.c hardware_drivers/backup.c hardware_drivers/os/os.c hardware_drivers/wireless/mb_native.c)
+target_sources(native_host PRIVATE hardware_drivers/wireless/native_network.c)
 target_include_directories(native_host PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
 target_include_directories(native_host PUBLIC "${ntr_source}/include")
 target_link_libraries(native_host PUBLIC "${COREFOUNDATION}")
@@ -129,6 +130,12 @@ target_include_directories(nitro_config INTERFACE "${PROJECT_SOURCE_DIR}/hardwar
 enable_language(OBJCXX)
 find_library(HG_METAL_FRAMEWORK Metal REQUIRED)
 find_library(HG_FOUNDATION_FRAMEWORK Foundation REQUIRED)
+find_library(HG_SECURITY_FRAMEWORK Security REQUIRED)
+target_sources(native_host PRIVATE hardware_drivers/wireless/native_http.mm hardware_drivers/wireless/native_http_trust.mm)
+target_sources(native_host PRIVATE hardware_drivers/wireless/local_plaza_join.mm)
+set_source_files_properties(hardware_drivers/wireless/local_plaza_join.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+set_source_files_properties(hardware_drivers/wireless/native_http.mm hardware_drivers/wireless/native_http_trust.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+target_link_libraries(native_host PUBLIC "${HG_FOUNDATION_FRAMEWORK}" "${HG_SECURITY_FRAMEWORK}")
 find_library(HG_APPKIT_FRAMEWORK AppKit REQUIRED)
 find_library(HG_AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
 add_library(hg_desktop STATIC hardware_drivers/os/desktop.mm)
@@ -243,6 +250,7 @@ ntr_library(ntr_sim_state
     "${ntr_source}/libraries/sim/src/sim_g3_CommandProcessor.cpp"
     "${PROJECT_SOURCE_DIR}/hardware_drivers/firmware/pxi.c"
     hardware_drivers/firmware/nvram.c)
+target_sources(ntr_sim_state PRIVATE hardware_drivers/wireless/native_wireless.c)
 # Original ARM7 sound sequencer, reused by the native PXI service.
 # Preserve SSEQ execution rather than substituting sound-command stubs.
 target_sources(ntr_sim_state PRIVATE
@@ -306,6 +314,7 @@ target_link_libraries(test_qsort PRIVATE ntr_math)
 target_compile_options(test_qsort PRIVATE -UNDEBUG)
 add_test(NAME native_qsort COMMAND test_qsort)
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+include("${PROJECT_SOURCE_DIR}/cmake/native_wvr_arm7.cmake")
 option(HEARTGOLD_TRACE_BUILD "Record individual Make rule wall intervals" OFF)
 add_test(NAME build_trace_observation COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_build_trace.py" --build "${PROJECT_BINARY_DIR}/trace-tests")

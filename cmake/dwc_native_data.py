@@ -246,6 +246,10 @@ def make(game, abi):
         blocks[-1]['native_items']=[('bytes',bytes(size-position))];blocks[-1]['bytes']=bytes(size-position)
         owner=owners[source[:-2]+'.o'][0]
         if owner not in result: raise ValueError('Unverified BSS owner')
+        if name in ('gDwcNetCheckState', 'gDwcAuthState'):
+            # Member labels must stay in the owner's Mach-O atom. Otherwise
+            # ld may reorder them independently even within one source object.
+            for block in blocks[1:]: block['alias_owner'] = name
         blocks[0]['alignment']=8; result[owner].extend(blocks)
         reports.append(dict(source=source,owner=owner,bss=name,original_size=guest_size,native_size=size,
                             original_aliases=original,native_aliases=aliases))
@@ -329,8 +333,8 @@ BULK_STORAGE_MANIFEST = (
 
 def bulk_storage_blocks(result):
     names = json.loads(BULK_STORAGE_MANIFEST.read_text())
-    if len(names) != 214 or len(set(names)) != 214:
-        raise ValueError("Bulk admission manifest must contain 214 unique symbols")
+    if len(names) != 209 or len(set(names)) != 209:
+        raise ValueError("Bulk admission manifest must contain 209 unique symbols")
 
     wanted = set(names)
     selected = [
@@ -339,7 +343,7 @@ def bulk_storage_blocks(result):
     ]
 
     found = [block["symbol"] for block in selected]
-    if len(found) != 214 or set(found) != wanted:
+    if len(found) != 209 or set(found) != wanted:
         raise ValueError(
             "Bulk admission does not match original OVY_0 records: "
             + repr(sorted(wanted - set(found)))
@@ -369,7 +373,7 @@ def frontier_storage_blocks(result):
     names = manifest["symbols"]
     expected = manifest["expected_count"]
 
-    if expected != 632 or len(names) != expected or len(set(names)) != expected:
+    if expected != 637 or len(names) != expected or len(set(names)) != expected:
         raise ValueError("Invalid frontier manifest cardinality")
 
     wanted = set(names)

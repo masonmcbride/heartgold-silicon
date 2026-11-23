@@ -1,6 +1,6 @@
 {
   "owner": "OVY_0",
-  "expected_count": 632,
+  "expected_count": 637,
   "symbols": [
     "DWCi_AC_ChannelOptionTable",
     "DWCi_AC_FreeSpotSsid",
@@ -17,6 +17,8 @@
     "DWCi_Beacon_Rc4KeyPrefix",
     "NNMagicData",
     "gDwcAuthState",
+    "ov00_0221A69C",
+    "ov00_0221A6A0",
     "gDwcBase64Alphabet",
     "gDwcCaBaltimoreCyberTrustRoot",
     "gDwcCaBaltimoreCyberTrustRootExponent",
@@ -60,6 +62,9 @@
     "gDwcLogin",
     "gDwcMonthNames",
     "gDwcNetCheckState",
+    "ov00_0221A6BC",
+    "ov00_0221A6D0",
+    "ov00_0221A6EC",
     "gDwcRootCaList",
     "gDwcSecretKey",
     "gDwcServerPickWeights",

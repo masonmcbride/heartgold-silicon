@@ -15,6 +15,10 @@ _batch_spec = importlib.util.spec_from_file_location("native_coordinated", Path(
 coordinated = importlib.util.module_from_spec(_batch_spec)
 _batch_spec.loader.exec_module(coordinated)
 
+_network_spec = importlib.util.spec_from_file_location("native_network_adapt", Path(__file__).with_name("native_network_adapt.py"))
+native_network = importlib.util.module_from_spec(_network_spec)
+_network_spec.loader.exec_module(native_network)
+
 
 def replace(text, old, new, count=1):
     found = text.count(old)
@@ -192,6 +196,25 @@ def dwc_native_callback_abi(relative, text):
         if not count:
             raise ValueError('DWC named callback calls changed: ' + relative)
         text = text.replace('->free(sStr_', '->free((uintptr_t)sStr_')
+    # Original DWCi_ProcessAuth passes login->token/challenge back into
+    # DWCi_GPConnect. The original unconditional strcpy then aliases its
+    # source and destination, which macOS fortified libc correctly traps.
+    # Preserve distinct-buffer copies and all original login state changes.
+    if relative == 'lib/NitroDWC/src/dwc_login.c':
+        for field, argument in (('token', 'token'),
+                                ('challenge', 'challenge')):
+            original = (
+                f'strcpy(gDwcLogin.state->{field}, {argument});'
+            )
+            replacement = (
+                f'if (gDwcLogin.state->{field} != {argument}) '
+                f'{original}'
+            )
+            if text.count(original) != 1:
+                raise ValueError(
+                    'DWC GPConnect copy invariant changed: ' + field
+                )
+            text = text.replace(original, replacement, 1)
     if relative in ('lib/NitroDWC/src/net_common.c', 'lib/NitroDWC/src/dwc_login.c'):
         text = text.replace('(NasAllocFunc)DWC_Alloc', 'DWC_Alloc')
         text = text.replace('(NasFreeFunc)DWC_Free', 'DWC_Free')
@@ -589,7 +612,10 @@ MAIN_NATIVE_SOURCES += ("src/pokepic.c",)
 
 MAIN_NATIVE_SOURCES += ("lib/src/spl_draw_ptcl.c",)
 MAIN_NATIVE_SOURCES += ('src/font_sprite.c',)
+MAIN_NATIVE_SOURCES += tuple(native_network.PINS)
+MAIN_NATIVE_SOURCES += ('lib/NitroWiFi/src/wcm.c',)
 MAIN_NATIVE_SOURCES += ('src/sound.c',)
+MAIN_NATIVE_SOURCES += ('src/communication_core.c',)
 MAIN_NATIVE_SOURCES += ('lib/NitroSystem/src/g2d_softsprite.c',)
 OVERLAY_NATIVE_SOURCES = ("src/global_terminal/global_terminal_socket.c",) + tuple(path for path in LIBC_DECLARATIONS if not path.endswith(".h")) + ("src/wifi_setup/wifi_setup_share.c",) + tuple(QSORT_DECLARATIONS) + ("lib/NitroDWC/src/http_engine_request.c", "src/voice_chat.c", "lib/libVCT/src/vct_packet_buffer.c") + tuple(PRIVATE_FUNCTIONS) + COMPILER_NATIVE_SOURCES
 OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(OVERLAY_NATIVE_SOURCES + tuple(p for p in coordinated.SOURCES if not p.endswith(".h"))))
@@ -620,6 +646,38 @@ def native_libc(relative, text):
     headers = '#include <stdio.h>\n#include <string.h>\n'
     if relative == "src/lobby/ppw_lobby.cpp":
         headers += '#include <cstring>\n'
+    if relative == "src/lobby/lobby_channel_map_insert_node.cpp":
+        # HG_NATIVE_CHANNEL_NODE_ABI_V3
+        for old, new in (
+            ("    u32 w[3];", "    u32 w[4];"),
+            ("    u32 w[6];", "    uintptr_t w[6];"),
+        ):
+            if text.count(old) != 1:
+                raise ValueError("Channel-node layout source drift: " + old)
+            text = text.replace(old, new, 1)
+
+        anchor = 'extern "C" void LobbyTree_InsertRebalance(Node *n, Node *root);'
+        if text.count(anchor) != 1:
+            raise ValueError("Channel-node assertion anchor changed")
+        checks = """
+static_assert(sizeof(String) == 16, "native string");
+static_assert(sizeof(Set) == 24, "native user set");
+static_assert(offsetof(Set, root) == 8, "set root");
+static_assert(offsetof(Set, first) == 16, "set first");
+static_assert(sizeof(Blob) == 48, "native callbacks");
+static_assert(offsetof(Value, a) == 16, "enumerated flag");
+static_assert(offsetof(Value, set) == 24, "user set");
+static_assert(offsetof(Value, b) == 48, "user limit");
+static_assert(offsetof(Value, c) == 56, "callbacks");
+static_assert(sizeof(Value) == 104, "channel entry");
+static_assert(offsetof(Node, value) == 24, "node value");
+static_assert(sizeof(Node) == 128, "channel node");
+static_assert(offsetof(Tree, root) == 8, "map root");
+static_assert(offsetof(Tree, xC) == 24, "map first");
+"""
+        text = '#include <stddef.h>\n#include <stdint.h>\n' + text
+        text = text.replace(anchor, checks + '\n' + anchor, 1)
+
     return headers + text
 
 
@@ -756,6 +814,8 @@ OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(OVERLAY_NATIVE_SOURCES + ('src/appl
 OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(OVERLAY_NATIVE_SOURCES + DWC_ABI_SOURCES))
 OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(OVERLAY_NATIVE_SOURCES + (
     'src/application/main_menu/main_menu_shared.c',
+    'src/application/main_menu/main_menu.c',
+    'src/application/main_menu/mystery_gift_app.c',
     'src/application/main_menu/agb_cartridge.c',
 )))
 
@@ -838,7 +898,140 @@ def adapt_battle_background_vram(text):
     return 'extern u8 s_HW_BG_VRAM[0x80000];\nextern u8 s_HW_OBJ_VRAM[0x40000];\n' + text
 
 
+
+def hg_unique_profile_helpers(text):
+    # HG_PPW_PROFILE_ODR_V1
+    # Isolate the original C++ helpers from unrelated global Map/It
+    # definitions. Do not change the exported C function or algorithm.
+    import re as _re
+
+    declarations = (
+        "struct Map {",
+        "struct Tree {",
+        "struct Node {",
+        "struct It {",
+        "struct Value {",
+        "struct Pred {",
+        "struct Holder {",
+    )
+    for declaration in declarations:
+        if text.count(declaration) != 1:
+            raise ValueError("Profile helper declaration changed: " + declaration)
+
+    names = (
+        "Map", "Tree", "Node", "It", "Value",
+        "Pred", "Holder", "Pmf", "FindIfNot",
+    )
+    for name in names:
+        text, count = _re.subn(
+            r"\b" + name + r"\b",
+            "HG_PPWProfile_" + name,
+            text,
+        )
+        if not count:
+            raise ValueError("Missing profile helper: " + name)
+
+    anchor = (
+        'extern "C" BOOL PPWLobbyPlayers_AllHaveProfiles('
+        'HG_PPWProfile_Map *m);'
+    )
+    if text.count(anchor) != 1:
+        raise ValueError("Exported player readiness declaration changed")
+
+    checks = """
+static_assert(sizeof(HG_PPWProfile_It) == 8, "iterator width");
+static_assert(sizeof(HG_PPWProfile_Node) == 32, "node width");
+static_assert(offsetof(HG_PPWProfile_Node, value) == 24, "player pointer");
+static_assert(offsetof(HG_PPWProfile_Tree, header) == 8, "tree header");
+static_assert(offsetof(HG_PPWProfile_Map, tree) == 8, "map tree");
+static_assert(sizeof(HG_PPWProfile_Pmf) == 16, "member pointer ABI");
+"""
+    return (
+        "#include <stddef.h>\n"
+        + text.replace(anchor, checks + "\n" + anchor, 1)
+    )
+
+
 def _adapt(relative, text, root):
+    if relative == "src/lobby/ppw_lobby_players_all_have_profiles.cpp":
+        return hg_unique_profile_helpers(text)
+
+
+    if relative == "src/stats_upload.c":
+        text = native_libc(relative, text)
+        anchor = '#include "dwc/stats_upload_internal.h"'
+        assert text.count(anchor) == 1
+
+        return text.replace(
+            anchor,
+            "#define gStatsUploadServer HG_NativeStatsUploadServer\n"
+            "#define gStatsUpload HG_NativeStatsUpload\n"
+            + anchor + "\n\n"
+            "char *HG_NativeStatsUploadServer = NULL;\n"
+            "StatsUpload HG_NativeStatsUpload = { .state = STATS_UPLOAD_STOPPED };\n"
+            "#define gStatsUploadGameName (HG_NativeStatsUpload.gameName)\n"
+            "#define gStatsUploadSecretKey (HG_NativeStatsUpload.secretKey)\n"
+        )
+
+
+
+    if str(relative) == "src/lobby/ppw_lobby_players_set_self.cpp":
+        return r"""
+#include <string.h>
+#include <nitro/types.h>
+extern "C" {
+#include <nitro/rtc.h>
+}
+#include "ppw_lobby_work.h"
+#include "lobby_cpp_types.h"
+
+extern "C" void DWC_GetDateTime(RTCDate *, RTCTime *);
+extern "C" char gPPWLobbyPlayerVtable[];
+extern "C" void LobbyCharVector_AssignIterRange(
+    LobbyCharVector *, ByteIterator, ByteIterator);
+
+extern "C" void PPWLobbyPlayers_SetSelf(
+    PPWLobbyPlayers *players, int id, const u8 *data, u32 len)
+{
+    PPWLobbyPlayer &self = players->self;
+    self.vtable = reinterpret_cast<const PPWLobbyPlayerVtable *>(gPPWLobbyPlayerVtable);
+
+    RTCDate date;
+    RTCTime time;
+    DWC_GetDateTime(&date, &time);
+
+    self.systemProfile.channel = PPW_LOBBY_CHANNEL_KIND_INVALID;
+    self.systemProfile.time.seconds =
+        RTC_ConvertDateTimeToSecond(&date, &time);
+    self.systemProfile.unk_0C = 0;
+    self.systemProfileChanged = TRUE;
+
+    self.id = id;
+    self.state = static_cast<PPWLobbyPlayerState>(0);
+    self.systemProfileReceived = TRUE;
+
+    const bool changed =
+        self.userProfile.size != len ||
+        (len != 0 &&
+         memcmp(self.userProfile.data, data, len) != 0);
+
+    if (changed) {
+        LobbyCharVector_AssignIterRange(
+            &self.userProfile,
+            ByteIterator(data),
+            ByteIterator(data + len));
+        self.userProfileChanged = TRUE;
+    }
+
+    self.userProfileReceived = TRUE;
+    self.entered = TRUE;
+}
+"""
+
+    if relative in native_network.PINS:
+        return native_network.adapt(relative, text)
+    if relative == 'lib/NitroWiFi/src/wcm.c':
+        return text  # Guarded host-attachment phase boundary is applied below.
     if relative == 'src/battle/battle_system.c':
         return adapt_battle_background_vram(text)
     if relative == 'lib/src/spl_draw_ptcl.c':
@@ -1137,7 +1330,10 @@ _Static_assert(sizeof(OSMutex) == 0x38 && _Alignof(OSMutex) == 8, "socket mutex 
         return text
     if relative in LIBC_DECLARATIONS:
         text = native_libc(relative, text)
-        if relative == 'lib/NitroDWC/src/match_browse.c':
+        if relative in (
+            'lib/NitroDWC/src/match_browse.c',
+            'lib/NitroDWC/src/gp_buffer.c',
+        ):
             return adapt_original(relative, text, root)
         return text
     return adapt_original(relative, text, root)
@@ -1170,6 +1366,344 @@ def apply_pristine_compat(relative, text):
     return text
 
 
+
+def remove_stats_assembly_storage(text):
+    for name, expected in (
+        ("gStatsUploadServer", 4),
+        ("gStatsUpload", 16),
+    ):
+        pattern = (
+            r"(?m)^_?" + name + r":[^\n]*\n"
+            r"(?:[ \t]*\.(?:byte|zero|space|long|word)"
+            r"[ \t]+[^\n]*\n)+"
+        )
+        matches = list(re.finditer(pattern, text))
+        assert len(matches) == 1, (name, matches)
+        m = matches[0]
+        text = text[:m.start()] + text[m.end():]
+        text = re.sub(
+            r"(?m)^[ \t]*\.(?:global|globl|private_extern)"
+            r"[ \t]+_?" + name + r"[ \t]*\n",
+            "",
+            text,
+        )
+    return text
+
+
+
+def plaza_wire_abi(relative, text):
+
+    if relative == "src/lobby/lobby_chat_channel_queries.cpp":
+        # HG_NATIVE_FULL_CHANNEL_NAME_ABI
+        # Adapt all four original C++ calls to the original C ABI.
+        # No channel-name algorithm or object-layout changes.
+
+        pattern = (
+            r"\bLobbyChat_GetFullChannelName\s*"
+            r"\(\s*GetMgr\s*\(\s*\)\s*,"
+        )
+
+        text, count = re.subn(
+            pattern,
+            "HG_NativeFullChannelName(GetMgr(),",
+            text,
+        )
+
+        if count != 4:
+            raise ValueError(
+                f"Expected four channel-name ABI calls; found {count}"
+            )
+
+        bridge = """
+#include "lobby_chat_manager.h"
+
+extern "C" void HG_FullChannelName_C(
+    Str *,
+    LobbyChatManager *,
+    Str *
+) __asm__("_LobbyChat_GetFullChannelName");
+
+static Str HG_NativeFullChannelName(
+    LobbyChatManager *manager,
+    const Str &name
+) {
+    Str result;
+    HG_FullChannelName_C(
+        &result,
+        manager,
+        const_cast<Str *>(&name)
+    );
+    return result;
+}
+"""
+        return bridge + text
+
+
+    if relative.endswith("/chat_handlers.c"):
+        # These allocations hold arrays of native pointers.
+        text = re.sub(
+            r"DWCi_GsMalloc\(\s*count\s*\*\s*4\s*\)",
+            "DWCi_GsMalloc(count * sizeof(char *))",
+            text
+        )
+        text = re.sub(
+            r"\(count\s*\+\s*1\)\s*\*\s*4",
+            "(count + 1) * sizeof(char *)",
+            text
+        )
+
+    if relative == "src/lobby/ppw_lobby.cpp":
+        text = replace(
+            text,
+            "    W8 b44;",
+            "    u32 b44[2];"
+        )
+
+        anchor = """struct CheckProfileBody {
+    WebRequestHeader header;
+    UserProfileRecord profile;
+};"""
+
+        text = replace(
+            text,
+            anchor,
+            anchor + """
+static_assert(sizeof(WebRequestHeader) == 0x14,
+              "Nintendo web header extent");
+static_assert(sizeof(UserProfileRecord) == 0x94,
+              "Nintendo profile wire extent");
+static_assert(offsetof(UserProfileRecord, b44) == 0x44,
+              "Nintendo profile wire alignment");
+static_assert(offsetof(CheckProfileBody, profile) == 0x14,
+              "Nintendo request profile offset");
+static_assert(sizeof(CheckProfileBody) == 0xA8,
+              "Nintendo profile request extent");
+"""
+        )
+
+    if relative == "src/stats_upload.c":
+        start = text.index(
+            "    for (i = 0; i < firstLength; i++)"
+        )
+        end = text.index(
+            "    for (i = 0; i < length; i++)",
+            start
+        )
+
+        old = text[start:end]
+        assert "(u32)first" in old
+
+        text = text[:start] + """
+    if (firstLength > 0)
+        memcpy(buf + 4, first, firstLength);
+
+    if (secondLength > 0)
+        memcpy(buf + 4 + firstLength, second, secondLength);
+
+""" + text[end:]
+
+    if relative == "src/lobby/ppw_lobby_update_my_profile.cpp":
+        return r"""
+#include <string.h>
+#include <nitro/types.h>
+#include "ppw_lobby_work.h"
+#include "lobby_cpp_types.h"
+
+extern "C" void LobbyCharVector_AssignIterRange(
+    LobbyCharVector *, ByteIterator, ByteIterator);
+
+extern "C" enum PPWLobbyResult PPW_LobbyUpdateMyProfile(
+    const void *profile, u32 len, int force)
+{
+    PPWLobbyWork *work = gPPWLobbyWork;
+
+    if (!work)
+        return PPW_LOBBY_RESULT_ERROR_STATE;
+
+    if (work->state == PPW_LOBBY_STATE_ERROR)
+        return PPW_LOBBY_RESULT_ERROR_CONDITION;
+
+    if (work->state != PPW_LOBBY_STATE_READY)
+        return PPW_LOBBY_RESULT_ERROR_STATE;
+
+    if (!profile && len)
+        return PPW_LOBBY_RESULT_ERROR_PARAM;
+
+    PPWLobbyPlayer &self = work->players.self;
+
+    const bool changed =
+        self.userProfile.size != len ||
+        (len && memcmp(self.userProfile.data, profile, len));
+
+    if (force)
+        self.userProfileChanged = TRUE;
+
+    if (changed) {
+        const u8 *first = static_cast<const u8 *>(profile);
+        const u8 *last = len ? first + len : first;
+
+        LobbyCharVector_AssignIterRange(
+            &self.userProfile,
+            ByteIterator(first),
+            ByteIterator(last));
+
+        self.userProfileChanged = TRUE;
+    }
+
+    self.userProfileReceived = TRUE;
+
+    return PPW_LOBBY_RESULT_SUCCESS;
+}
+"""
+
+    return text
+
+
+def hg_chat_return_abi(relative, text):
+    # HG_CHAT_ABI_AFTER_WIRE_V1
+    # Adapt C++ value-returning calls to original C output-pointer ABI.
+    # Run AFTER plaza_wire_abi, preserving its existing four-call bridge.
+    import re as _chat_re
+
+    sites = {
+        "src/lobby/lobby_chat_channel_queries.cpp": (0, 1),
+        "src/lobby/lobby_chat_enter_channel.cpp": (2, 0),
+        "src/lobby/lobby_chat_get_channel_mode_async.cpp": (1, 0),
+    }
+
+    if relative not in sites:
+        return text
+
+    expected_full, expected_nick = sites[relative]
+
+    edits = (
+        ("LobbyChat_GetFullChannelName",
+         "HG_ChatFullNameABI", expected_full),
+        ("LobbyChat_GetUserNick",
+         "HG_ChatUserNickABI", expected_nick),
+    )
+
+    for original, replacement, expected in edits:
+        pattern = (
+            r"\b" + original +
+            r"\s*\(\s*GetMgr\s*\(\s*\)\s*,"
+        )
+        text, count = _chat_re.subn(
+            pattern,
+            replacement + "(GetMgr(),",
+            text,
+        )
+        if count != expected:
+            raise ValueError(
+                f"ABI drift: {relative}: {original}: "
+                f"expected {expected}, found {count}"
+            )
+
+    wrappers = ['#include "lobby_chat_manager.h"']
+
+    if expected_full:
+        wrappers.append("""
+extern "C" void HG_ChatFullNameC(
+    Str *, LobbyChatManager *, Str *
+) __asm__("_LobbyChat_GetFullChannelName");
+
+static Str HG_ChatFullNameABI(
+    LobbyChatManager *manager, const Str &name
+) {
+    Str result;
+    HG_ChatFullNameC(
+        &result, manager, const_cast<Str *>(&name)
+    );
+    return result;
+}
+""")
+
+    if expected_nick:
+        wrappers.append("""
+extern "C" void HG_ChatUserNickC(
+    Str *, LobbyChatManager *, int
+) __asm__("_LobbyChat_GetUserNick");
+
+static Str HG_ChatUserNickABI(
+    LobbyChatManager *manager, int userId
+) {
+    Str result;
+    HG_ChatUserNickC(&result, manager, userId);
+    return result;
+}
+""")
+
+    return "\n".join(wrappers) + "\n" + text
+
+
+
+def hg_request_map_find_abi(relative, text):
+    # HG_REQUEST_MAP_FIND_ABI_V2
+    # C++ returns the iterator by value.
+    # Original C writes the iterator through x0.
+    # The key argument is a pointer to the key pointer.
+    import re as _hg_re
+
+    sites = {
+        "src/lobby/lobby_chat_channel_callbacks.cpp",
+        "src/lobby/lobby_chat_on_enum_channels.cpp",
+        "src/lobby/lobby_chat_on_enum_users.cpp",
+    }
+
+    if relative not in sites:
+        return text
+
+    pattern = _hg_re.compile(
+        r"\breturn\s+LobbyRequestMap_Find\s*\(\s*"
+        r"&([A-Za-z_]\w*)->requestMap\s*,\s*"
+        r"([A-Za-z_]\w*)\s*\)\s*;"
+    )
+
+    def replace_call(match):
+        manager, key = match.groups()
+        if key != "kp":
+            raise ValueError("Unexpected request-map key representation")
+
+        return f"""return [&]() {{
+    using HGResult = decltype(
+        LobbyRequestMap_Find(&{manager}->requestMap, {key})
+    );
+
+    static_assert(
+        sizeof(HGResult) == sizeof(void *),
+        "Request-map iterator ABI changed"
+    );
+
+    HGResult result{{}};
+
+    HG_RequestMap_Find_C(
+        &result,
+        &{manager}->requestMap,
+        &{key}
+    );
+
+    return result;
+}}();"""
+
+    text, count = pattern.subn(replace_call, text)
+
+    if count != 1:
+        raise ValueError(
+            f"Request-map ABI call-site drift: {relative}: {count}"
+        )
+
+    bridge = """
+extern "C" void HG_RequestMap_Find_C(
+    void *out,
+    void *map,
+    const void *key
+) __asm__("_LobbyRequestMap_Find");
+
+"""
+
+    return bridge + text
+
+
 def adapt(relative, text, root):
     text = apply_pristine_compat(relative, text)
     record = coordinated.HEADER_ROUTES.get(relative)
@@ -1186,10 +1720,45 @@ def adapt(relative, text, root):
         raise ValueError("Compiler arithmetic source drift: " + relative)
     try:
         result = _adapt(relative, text, root)
+        result = plaza_wire_abi(relative, result)
+        result = hg_chat_return_abi(relative, result)
+        result = hg_request_map_find_abi(relative, result)
+        if relative == "lib/NitroDWC/asm/dwc_lobby_chat_data.s":
+            result = remove_stats_assembly_storage(result)
     except ValueError as error:
         if not (record or relative in PRISTINE_COMPAT or relative in SINIT_CALLBACKS or operation or arm or bounded or relative in DWC_ABI_SOURCES or relative in DWC_ABI_HEADERS or relative == 'include/wifi_setup/wifi_setup_share.h') or str(error) != 'No native adaptation is registered for ' + relative:
             raise
         result = text
+    if relative == 'lib/NitroDWC/src/dwc_main.c':
+        # Nintendo DS pointers occupy u32; preserve native ARM64 GT2
+        # address-string pointers across both declarations and caller.
+        result = replace(
+            result,
+            'extern u32 gt2AddressToString(u32 addr, u16 port, int flag);',
+            'extern char *gt2AddressToString(u32 addr, u16 port, int flag);',
+        )
+        result = replace(
+            result,
+            'extern int gt2CreateSocket(void **socket, u32 addr, u32 sendSize, u32 recvSize, void (*errorCallback)(void *socket));',
+            'extern int gt2CreateSocket(void **socket, char *addr, u32 sendSize, u32 recvSize, void (*errorCallback)(void *socket));',
+        )
+        result = replace(
+            result,
+            '    u16 port;\n    u32 addr;\n    DwcControl *control;',
+            '    u16 port;\n    char *addr;\n    DwcControl *control;',
+        )
+    if relative == 'lib/NitroDWC/src/match_connect.c':
+        # GT2 address strings are native pointers, not DS u32 words.
+        result = replace(
+            result,
+            'extern u32 gt2AddressToString(u32 addr, u16 port, int flag);',
+            'extern char *gt2AddressToString(u32 addr, u16 port, int flag);',
+        )
+        result = replace(
+            result,
+            'extern int gt2Connect(void *socket, int a, u32 remote, char *message, int size, int timeout, void *callbacks, int blocking);',
+            'extern int gt2Connect(void *socket, void **connp, const char *remote, char *message, int size, int timeout, void *callbacks, int blocking);',
+        )
     if relative == 'src/pokepic.c':
         result = replace(
             result,
@@ -1458,9 +2027,87 @@ _Static_assert(sizeof(PokewalkerIrBlocks) == 1736, "serialized IR blocks");
         result = replace(result, original, declaration)
         if relative.endswith('/gs_platform.c'):
             result = replace(result, '(char **)(ov00_0221B1B4 - 8)', 'ov00_0221B1AC.aliases')
+            # Export the GameSpy wrapper's last SOC error without exporting
+            # its private, pointer-bearing runtime state layout to PeerChat.
+            result += '\nint HG_NativeGsiLastError(void) { return ov00_0221B1AC.lastError; }\n'
     if relative == 'lib/NitroDWC/src/persist_data.c':
         result = replace(result, '(int *)(ov00_0221B1D8 + 24)', '&ov00_0221B1F0.intValue')
     result = dwc_native_qr_caller_abi(relative, result)
+    if relative == 'lib/NitroDWC/src/available_check_poll.c':
+        result = replace(result, 'int ov00_0221B0D0;\nAvailableCheckWork ov00_0221B0D8;\nstatic int sNatSock;', '''
+/* The original object partition puts the private socket at state+4. Keep
+ * its source aliases in one typed native allocation, independent of compiler
+ * global ordering. All packet fields keep their original byte widths. */
+typedef struct HG_AvailableCheckState {
+    int state;
+    int socket;
+    AvailableCheckWork work;
+} HG_AvailableCheckState;
+HG_AvailableCheckState HG_NativeAvailableCheckState;
+__attribute__((used)) static void HG_AvailableCheckAliases(void) {
+    __asm__ volatile(
+        ".globl _ov00_0221B0D0\\n.alt_entry _ov00_0221B0D0\\n.set _ov00_0221B0D0,_HG_NativeAvailableCheckState\\n"
+        ".globl _ov00_0221B0D8\\n.alt_entry _ov00_0221B0D8\\n.set _ov00_0221B0D8,_HG_NativeAvailableCheckState+8\\n"
+        ".globl _ov00_0221B0DC\\n.alt_entry _ov00_0221B0DC\\n.set _ov00_0221B0DC,_HG_NativeAvailableCheckState+12\\n"
+        ".globl _ov00_0221B0E0\\n.alt_entry _ov00_0221B0E0\\n.set _ov00_0221B0E0,_HG_NativeAvailableCheckState+16\\n"
+        ".globl _ov00_0221B0E5\\n.alt_entry _ov00_0221B0E5\\n.set _ov00_0221B0E5,_HG_NativeAvailableCheckState+21\\n");
+}
+_Static_assert(__builtin_offsetof(HG_AvailableCheckState,work)==8, "availability state alias");
+_Static_assert(sizeof(HG_AvailableCheckState)==0x5c, "availability packet storage");
+#define ov00_0221B0D0 HG_NativeAvailableCheckState.state
+#define ov00_0221B0D8 HG_NativeAvailableCheckState.work
+#define sNatSock HG_NativeAvailableCheckState.socket
+''')
+    if relative == 'lib/NitroDWC/src/ap_connect.c':
+        result = replace(result, 'addr->addr = **(u32 **)*(void **)((u8 *)he + 0xc);',
+                         'addr->addr = HG_NativeSocHostAddress(he);')
+        result = '#include "wireless/native_access.h"\n' + result
+    if relative == 'lib/NitroDWC/src/auth_request.c':
+        result = native_network.auth_fields(result, replace)
+    if relative == 'src/wifi_connection.c':
+        # These are host allocation addresses, not packet fields or game state.
+        for pointer in ('raw', 'sWifiConnection->heapMemory',
+                        'sWifiConnection->extraHeapMemory', 'sWifiConnection->recvBuffers[aid]'):
+            result = replace(result, f'(((u32){pointer} + 31) & ~31)',
+                             f'(((uintptr_t){pointer} + 31) & ~(uintptr_t)31)')
+        result = replace(result, 'Heap_Alloc((enum HeapID)heapId, sizeof(WifiConnection));',
+                         'Heap_Alloc((enum HeapID)heapId, sizeof(WifiConnection) + 31);')
+        result = '#include <stdint.h>\n' + result
+    if relative in native_network.ACCESS_PINS:
+        result = native_network.access(relative, (root / relative).read_text(), result)
+    if relative == native_network.HTTP_SOURCE:
+        result = native_network.http((root / relative).read_text(), result)
+    # HG_OVY0_NATIVE_SOCKET_TAIL_V2
+    if relative == 'lib/NitroDWC/src/ap_connect.c':
+        result = replace(
+            result,
+            'extern u8 DWCi_AC_SocketConfigTemplate[];',
+            'extern u8 DWCi_AC_SocketConfigTemplate[];\n'
+            'extern char sStr_NINTENDO_DS[];'
+        )
+        result = replace(
+            result,
+            '    MI_CpuCopy8(DWCi_AC_SocketConfigTemplate, cfg, 0x58);',
+            '''    {
+        /*
+         * The original 72-byte template is followed by a
+         * pointer-bearing record. Preserve its 88-byte native
+         * destination, widening only the original pointer.
+         */
+        struct HGSocketConfigTail {
+            const char *name;
+            u32 option;
+            u32 reserved;
+        };
+        _Static_assert(sizeof(struct HGSocketConfigTail) == 16,
+                       "OVY_0 socket tail ABI");
+        const struct HGSocketConfigTail tail = {
+            sStr_NINTENDO_DS, 4, 0
+        };
+        MI_CpuCopy8(DWCi_AC_SocketConfigTemplate, cfg, 72);
+        MI_CpuCopy8(&tail, (u8 *)cfg + 72, sizeof(tail));
+    }'''
+        )
     return result
 
 
@@ -1480,7 +2127,306 @@ def native_socket_state(text):
     return original, replace(original, '    int unk0;', '    char *aliases[1];')
 
 
+
+def hg_native_channel_entry_abi(text):
+    # HG_NATIVE_CHANNEL_ENTRY_ABI_V1
+    # Preserve original C++ construction, copying, insertion and destruction.
+    replacements = (
+        (
+            '#include <nitro/code32.h>',
+            '#include <nitro/code32.h>\n#include <cstddef>\n#include <cstdint>'
+        ),
+        ('    u32 w[6];', '    uintptr_t w[6];'),
+        ('    u32 w[3];', '    u32 w[4];\n    String() = default;'),
+        (
+            '    NamedEntry(const NamedEntry &s)',
+            '    NamedEntry() = default;\n    NamedEntry(const NamedEntry &s)'
+        ),
+        (
+            'extern "C" InsertResult LobbyChannelMap_Insert(TreeHdr *t, NamedEntry *e);',
+            'extern "C" void LobbyChannelMap_Insert(InsertResult *out, TreeHdr *t, NamedEntry *e);'
+        ),
+        (
+            'extern "C" NamedEntry LobbyChannelMap_MakeEntry(String *name, Entry *src);',
+            'extern "C" void LobbyChannelMap_MakeEntry(NamedEntry *out, String *name, Entry *src);'
+        ),
+        (
+            '    NamedEntry ne = LobbyChannelMap_MakeEntry(&a, &e);',
+            '    NamedEntry ne;\n    LobbyChannelMap_MakeEntry(&ne, &a, &e);'
+        ),
+        (
+            '    u8 ins = LobbyChannelMap_Insert(&o->tree, &cp).inserted;',
+            '    InsertResult insertion{};\n'
+            '    LobbyChannelMap_Insert(&insertion, &o->tree, &cp);\n'
+            '    u8 ins = insertion.inserted;'
+        ),
+    )
+
+    for old, new in replacements:
+        if text.count(old) != 1:
+            raise ValueError("Channel ABI source drift: " + old)
+        text = text.replace(old, new, 1)
+
+
+    # Native LobbyChatManager::channelMap is at 0xB8.
+    # The original guest32 Obj uses the obsolete 0x80 offset.
+    if text.count("    u8 pad[0x80];") != 1:
+        raise ValueError("Channel-map source layout drift")
+    text = text.replace(
+        "    u8 pad[0x80];",
+        "    u8 pad[0xb8];",
+        1
+    )
+
+    anchor = 'extern "C" void LobbyChannelMap_Insert(InsertResult *out, TreeHdr *t, NamedEntry *e);'
+
+    checks = """
+static_assert(sizeof(String) == 16, "native Str width");
+static_assert(sizeof(TreeHdr) == 24, "native user-set header width");
+static_assert(sizeof(Entry) == 88, "native channel width");
+static_assert(offsetof(Entry, t) == 8, "user-set offset");
+static_assert(offsetof(Entry, x10) == 32, "user-limit offset");
+static_assert(offsetof(Entry, b) == 40, "callback offset");
+static_assert(sizeof(NamedEntry) == 104, "native named-entry width");
+static_assert(offsetof(NamedEntry, e) == 16, "channel entry offset");
+static_assert(sizeof(InsertResult) == 16, "insertion result width");
+static_assert(offsetof(Obj, tree) == 0xb8, "channel map offset");
+"""
+
+    return text.replace(anchor, checks + "\n" + anchor, 1)
+
+def hg_native_chat_enum_abi(relative, text):
+    # HG_NATIVE_CHAT_ENUM_PTR_V1
+    # Preserve the original list traversal and callback semantics.
+    callback_type = (
+        "typedef void (*HG_NativeUserListCallback)(ChatConnection *, "
+        "const char *, int, ChatChannelUser **, int *, void *);\n"
+    )
+
+    if relative == "src/chat/chat_main.c":
+        declaration = (
+            "void chatEnumUsersA(ChatConnection *chat, "
+            "const char *channel, ChatEnumUsersFunc callback, "
+            "void *param, BOOL blocking) {"
+        )
+        old_call = (
+            "ciChannelListUsers(chat, channel, "
+            "(ChatUserListFunc)ciEnumUsersCallback, "
+            "(int)&enumUsers);"
+        )
+
+        if text.count(declaration) != 1 or text.count(old_call) != 1:
+            raise ValueError("Chat main enumeration source drift")
+
+        bridge = callback_type + """
+extern void HG_Native_ciChannelListUsers(
+    ChatConnection *, const char *,
+    HG_NativeUserListCallback, void *);
+
+static void HG_NativeEnumUsersBridge(
+    ChatConnection *chat, const char *channel,
+    int count, ChatChannelUser **users,
+    int *modes, void *context
+) {
+    ciEnumUsersCallback(
+        chat, channel, count, users, modes,
+        (ChatEnumUsers *)context
+    );
+}
+
+"""
+        text = text.replace(declaration, bridge + declaration, 1)
+        text = text.replace(
+            old_call,
+            "HG_Native_ciChannelListUsers("
+            "chat, channel, HG_NativeEnumUsersBridge, &enumUsers);",
+            1,
+        )
+        return text
+
+    if relative == "src/chat/chat_channel.c":
+        definition = (
+            "void ciChannelListUsers(ChatConnection *chat, "
+            "const char *name, ChatUserListFunc callback, int param) {"
+        )
+        next_function = (
+            "BOOL ciInChannel(ChatConnection *chat, const char *name) {"
+        )
+
+        if text.count(definition) != 1 or text.count(next_function) != 1:
+            raise ValueError("Chat channel enumeration source drift")
+
+        native_definition = (
+            callback_type
+            + "void HG_Native_ciChannelListUsers("
+            "ChatConnection *chat, const char *name, "
+            "HG_NativeUserListCallback callback, void *param) {"
+        )
+        text = text.replace(definition, native_definition, 1)
+
+        compatibility = """
+typedef struct HG_ChatUserListCompat {
+    ChatUserListFunc callback;
+    int param;
+} HG_ChatUserListCompat;
+
+static void HG_ChatUserListCompatBridge(
+    ChatConnection *chat, const char *name,
+    int count, ChatChannelUser **users,
+    int *modes, void *context
+) {
+    HG_ChatUserListCompat *compat =
+        (HG_ChatUserListCompat *)context;
+
+    compat->callback(
+        chat, name, count, users, modes, compat->param
+    );
+}
+
+void ciChannelListUsers(
+    ChatConnection *chat, const char *name,
+    ChatUserListFunc callback, int param
+) {
+    HG_ChatUserListCompat compat = {callback, param};
+
+    HG_Native_ciChannelListUsers(
+        chat, name,
+        callback ? HG_ChatUserListCompatBridge : NULL,
+        &compat
+    );
+}
+
+"""
+        return text.replace(
+            next_function, compatibility + next_function, 1
+        )
+
+    return text
+
+
 def adapt_original(relative, text, root):
+    if relative in ("src/chat/chat_main.c", "src/chat/chat_channel.c"):
+        return hg_native_chat_enum_abi(relative, text)
+    if relative == "src/lobby/lobby_chat_add_channel.cpp":
+        return hg_native_channel_entry_abi(text)
+
+
+    if relative == "src/lobby/lobby_event_deque_assign.cpp":
+        # The original C++ declaration returns a large iterator by
+        # value (ARM64 result pointer in x8). The original C function
+        # instead takes an explicit output pointer in x0.
+        # Call the C ABI directly, preserving the original algorithm.
+        old = "LobbyEventDeque_IteratorAt(deque, 0)"
+        new = "HG_LobbyIteratorAtNative(deque, 0)"
+        if text.count(old) != 1:
+            raise ValueError("Lobby deque ABI call site changed")
+        anchor = '#include "lobby_event_deque.h"'
+        bridge = """
+// ARM64 ABI bridge only; original iterator algorithm is untouched.
+extern "C" LobbyEventDequeIterator HG_LobbyIteratorAtNative(
+    LobbyEventDeque *deque, u32 index
+);
+
+__asm__(
+    ".text\\n"
+    ".p2align 2\\n"
+    ".globl _HG_LobbyIteratorAtNative\\n"
+    "_HG_LobbyIteratorAtNative:\\n"
+    "mov x2, x1\\n"
+    "mov x1, x0\\n"
+    "mov x0, x8\\n"
+    "b _LobbyEventDeque_IteratorAt\\n"
+);
+"""
+        if text.count(anchor) != 1:
+            raise ValueError("Lobby deque header location changed")
+        return text.replace(anchor, anchor + "\\n" + bridge, 1).replace(old, new, 1)
+
+    if relative == "lib/NitroDWC/src/http_request.c":
+        # Find the first hostname delimiter, not a prefix of
+        # delimiter characters. Preserve original URL semantics.
+        old = "    n = strspn(p, sStr_ColonSlash);"
+        new = "    n = strcspn(p, sStr_ColonSlash);"
+        if text.count(old) != 1:
+            raise ValueError("GHTTP hostname parser source changed")
+        return '#include <string.h>\n' + text.replace(old, new, 1)
+    if relative == "src/chat/chat_socket.c":
+        # The DS SOCL poll/recv implementation does not expose a transient
+        # would-block as a closed PeerChat session. On macOS a nonblocking
+        # recv may race a readiness observation and return EAGAIN (-6 in
+        # SOC's error vocabulary). Preserve EOF (0) and all fatal errors;
+        # do not change the original source or its ciDisconnected transition.
+        text = replace(
+            text,
+            "        received = gsSocketRecv(socket->handle, data + length, 4096, 0);\n"
+            "        if (received <= 0) {",
+            "        received = gsSocketRecv(socket->handle, data + length, 4096, 0);\n"
+            "        if (received == SOCKET_ERROR && HG_NativeGsiLastError() == -6) {\n"
+            "            return; /* Native SOCL EWOULDBLOCK: try again next tick. */\n"
+            "        }\n"
+            "        if (received <= 0) {",
+        )
+        return "extern int HG_NativeGsiLastError(void);\n" + text
+    if relative == "src/lobby/lobby_tree_nodes.c":
+        # The original DS callback destructor frees ChatCallback.channel
+        # at byte offset 20. Native pointer width moves that field to 40.
+        # Use the typed owner rather than a serialized DS field offset.
+        old = "DWCi_GsFree(P(p, 20));"
+        new = "DWCi_GsFree(((ChatCallback *)p)->channel);"
+        if text.count(old) != 1:
+            raise ValueError("ChatCallback destructor source drift")
+        text = (
+            '#include "dwc/chat_internal.h"\n'
+            '#include <stddef.h>\n'
+            '_Static_assert(offsetof(ChatCallback, channel) == 40, '
+            '"native ChatCallback.channel layout");\n'
+            + text.replace(old, new, 1)
+        )
+
+
+
+    if relative == 'src/wifi_plaza/wifi_plaza_apps.c':
+        # Allocate and initialize complete native argument records.
+        # Original DS sizes assume four-byte pointers.
+        layouts = (
+            ('PlazaNewsArgs', 'newsArgs', 12),
+            ('FootprintStampArgs', 'stampArgs', 8),
+            ('WiFiPlazaDisconnectArgs', 'disconnectArgs', 12),
+            ('WiFiPlazaDisconnectArgs', 'surveyArgs', 12),
+        )
+        for typename, var, size in layouts:
+            old = (
+                f'    {typename} *{var};\n'
+                f'    u8 *p = Heap_Alloc(heapID, {size});\n'
+                '    *out = p;\n'
+                + ''.join(f'    p[{i}] = 0;\n' for i in range(size))
+                + f'    {var} = *out;'
+            )
+            new = (
+                f'    {typename} *{var} = Heap_Alloc(heapID, sizeof({typename}));\n'
+                f'    memset({var}, 0, sizeof({typename}));\n'
+                f'    *out = {var};'
+            )
+            expected = 2 if var == 'surveyArgs' else 1
+            if text.count(old) != expected:
+                raise ValueError(f'Plaza allocation contract changed: {var}')
+            text = text.replace(old, new)
+
+        # Own complete native game argument structures, including
+        # the optional voice-chat member. Preserve all original
+        # initialization, ownership and destruction operations.
+        old = 'sizeof(PlazaGameArgs) - 4'
+        if text.count(old) != 4:
+            raise ValueError('Plaza game allocation contract changed')
+        return text.replace(old, 'sizeof(PlazaGameArgs)')
+    if relative == 'lib/NitroDWC/src/gp_buffer.c':
+        # Original DS allocation is 24 bytes; native pointer fields
+        # expand GpCallbackData to 40 bytes on ARM64.
+        old = 'GpCallbackData *data = DWCi_GsMalloc(24);'
+        new = 'GpCallbackData *data = DWCi_GsMalloc(sizeof(GpCallbackData));'
+        if text.count(old) != 1:
+            raise ValueError('GameSpy callback allocation contract changed')
+        return text.replace(old, new, 1)
     if relative == 'src/application/bag/bag_app.c':
         # This heap owns native UI, sprite and animation records as well as
         # unchanged cartridge bytes. Reserve native-width headroom locally;
@@ -1945,7 +2891,29 @@ _Static_assert(__builtin_offsetof(MainMenuUtilWork,vblankCallback)==4032,"OVY_74
                            f"HG_PartyMenu_InvokeAction(func, partyMenu, {arg});")
         return ("struct PartyMenu;\nextern void HG_PartyMenu_InvokeAction(unsigned int, struct PartyMenu *, int *);\n"
                 f'#line 1 {json.dumps(str(root / relative), ensure_ascii=False)}\n' + text)
+    if relative in ("src/application/main_menu/main_menu.c",
+                    "src/application/main_menu/mystery_gift_app.c"):
+        name, data_type, inactive = (
+            ("MainMenu_UpdateBeaconWatch", "MainMenuAppData", "12")
+            if relative.endswith("/main_menu.c") else
+            ("MysteryGiftApp_UpdateBeaconWatch", "MysteryGiftAppData", "MYSTERY_GIFT_BEACON_WATCH_OFF"))
+        signature = f"static void {name}({data_type} *data) {{"
+        text = replace(text, signature, signature + "\n"
+            "    if (!HG_NativeWirelessCanScanDSBeacons()) {\n"
+            f"        data->beaconWatchState = {inactive};\n"
+            "        return;\n    }")
+        return '#include "wireless/native_network.h"\n' + text
+    if relative == "src/communication_core.c":
+        text = replace(text,
+            "sCommCore.work = (CommWork *)(32 - ((u32)sCommCore.allocation & 31) + (u32)sCommCore.allocation);",
+            "sCommCore.work = (CommWork *)((u8 *)sCommCore.allocation + 32 - ((uintptr_t)sCommCore.allocation & 31));")
+        return "#include <stdint.h>\n" + text
     if relative == "src/comm_state.c":
+        text = replace(text,
+            "    s32 loginState = WifiConnection_UpdateLogin();\n    sCommState->timer--;",
+            "    s32 loginState = WifiConnection_UpdateLogin();\n"
+            "    if (!HG_LocalPlazaJoinIsPending()) sCommState->timer--;")
+        text = '#include "wireless/local_plaza_join.h"\n' + text
         # Upstream moved this SDK duplicate from the former private header.
         text = drop(text, "typedef struct {\n    u64 x;\n    u64 mul;\n    u64 add;\n} MATHRandContext32;")
         text = replace(text, "    void (*const linkedStates[3])(void);\n    ARRAY_ASSIGN(linkedStates, gCommLinkedStates);",
@@ -1976,6 +2944,9 @@ _Static_assert(__builtin_offsetof(MainMenuUtilWork,vblankCallback)==4032,"OVY_74
         text = replace(text, "WVR_TerminateAsync(CommWireless_OnTerminated, NULL)",
                        "WVR_TerminateAsync(HG_WVR_TerminateCallback, NULL)")
         text = replace(text, "misalignment = (u32)buffer & 0x1F;", "misalignment = (u32)((uintptr_t)buffer & 0x1F);")
+        text = replace(text, "remainder = (u32)raw & 0x1F;", "remainder = (u32)((uintptr_t)raw & 0x1F);")
+        text = replace(text, "work->beacon = (CommBeacon *)(adjustment + (u32)raw);",
+                       "work->beacon = (CommBeacon *)(raw + adjustment);")
         return "#include <stdint.h>\n" + text
     if relative == "src/code_entry.c":
         for reg in ("REG_BLDCNT_ADDR", "REG_DB_BLDCNT_ADDR"):
@@ -2811,6 +3782,14 @@ def render(root, source, kind):
     return f'#line 1 {json.dumps(str(source), ensure_ascii=False)}\n' + result
 
 
+OVERLAY_NATIVE_SOURCES += ('src/wifi_plaza/wifi_plaza_apps.c',)
+OVERLAY_NATIVE_SOURCES += ('lib/NitroDWC/src/http_request.c',)
+OVERLAY_NATIVE_SOURCES += ('src/chat/chat_socket.c',)
+OVERLAY_NATIVE_SOURCES += ("src/chat/chat_main.c", "src/chat/chat_channel.c")
+OVERLAY_NATIVE_SOURCES += ('src/lobby/lobby_chat_add_channel.cpp',)
+OVERLAY_NATIVE_SOURCES += ('src/lobby/ppw_lobby_players_all_have_profiles.cpp',)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit", action="store_true")
@@ -2850,3 +3829,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+OVERLAY_NATIVE_SOURCES += ('src/lobby/lobby_event_deque_assign.cpp',)

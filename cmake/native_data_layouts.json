@@ -10944,6 +10944,23 @@
           0
         ],
         "alignment": 8
+      },
+      "ghiProxyAddress": {
+        "source_size": 4,
+        "pointers": [
+          0
+        ],
+        "alignment": 8
+      },
+      "ghiConnectionList": {
+        "source_size": 16,
+        "pointers": [
+          4
+        ],
+        "padding": {
+          "4": 4
+        },
+        "alignment": 8
       }
     },
     "expected_blocks": 222,

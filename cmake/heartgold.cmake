@@ -344,6 +344,8 @@ add_test(NAME linker_provider_data COMMAND "${Python3_EXECUTABLE}" -B
 add_test(NAME native_source_pipeline COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/cmake/native_sources.py"
     --audit --root "${game_source}" --output "${PROJECT_BINARY_DIR}/native-source-audit.json")
+add_test(NAME native_peerchat_recv COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_native_peerchat_recv.py")
 add_test(NAME coordinated_sources COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_coordinated_sources.py")
 

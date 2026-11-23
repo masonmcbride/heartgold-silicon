@@ -35,6 +35,321 @@ def expected_common_storage(relative, text):
 
 
 class NativeSourceAdaptations(unittest.TestCase):
+    def test_browser_wait_keeps_original_login_pump_without_spending_frame_timeout(self):
+        relative = 'src/comm_state.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        start = adapted.index('static void CommState_WifiLogin(void) {')
+        end = adapted.index('    if (loginState ==', start)
+        prefix = adapted[start:end]
+        fixture = '''
+#include <assert.h>
+typedef int s32;
+static struct { int timer; } work={50}, *sCommState=&work;
+static int pending=1, pumps;
+static int HG_LocalPlazaJoinIsPending(void) { return pending; }
+static s32 WifiConnection_UpdateLogin(void) { pumps++; return 0; }
+PREFIX
+}
+int main(void) {
+ for(int i=0;i<200;i++) CommState_WifiLogin();
+ assert(pumps==200 && work.timer==50);
+ pending=0; CommState_WifiLogin();
+ assert(pumps==201 && work.timer==49);
+}
+'''.replace('PREFIX', prefix)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'browser_wait.c'
+            executable = Path(directory) / 'browser_wait'
+            source.write_text(fixture)
+            subprocess.run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
+    def test_gamespy_availability_uses_shared_socket_and_original_retry(self):
+        relative = 'lib/NitroDWC/src/available_check_poll.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        adapted = re.sub(r'^#include[^\n]*\n', '', adapted, flags=re.M)
+        fixture = '''
+#include <stdint.h>
+#include <assert.h>
+#include <stdlib.h>
+typedef uint8_t u8; typedef uint32_t u32;
+SOURCE
+static u32 clockMs; static int sent, closed;
+int CanReceiveOnSocket(int socket) { assert(socket==65537); return 0; }
+int gsSocketRecvFrom(int s,u8 *b,int n,int f,SockAddr *a,int *l) { abort(); }
+int gsiAvailableCheckParseResponse(u8 *b,int n,SockAddr *a,u32 *r) { abort(); }
+void gsSocketClose(int socket) { assert(socket==65537); closed++; }
+u32 current_time(void) { return clockMs; }
+void gsiAvailableCheckSendPacket(void) { sent++; HG_NativeAvailableCheckState.work.sendTime=clockMs; }
+extern u8 aliasState[] __asm("_ov00_0221B0D0");
+extern u8 aliasServer[] __asm("_ov00_0221B0D8");
+extern u8 aliasIp[] __asm("_ov00_0221B0DC");
+extern u8 aliasPacket[] __asm("_ov00_0221B0E0");
+extern u8 aliasName[] __asm("_ov00_0221B0E5");
+int main(void) {
+ u8 *base=(u8*)&HG_NativeAvailableCheckState;
+ assert(aliasState==base && aliasServer==base+8 && aliasIp==base+12);
+ assert(aliasPacket==base+16 && aliasName==base+21);
+ HG_NativeAvailableCheckState.socket=65537;
+ clockMs=1999; assert(GSIAvailableCheckThink()==0 && !sent && !closed);
+ clockMs=2001; assert(GSIAvailableCheckThink()==0 && sent==1 && !closed);
+ clockMs=3999; assert(GSIAvailableCheckThink()==0 && sent==1 && !closed);
+ clockMs=4002; assert(GSIAvailableCheckThink()==1 && sent==1 && closed==1);
+}
+'''.replace('SOURCE', adapted)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'availability.c'
+            executable = Path(directory) / 'availability'
+            source.write_text(fixture)
+            for optimization in ('-O0', '-O2'):
+                subprocess.run(['cc', optimization, '-fno-common', '-Werror', str(source), '-o', str(executable)], check=True)
+                subprocess.run([str(executable)], check=True)
+
+    def test_native_nintendo_trust_key_is_the_original_game_key(self):
+        original = (GAME / 'lib/NitroDWC/asm/dwc_lib_data.s').read_text()
+        values = {}
+        for field in ('Modulus', 'Exponent'):
+            block = original.split('gDwcCaNintendo' + field + ':\n', 1)[1].split('\n\t.balign', 1)[0]
+            values[field] = bytes(int(value, 16) for value in re.findall(r'0x([0-9A-Fa-f]{2})', block))
+        def der(tag, value):
+            size = len(value)
+            return bytes([tag]) + (bytes([size]) if size < 128 else bytes([0x81, size])) + value
+        expected = der(48, der(2, b'\0' + values['Modulus']) + der(2, values['Exponent']))
+        included = (ROOT / 'hardware_drivers/wireless/native_nintendo_ca.inc').read_text()
+        actual = bytes(int(value, 16) for value in re.findall(r'0x([0-9a-f]{2})', included))
+        self.assertEqual(actual, expected)
+
+    def test_native_auth_fields_use_cartridge_and_firmware_identity(self):
+        relative = 'lib/NitroDWC/src/auth_request.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        function = adapted[adapted.index('int DWCi_Auth_FormatFields(AuthFields *'):]
+        function = function[:function.index('\nint DWCi_Auth_AddCommonPostFields')]
+        fixture = r'''
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
+typedef unsigned long long u64;
+typedef struct { int year, month, day, week; } AuthDate, RTCDate;
+typedef struct { int hour, minute, second; } AuthTime, RTCTime;
+typedef struct { u32 userIdLo, userIdHi, pseudoUserIdLo, pseudoUserIdHi; u16 password; } AuthWiFiInfoWords, AuthWiFiInfo;
+typedef struct { char bytes[148]; } AuthFields;
+typedef struct { char bytes[84]; } OSOwnerInfo;
+typedef int OSIntrMode;
+static unsigned char header[0x160];
+#define HW_ROM_HEADER_BUF header
+#define MI_CpuFill8(p,v,n) memset(p,v,n)
+#define MI_CpuCopy8(p,q,n) memcpy(q,p,n)
+#define OS_SNPrintf snprintf
+#define OS_SPrintf sprintf
+#define OS_Terminate abort
+static const char *sFmt_Uint64="%llu", *sFmt_Uint="%u", *sFmt_Hex="%02x", *sFmt_HexHex="%02x%02x";
+static const char *sFmt_IntIntIntIntIntInt="%02d%02d%02d%02d%02d%02d", *sFmt_IntColon0000000_Dash00="%02d:0000000-00";
+static int route=1, started=1;
+static int HG_NetIsStarted(void) { return started; }
+static unsigned HG_NetHostAddress(void) { return route; }
+static OSIntrMode OS_DisableInterrupts(void) { return 0; }
+static void OS_RestoreInterrupts(OSIntrMode value) { (void)value; }
+static void OS_GetMacAddress(u8 *out) { memcpy(out,"\x12\x34\x56\x78\x9a\xbc",6); }
+static void OS_GetOwnerInfo(OSOwnerInfo *out) { memset(out,0,sizeof(*out)); }
+static int RTC_GetDateTime(RTCDate *d, RTCTime *t) { *d=(RTCDate){26,11,20,5}; *t=(RTCTime){1,2,3}; return 0; }
+static unsigned DWC_AC_GetApType(void) { return 255; }
+static void DWC_AC_GetApSpotInfo(void *out) { (void)out; }
+FUNCTION
+int main(void) {
+ AuthFields fields; AuthWiFiInfo info={1,2,0,0,42};
+ memcpy(header+12,"IPKE01",6);
+ assert(DWCi_Auth_FormatFields(&fields,&info)==1);
+ assert(!strcmp(fields.bytes,"8589934593"));
+ assert(!strcmp(fields.bytes+14,"42"));
+ assert(!strcmp(fields.bytes+21,"IPKE") && !strcmp(fields.bytes+26,"01"));
+ assert(!strcmp(fields.bytes+31,"123456789abc"));
+ assert(!fields.bytes[65] && !fields.bytes[78]);
+ info=(AuthWiFiInfo){0,0,3,1,7};
+ assert(DWCi_Auth_FormatFields(&fields,&info)==1);
+ assert(!strcmp(fields.bytes,"4294967299"));
+ route=0; assert(DWCi_Auth_FormatFields(&fields,&info)==0);
+ route=1; started=0; assert(DWCi_Auth_FormatFields(&fields,&info)==0);
+}
+'''.replace('FUNCTION', function)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'auth.c'
+            executable = Path(directory) / 'auth'
+            source.write_text(fixture)
+            subprocess.run(['cc', '-O2', '-Werror', str(source), '-o', str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
+    def test_linked_auth_labels_share_the_original_states(self):
+        report = json.loads((WORK / 'dwc-native/manifest.json').read_text())
+        states = [region for region in report['regions']
+                  if region.get('bss') in ('gDwcNetCheckState', 'gDwcAuthState')]
+        self.assertEqual(len(states), 2)
+        output = subprocess.run(['nm', '-n', str(WORK / 'heartgold')],
+                                check=True, capture_output=True, text=True).stdout
+        symbols = {}
+        for line in output.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and any(parts[2].lstrip('_') in state['native_aliases'] for state in states):
+                symbols[parts[2].lstrip('_')] = int(parts[0], 16)
+        self.assertEqual(set(symbols), {name for state in states for name in state['native_aliases']})
+        for state in states:
+            owner = symbols[state['bss']]
+            for name, offset in state['native_aliases'].items():
+                self.assertEqual(symbols[name] - owner, offset, name)
+
+    def test_wifi_connection_alignment_preserves_native_allocations(self):
+        relative = 'src/wifi_connection.c'
+        self.assertIn(relative, native.OVERLAY_NATIVE_SOURCES)
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        self.assertIn('Heap_Alloc((enum HeapID)heapId, sizeof(WifiConnection) + 31);', adapted)
+        expressions = re.findall(r'\(\(\(uintptr_t\).*?& ~\(uintptr_t\)31\)', adapted)
+        self.assertEqual(len(expressions), 4)
+        checks = '\n'.join('check((void*)' + value + ', raw);' for value in expressions)
+        fixture = '''
+#include <stdint.h>
+#include <stdlib.h>
+#include <assert.h>
+static void check(void *aligned, void *raw) {
+ assert(!((uintptr_t)aligned&31));
+ assert((uintptr_t)aligned>UINT32_MAX);
+ assert((char*)aligned>=(char*)raw && (char*)aligned<=(char*)raw+31);
+}
+int main(void) {
+ struct { void *heapMemory, *extraHeapMemory, *recvBuffers[4]; } state, *sWifiConnection=&state;
+ int aid=2;
+ char *base=malloc(128); assert(base && (uintptr_t)base>UINT32_MAX);
+ for (int offset=0; offset<32; offset++) {
+  void *raw=base+offset;
+  state.heapMemory=state.extraHeapMemory=state.recvBuffers[aid]=raw;
+CHECKS
+ }
+ free(base);
+}
+'''.replace('CHECKS', checks)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'wifi.c'
+            executable = Path(directory) / 'wifi'
+            source.write_text(fixture)
+            for optimization in ('-O0', '-O2'):
+                subprocess.run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
+                subprocess.run([str(executable)], check=True)
+
+    def test_comm_work_alignment_preserves_native_pointer(self):
+        relative = 'src/communication_core.c'
+        self.assertIn(relative, native.MAIN_NATIVE_SOURCES)
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        assignment = re.search(r'sCommCore.work = \(CommWork \*\).*?;', adapted)[0]
+        fixture = '''
+#include <stdint.h>
+#include <stdlib.h>
+#include <assert.h>
+typedef unsigned char u8;
+typedef struct { u8 bytes[0x7d0]; } CommWork;
+static struct { void *allocation; CommWork *work; } sCommCore;
+int main(void) {
+ u8 *base=malloc(sizeof(CommWork)+64); assert(base && (uintptr_t)base>UINT32_MAX);
+ for (unsigned offset=0; offset<32; offset++) {
+  sCommCore.allocation=base+offset;
+ASSIGNMENT
+  assert((u8*)sCommCore.work>base+offset);
+  assert((u8*)sCommCore.work<=base+offset+32);
+  assert(!((uintptr_t)sCommCore.work&31));
+  sCommCore.work->bytes[sizeof(CommWork)-1]=7;
+ }
+ free(base);
+}
+'''.replace('ASSIGNMENT', assignment)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'alignment.c'
+            executable = Path(directory) / 'alignment'
+            source.write_text(fixture)
+            for optimization in ('-O0', '-O2'):
+                subprocess.run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
+                subprocess.run([str(executable)], check=True)
+
+    def test_native_menu_does_not_poll_unavailable_ds_radio(self):
+        for filename, name, data_type, inactive in (
+            ('main_menu.c', 'MainMenu_UpdateBeaconWatch', 'MainMenuAppData', '12'),
+            ('mystery_gift_app.c', 'MysteryGiftApp_UpdateBeaconWatch',
+             'MysteryGiftAppData', 'MYSTERY_GIFT_BEACON_WATCH_OFF'),
+        ):
+            relative = 'src/application/main_menu/' + filename
+            self.assertIn(relative, native.OVERLAY_NATIVE_SOURCES)
+            adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+            signature = f'static void {name}({data_type} *data) {{'
+            begin = adapted.index(signature) + len(signature)
+            guard = adapted[begin:adapted.index('switch (data->beaconWatchState)', begin)]
+            fixture = f'''
+#include <assert.h>
+enum {{ MYSTERY_GIFT_BEACON_WATCH_OFF = 0 }};
+typedef struct {{ int beaconWatchState; }} {data_type};
+static int available, polled;
+static int HG_NativeWirelessCanScanDSBeacons(void) {{ return available; }}
+{signature}
+{guard}
+polled++;
+}}
+int main(void) {{
+ {data_type} data;
+ for (int state=0; state<20; state++) {{
+  data.beaconWatchState=state; {name}(&data);
+  assert(data.beaconWatchState=={inactive} && polled==0);
+ }}
+ available=1; data.beaconWatchState=11; {name}(&data);
+ assert(data.beaconWatchState==11 && polled==1);
+}}
+'''
+            with tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / 'menu.c'
+                executable = Path(directory) / 'menu'
+                source.write_text(fixture)
+                subprocess.run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
+                subprocess.run([str(executable)], check=True)
+
+    def test_wireless_beacon_alignment_preserves_native_pointer(self):
+        relative = 'src/comm_wireless.c'
+        original = (GAME / relative).read_text()
+        adapted = native.adapt(relative, original, GAME)
+        begin = adapted.index('        raw = work->beaconBuffer;')
+        end = adapted.index('        sCommWireless.work->ggid', begin)
+        expression = adapted[begin:end]
+        fixture = '''
+#include <stdint.h>
+#include <stdlib.h>
+#include <assert.h>
+typedef uint8_t u8; typedef uint32_t u32;
+typedef struct { u8 bytes[0x5c]; } CommBeacon;
+typedef struct { void *beaconBuffer; CommBeacon *beacon; } Work;
+static void align_beacon(Work *work) {
+ u8 *raw; u32 remainder, adjustment;
+EXPRESSION
+}
+int main(void) {
+ u8 *allocation=malloc(0x200); assert(allocation && (uintptr_t)allocation>UINT32_MAX);
+ for (unsigned offset=0; offset<32; offset++) {
+  Work work={allocation+offset,0}; align_beacon(&work);
+  assert((uintptr_t)work.beacon>UINT32_MAX && !((uintptr_t)work.beacon&31));
+  assert((u8*)work.beacon>allocation+offset);
+  assert((u8*)work.beacon<=allocation+offset+32);
+  assert((u8*)work.beacon+sizeof(CommBeacon)<=allocation+offset+0x90);
+  work.beacon->bytes[6]=3;
+ }
+ free(allocation); return 0;
+}
+'''.replace('EXPRESSION', expression)
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            source = Path(directory) / 'beacon.c'
+            binary = Path(directory) / 'beacon'
+            source.write_text(fixture)
+            for opt in ('-O0', '-O2'):
+                result = subprocess.run(['xcrun', 'clang', opt, str(source), '-o', str(binary)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = subprocess.run([str(binary)], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_bag_heap_reservation_tracks_native_pointer_width(self):
         relative = 'src/application/bag/bag_app.c'
         original = (GAME / relative).read_text()

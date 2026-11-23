@@ -11,6 +11,7 @@ extern void NitroMain(void);
 extern void SIM_pxiInit(void);
 extern int SIM_procPxiThread(void *);
 extern int SIM_procPxi7to9Thread(void *);
+extern void HG_NativeWirelessInitialize(void);
 #ifdef HG_NATIVE_OVERLAYS
 #include <stdio.h>
 extern int HG_PrepareGameOverlays(void);
@@ -47,6 +48,7 @@ int main(int argc, char **argv)
     *(vu32 *)HW_BOOT_CHECK_INFO_BUF = HG_CartridgeIdentity();
     /* Original simulator transport, before original engine execution. */
     SIM_pxiInit();
+    HG_NativeWirelessInitialize();
     const char *firmware = getenv("HEARTGOLD_FIRMWARE");
     if (!firmware || !*firmware) firmware = HG_DEFAULT_FIRMWARE_PATH;
     if (!HG_NVRAM_Initialize(firmware)) {

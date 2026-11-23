@@ -27,6 +27,7 @@ static HG_Semaphore * pxiSemaphore;
 static HG_Semaphore * pxi7to9Semaphore;
 static HG_Semaphore * osThreadSemaphore;
 
+
 void SIM_pxiInit(void)
 {
     SIM_drawQueue.head = 0;

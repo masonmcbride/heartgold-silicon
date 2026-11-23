@@ -4,7 +4,43 @@ import re
 
 WM_REQUESTS_SHA256 = '224be3a3adef3221a15676f8f54325fbc3b5c0b737155f7221b7b97ef3495c94'
 
-SOURCES = {'include/field/field_effect_manager.h': {'edits': [],
+SOURCES = {
+ 'src/lobby/lobby_event_deque_append_range.c': {'edits': [('void LobbyEventDeque_AppendRange(',
+            'extern void HG_LobbyEventDeque_UninitializedCopyNative(\n'
+            '    LobbyEventDequeIterator *out,\n'
+            '    LobbyEventVectorIterator first,\n'
+            '    LobbyEventVectorIterator last,\n'
+            '    LobbyEventDequeIterator *result,\n'
+            '    void *unused,\n'
+            '    u32 *count);\n'
+            '\n'
+            'void LobbyEventDeque_AppendRange('),
+           ('LobbyEventDeque_UninitializedCopy(&result, *first, *last, &pos, &deque->map.blocks, '
+            '&deque->size);',
+            'HG_LobbyEventDeque_UninitializedCopyNative(&result, *first, *last, &pos, '
+            '&deque->map.blocks, &deque->size);')],
+ 'sha256': '2b29e50ade1484822b61dbbd5d0142150a3d06b2e41989e4c6d17b6d97c9e976'},
+ 'src/lobby/lobby_event_deque_copy.cpp': {'edits': [('LobbyEventDequeIterator LobbyEventDeque_UninitializedCopy(',
+            'extern "C" void HG_LobbyEventDeque_UninitializedCopyNative(\n'
+            '    LobbyEventDequeIterator *out,\n'
+            '    LobbyEventVectorIterator first,\n'
+            '    LobbyEventVectorIterator last,\n'
+            '    LobbyEventDequeIterator *result,\n'
+            '    void *unused,\n'
+            '    u32 *count) {\n'
+            '    (void)unused;\n'
+            '    *out = LobbyEventDeque_UninitializedCopy(\n'
+            '        first, last, *result, LobbyTag(), count);\n'
+            '}\n'
+            '\n'
+            'LobbyEventDequeIterator LobbyEventDeque_UninitializedCopy(')],
+ 'sha256': 'fd585703012cf5c5505a9c6f99979bd1c9c73b296865f2398e96cb7f83427f5a'},
+ 'src/lobby/lobby_chat_process.cpp': {'edits': [('extern "C" It LobbyTimerMap_Erase(LobbyTimerMap *t, It pos);',
+            'extern "C" void LobbyTimerMap_Erase(It *result, LobbyTimerMap *t, It pos);'),
+           ('            LobbyTimerMap_Erase(&w->timerMap, Iterator_Make(saved));',
+            '            It erased;\n'
+            '            LobbyTimerMap_Erase(&erased, &w->timerMap, Iterator_Make(saved));')],
+ 'sha256': '13a3ffbf15e607b7ebadcf87c24eca9d668919a98103050c41a156deabaf1846'},'include/field/field_effect_manager.h': {'edits': [],
                                           'sha256': 'e119888964f553e8a8855d7b389148f302564c0d24d99a25b210bf050deba133'},
  'include/field/map_prop_render.h': {'edits': [('typedef struct NNSG3dMatAnmResult NNSG3dMatAnmResult;',
                                                 'typedef struct NNSG3dMatAnmResult_ NNSG3dMatAnmResult;')],
@@ -4949,6 +4985,9 @@ SOURCES = {'include/field/field_effect_manager.h': {'edits': [],
                                                          '    return LobbyString_FindFirstOfChars(self, p, pos, n);')],
                                               'sha256': '944cf9594317bb6b1d83ab9ef5371fb1185084be996d46e164157802e0e45a3c'},
  'src/lobby/lobby_tree_nodes.c': {'edits': [('(u32)&set->root', '(uintptr_t)&set->root'),
+                                           
+                                           ('DWCi_GsFree(P(p, 20));',
+                                            'typedef struct HGNativeChatCallback {\n    int type;\n    void *callback;\n    void *param;\n    void *user;\n    int id;\n    char *channel;\n} HGNativeChatCallback;\n_Static_assert(__builtin_offsetof(HGNativeChatCallback, channel) == 40,\n               "Native ChatCallback.channel offset");\n_Static_assert(sizeof(HGNativeChatCallback) == 48,\n               "Native ChatCallback record size");\nDWCi_GsFree(((HGNativeChatCallback *)p)->channel);'),
                                             ('(u32)&other->root', '(uintptr_t)&other->root')],
                                   'sha256': '81ab074e86e2c7a2df57fa0c210087c1ebbf72f4c82b473d35447ffd46d69105'},
  'src/lobby/lobby_u32_vector_buffer.c': {'edits': [('    }\n    return buffer;\n}\n',
