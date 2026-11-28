@@ -1,3 +1,4 @@
+#include "io.h"
 // Bulk execution of original graphics/message algorithms, with declared ownership.
 // SPDX-License-Identifier: MIT
 #include "nlohmann/json.hpp"
@@ -19,8 +20,8 @@
 extern "C" int hg_nitrogfx_entry(int,char**);
 using J=nlohmann::json;
 namespace fs=std::filesystem;
-static std::string read(const fs::path &p){std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("missing declared asset input: "+p.string());return {std::istreambuf_iterator<char>(f),{}};}
-static std::string digest(const std::string &s){unsigned char out[32];if(s.size()>UINT32_MAX)throw std::runtime_error("asset input exceeds declared 32-bit file extent");CC_SHA256(s.data(),(CC_LONG)s.size(),out);std::ostringstream f;for(auto b:out)f<<std::hex<<std::setw(2)<<std::setfill('0')<<(unsigned)b;return f.str();}
+static std::string read(const fs::path &p){return assetRead(p);}
+static std::string digest(const std::string &s){return assetSHA(s);}
 static void write(const fs::path &path,const std::string &data){fs::create_directories(path.parent_path());if(fs::exists(path) && read(path)==data)return;std::ofstream f(path,std::ios::binary);f.write(data.data(),data.size());f.flush();if(!f)throw std::runtime_error("cannot publish asset: "+path.string());}
 class Encoder:public MessagesEncoder {
  public:

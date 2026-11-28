@@ -52,5 +52,7 @@ __pycache__/
 *.swo
 *~
 
-# User-requested off-path source and build archives
-/data silo/
+# Retired source remains portable; large local build evidence stays off Git.
+/data silo/*
+!/data silo/README.md
+!/data silo/source-history.tar.xz

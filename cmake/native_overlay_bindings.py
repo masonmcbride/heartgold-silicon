@@ -61,29 +61,42 @@ def verified_native_support(path, library, symbol):
 
 _weak_definition_cache = {}
 
-def weak_overlay_owners(directory):
+def weak_overlay_owners(directory, images=None):
     """Actual exported definitions in the completed native images."""
-    directory = directory.resolve()
-    if directory not in _weak_definition_cache:
+    directory = Path(directory)
+    key=(directory,tuple(images) if images is not None else None)
+    if key not in _weak_definition_cache:
         from collections import defaultdict
         import subprocess
 
         owners = defaultdict(set)
-        for image in sorted(directory.glob("libheartgold_image_*.dylib")):
-            result = subprocess.run(
-                ["nm", "-g", "-P", str(image)],
-                text=True, capture_output=True, check=True
-            )
+        if images is None:
+            raise ValueError('Weak ownership requires the declared image set')
+        canonical_directory=directory.resolve()
+        parents={parent:parent.resolve() for parent in {path.parent for path in images}}
+        images=sorted(path for path in images if parents[path.parent]==canonical_directory)
+        if images:
+            result=subprocess.run(["nm","-g","-P",*map(str,images)],
+                text=True,capture_output=True,check=True)
+            headings={str(image)+":":image.name for image in images}
+            current=images[0].name if len(images)==1 else None
+            seen=set()
             for line in result.stdout.splitlines():
-                fields = line.split()
-                if len(fields) >= 2 and fields[1].upper() != "U":
-                    owners[fields[0]].add(image.name)
-        _weak_definition_cache[directory] = owners
+                if line.strip() in headings:
+                    current=headings[line.strip()];seen.add(current);continue
+                fields=line.split()
+                if fields and current is None:
+                    raise ValueError('Missing image identity in batch symbol evidence')
+                if len(fields)>=2 and fields[1].upper()!="U":
+                    owners[fields[0]].add(current)
+            if len(images)>1 and seen!={image.name for image in images}:
+                raise ValueError('Incomplete batch weak-definition evidence')
+        _weak_definition_cache[key] = owners
 
-    return _weak_definition_cache[directory]
+    return _weak_definition_cache[key]
 
 
-def bindings(path, providers):
+def bindings(path, providers, *, fixups=None, undefined=None, images=None):
     data=path.read_bytes()
     header=struct.unpack_from('<8I',data)
     if header[:2]!=(0xfeedfacf,0x0100000c) or header[3]!=6:
@@ -112,8 +125,9 @@ def bindings(path, providers):
     if set(dependencies) - (allowed | {'@rpath/libheartgold_dwc_status.dylib', '@rpath/libheartgold_wm_arm9.dylib', '@rpath/libheartgold_ovy0_wifi_subset.dylib', '/usr/lib/libc++.1.dylib'}):
         raise ValueError('Unverified runtime dependencies: '+str(set(dependencies)-allowed))
     if preferred!=0: raise ValueError('Binding checks require zero preferred TEXT address')
-    report = subprocess.run(['xcrun','dyld_info','-fixups',str(path)],
-                            text=True,capture_output=True,check=True).stdout
+    report = fixups if fixups is not None else subprocess.run(
+        ['xcrun','dyld_info','-fixups',str(path)],
+        text=True,capture_output=True,check=True).stdout
     rows=[]
     local_weak_symbols=set()
     for line in report.splitlines():
@@ -133,7 +147,7 @@ def bindings(path, providers):
             if not match_id:
                 raise ValueError("Unknown weak-binding importer: "+str(path))
 
-            owners = weak_overlay_owners(path.parent).get(symbol,set())
+            owners = weak_overlay_owners(path.parent,images).get(symbol,set())
 
             if owners == {path.name}:
                 # Mach-O emitted a weak-coalescing fixup for a
@@ -161,13 +175,40 @@ def bindings(path, providers):
     # being Mach-O undefined symbols. All actual undefined imports
     # must still correspond exactly to verified binding slots.
     verified_imports = {row['symbol'] for row in rows}
-    if symbols(path,undefined=True) != verified_imports - local_weak_symbols:
+    if (symbols(path,undefined=True) if undefined is None else undefined) != verified_imports - local_weak_symbols:
         raise ValueError('Imports without verified binding slots: '+str(path))
     return rows
 
 
 def generate(images, providers, output, report):
-    result={ident:bindings(path,providers) for ident,path in images.items()}
+    # Tools accept multiple images. Keep per-image evidence while paying launch
+    # and xcrun discovery costs once, rather than once for each overlay.
+    paths=list(images.values())
+    from native_overlay_preflight import validate
+    for path in paths:validate(path)
+    def batch(command, suffix):
+        report=subprocess.run([*command,*map(str,paths)],text=True,capture_output=True,check=True).stdout
+        sections={};current=None
+        headings={str(path)+suffix:path for path in paths}
+        for line in report.splitlines(keepends=True):
+            heading=line.strip()
+            if heading in headings:
+                current=headings[heading];sections[current]=[]
+            elif current is not None:
+                sections[current].append(line)
+            elif line.strip():
+                raise ValueError('Unexpected batch tool output: '+line)
+        if set(sections)!=set(paths):raise ValueError('Incomplete batch image evidence')
+        return {path:''.join(lines) for path,lines in sections.items()}
+    if len(paths)>1:
+        fixups=batch(['xcrun','dyld_info','-fixups'],' [arm64]:')
+        undefined=batch(['nm','-u'],':')
+        result={ident:bindings(path,providers,fixups=fixups[path],images=paths,
+            undefined={line.strip() for line in undefined[path].splitlines()
+                       if len(line.split())==1 and line.strip().startswith('_')})
+            for ident,path in images.items()}
+    else:
+        result={ident:bindings(path,providers,images=paths) for ident,path in images.items()}
     text='/* Generated from actual ARM64 Mach-O fixups; checked after dyld binding, before FS activation. */\n'
     for ident,rows in sorted(result.items()):
         for row in rows:

@@ -144,7 +144,7 @@ u32 observations(void){return kind_seen==8 && size_seen==12 && free_seen;}
             initializers += re.findall(r'define void @(dwctest_initialize_\w+)\(',ll.read_text())
             run([llvm/'clang','-O'+opt,*san,'-c',ll,'-o',obj]);objects.append(obj)
         host = out/'host.c'
-        host.write_text('''#include "guest32.h"
+        host.write_text('''#include "guest32/guest32.h"
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -165,7 +165,7 @@ g32_release(ram,ctx,36);g32_destroy(ram);}
 ''')
         exe = out/('execute.O'+opt)
         run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,
-             ROOT/'hardware_drivers/guest32.c',*objects,'-o',exe]);run([exe])
+             ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-o',exe]);run([exe])
     (out/'results.json').write_text(json.dumps(dict(original_members=evidence,
         original_allocator_closure_executed=True,original_layouts=True,
         callback_client='controlled fixture; not a production provider',

@@ -38,6 +38,33 @@ def exports(path):
                           run('xcrun', 'dyld_info', '-exports', path), re.M))
 
 
+def inspect_images(paths):
+    """One dyld inspection, with complete evidence for every declared image."""
+    names = {str(path): path for path in paths}
+    result, current, section = {}, None, None
+    text = run('xcrun', 'dyld_info', '-exports', '-imports', *paths)
+    for line in text.splitlines():
+        if line.endswith(' [arm64]:'):
+            name = line[:-len(' [arm64]:')]
+            if name not in names or names[name] in result:
+                raise ValueError('Unexpected or duplicate inspected image: '+name)
+            current, section = names[name], None
+            result[current] = {}
+        elif line.strip() in ('-exports:', '-imports:'):
+            section = line.strip()[1:-1]
+            if current is None or section in result[current]:
+                raise ValueError('Unexpected or duplicate inspection section')
+            result[current][section] = []
+        elif line.strip():
+            if current is None or section is None:
+                raise ValueError('Unassigned image inspection output: '+line)
+            result[current][section].append(line)
+    if set(result) != set(paths) or any(set(row) != {'exports', 'imports'} for row in result.values()):
+        raise ValueError('Incomplete image inspection evidence')
+    return {path: {key: '\n'.join(lines) for key, lines in row.items()}
+            for path, row in result.items()}
+
+
 def audit(executable):
     executable = executable.resolve()
     graph, pending = {}, [executable]
@@ -82,10 +109,13 @@ def audit(executable):
             if isinstance(target, Path): pending.append(target)
         graph[path] = providers
 
-    definitions = {p: exports(p) for p in graph}
+    inspection = inspect_images(sorted(graph))
+    definitions = {p: set(re.findall(r'^\s*0x[0-9A-Fa-f]+\s+(_\S+)',
+                                    inspection[p]['exports'], re.M)) for p in graph}
+    local_definitions = {}
     missing, edges, system, weak, required = [], 0, 0, 0, set()
     for path, providers in sorted(graph.items()):
-        text = run('xcrun', 'dyld_info', '-imports', path)
+        text = inspection[path]['imports']
         for line in text.splitlines():
             if not re.match(r'\s*0x[0-9A-Fa-f]+\s', line): continue
             match = re.fullmatch(r'\s*0x\w+\s+(_\S+)\s+\(from ([^)]+)\)(.*)', line)
@@ -94,7 +124,9 @@ def audit(executable):
             if label == '<weak-def-coalesce>':
                 # A defined weak symbol can have an import-table coalescing
                 # entry. Use the existing binding verifier for OS C++ symbols.
-                local = run('nm', '-gU', path)
+                if path not in local_definitions:
+                    local_definitions[path] = run('nm', '-gU', path)
+                local = local_definitions[path]
                 if not re.search(r'\s'+re.escape(symbol)+r'$', local, re.M) and not any(
                         symbol in names for names in definitions.values()):
                     from native_overlay_bindings import verified_native_support

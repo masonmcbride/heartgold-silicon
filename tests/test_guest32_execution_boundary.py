@@ -50,7 +50,7 @@ def main():
     assert not proof['admitted'] and any(r['name']=='gSystem' and r['status']=='blocked' for r in proof['rows'])
     family=[r for r in proof['rows'] if r['status']=='byte-compatible']
     catalog=json.loads((b/'provider-closure170/catalog.json').read_text())
-    c='''#include "guest32.h"
+    c='''#include "guest32/guest32.h"
 #include "os/overlay_native.h"
 #include <stdint.h>
 #include <assert.h>
@@ -130,7 +130,7 @@ int main(int argc,char **argv){
     flags=['-arch','arm64','-std=c11','-O1','-g','-UNDEBUG','-fsanitize=address,undefined','-fno-sanitize-recover=all',
            '-I'+str(ROOT/'hardware_drivers'),'-I'+str(ROOT/'upstream/libntr/include')]
     objects=[]
-    for i,source in enumerate([out/'execution.c',out/'state/bindings.c',ROOT/'hardware_drivers/guest32.c',ROOT/'hardware_drivers/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c']):
+    for i,source in enumerate([out/'execution.c',out/'state/bindings.c',ROOT/'hardware_drivers/guest32/guest32.c',ROOT/'hardware_drivers/guest32/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c']):
         obj=out/(str(i)+'.o');run(['/usr/bin/cc',*flags,'-c',source,'-o',obj]);objects.append(obj)
     # Extract real production LLVM definitions into this executable fixture.
     # No definitions are fabricated; unneeded engine functions are omitted so

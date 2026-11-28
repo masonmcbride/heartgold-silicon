@@ -19,6 +19,49 @@ spec.loader.exec_module(report)
 
 
 class TraceTests(unittest.TestCase):
+    def test_resource_counters_and_missing_data(self):
+        from build_trace.resources import read
+        BUILD.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=BUILD,prefix='trace-counters-') as temp:
+            path=Path(temp)/'time.txt'
+            path.write_text('        1.23 real         0.40 user         0.05 sys\n'
+                '             2097152  maximum resident set size\n'
+                '             1000000  instructions retired\n'
+                '              500000  cycles elapsed\n'
+                '             1900000  peak memory footprint\n')
+            result=read(path)
+            self.assertEqual(result['values']['peak_rss_bytes'],2097152)
+            self.assertEqual(result['values']['instructions_retired'],1000000)
+            self.assertEqual(result['values']['cpu_user_seconds'],0.4)
+            self.assertFalse(result['allocation_events_recorded'])
+            self.assertFalse(read(path)['available'])
+            path.write_text('no measurements')
+            self.assertFalse(read(path)['available'])
+            self.assertFalse(read(None)['available'])
+
+    def test_rule_failure_and_saved_timeline_replay(self):
+        BUILD.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=BUILD,prefix='trace-replay-') as temp:
+            trace=Path(temp)
+            env=dict(os.environ,HEARTGOLD_COMMAND_TRACE=str(trace/'rules'))
+            result=subprocess.run([sys.executable,'-B',str(ROOT/'cmake/trace_build.py'),
+                'compile',sys.executable,'-c','raise SystemExit(7)'],env=env)
+            self.assertEqual(result.returncode,7)
+            row=json.loads(next((trace/'rules').glob('*.json')).read_text())
+            self.assertEqual(row['status'],7)
+            self.assertEqual(row['elapsed_ns'],row['end_ns']-row['start_ns'])
+            stages=[dict(name='Synthetic',start=row['start'],end=row['end'],status=7)]
+            (trace/'stages.json').write_text(json.dumps(stages))
+            command=[sys.executable,'-B',str(ROOT/'cmake/build_trace/report.py'),str(trace)]
+            subprocess.run(command,check=True,capture_output=True)
+            subprocess.run([*command,'--compare',str(trace)],check=True,capture_output=True)
+            diff=json.loads((trace/'comparison.json').read_text())
+            self.assertEqual(diff['stages']['Synthetic']['change_seconds'],0)
+            events=json.loads((trace/'timeline.json').read_text())['traceEvents']
+            rule=[event for event in events if event['ph']=='X' and event['pid']==2][0]
+            self.assertEqual(rule['args']['status'],7)
+            self.assertEqual(rule['dur'],row['elapsed_ns']/1000)
+
     def test_disabled_observer(self):
         env=dict(os.environ, PYTHONPATH=str(ROOT/'cmake/build_trace'), PYTHONDONTWRITEBYTECODE='1')
         env.pop('HEARTGOLD_RUN_TRACE',None)

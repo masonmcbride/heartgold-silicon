@@ -7528,7 +7528,7 @@ SOURCES = {
                             ('    Heap_Free(gSystem.asyncSaveMarker);',
                              '    g32_unbind_async_save_marker(gSystem.asyncSaveMarker);\n'
                              '    Heap_Free(gSystem.asyncSaveMarker);')],
-                  'prefix': '#include "guest32.h"\n',
+                  'prefix': '#include "guest32/guest32.h"\n',
                   'sha256': '55dda8ee474dc20d89cc92335915d0619f0cca0d94d0c2d8ac2c25a941a988b4'},
  'src/union_room_objects.c': {'edits': [],
                               'sha256': 'ff5ccb6441dc9a65f95ebace386339b5aa48312b20c5a132cc5a98a8ad237dfa'},

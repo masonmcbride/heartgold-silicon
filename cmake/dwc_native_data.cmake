@@ -2,9 +2,9 @@
 enable_language(ASM)
 set(hg_dwc_data_dir "${PROJECT_BINARY_DIR}/dwc-native")
 set(hg_dwc_data_driver "${CMAKE_CURRENT_LIST_DIR}/dwc_native_data.py")
-set(hg_dwc_data_contract "${CMAKE_CURRENT_LIST_DIR}/dwc_native_inputs.json")
-set(hg_dwc_bulk_manifest "${CMAKE_CURRENT_LIST_DIR}/dwc_ovy0_bulk_symbols.json")
-set(hg_dwc_frontier_manifest "${CMAKE_CURRENT_LIST_DIR}/dwc_ovy0_frontier_symbols.json")
+set(hg_dwc_data_contract "${PROJECT_SOURCE_DIR}/cmake/data/dwc_native_inputs.json")
+set(hg_dwc_bulk_manifest "${PROJECT_SOURCE_DIR}/cmake/data/dwc_ovy0_bulk_symbols.json")
+set(hg_dwc_frontier_manifest "${PROJECT_SOURCE_DIR}/cmake/data/dwc_ovy0_frontier_symbols.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_frontier_manifest}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_bulk_manifest}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_data_contract}")
@@ -169,7 +169,7 @@ add_dependencies(hg_dwc_main
 # Original OVY_0 BSS aggregate, widened under explicit native ABI assertions.
 # Keep outside hg_dwc_main's original-C semantic-slot census.
 add_library(heartgold_dwc_data_OVY_0_match_keys OBJECT
-    "${PROJECT_SOURCE_DIR}/cmake/dwc_match_keys_native.c")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/dwc_match_keys.c")
 set_property(TARGET heartgold_dwc_data_OVY_0_match_keys
     PROPERTY HG_ORIGINAL_OWNER OVY_0)
 target_include_directories(heartgold_dwc_data_OVY_0_match_keys PRIVATE

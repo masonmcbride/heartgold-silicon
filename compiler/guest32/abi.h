@@ -111,6 +111,11 @@ public:
     auto Parsed = json::parse((*Buffer)->getBuffer());
     if (!Parsed) { consumeError(Parsed.takeError()); reject("invalid ABI JSON"); }
     auto *Root = Parsed->getAsObject(); if (!Root) reject("ABI root must be object");
+    readObject(*Root);
+    validate(Native);
+  }
+  void readObject(const json::Object &Object) {
+    const auto *Root = &Object;
     keys(*Root, {"version", "calls", "exports", "globals", "absolute_symbols"});
     if (Root->getInteger("version") != 1) reject("ABI version");
     for (StringRef K : {"calls","exports","globals","absolute_symbols"})
@@ -127,6 +132,8 @@ public:
     }
     for (const auto &A : absoluteSymbols)
       if (globals.count(A.first)) reject("absolute symbol also has storage: " + A.first);
+  }
+  void validate(Module &Native) const {
     for (const auto &E : calls) {
       if(E.second.entryOwner>=0)reject("entry_owner is only valid on native exports");
       Function *F = Native.getFunction(E.second.native);

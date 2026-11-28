@@ -174,7 +174,7 @@ class LLVMReader(unittest.TestCase):
         # Callers are resident fixture entries, not overlay-bound callbacks.
         for code in codes[:2]:code.pop('overlay_owner')
         host=self.work/'host.c'
-        host.write_text('''#include "guest32.h"
+        host.write_text('''#include "guest32/guest32.h"
 #include "os/overlay_native.h"
 #include <assert.h>
 #include <string.h>
@@ -195,7 +195,7 @@ int main(int argc,char **argv){
  assert(HG_UnloadOverlayImage(image) && HG_ReleaseOverlayImage(image));g32_destroy(ram);return 0;
 }
 ''')
-        runtime=[root/'hardware_drivers/guest32.c',root/'hardware_drivers/guest32_overlay.c',
+        runtime=[root/'hardware_drivers/guest32/guest32.c',root/'hardware_drivers/guest32/guest32_overlay.c',
                  root/'hardware_drivers/os/overlay_native.c']
         for shared in (False,True):
             catalog=dict(codes=codes)

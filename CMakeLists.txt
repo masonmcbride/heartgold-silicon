@@ -1,7 +1,22 @@
 cmake_minimum_required(VERSION 3.30)
 project(heartgold_silicon LANGUAGES C CXX)
+set(HG_SDK_ADAPTER "${PROJECT_SOURCE_DIR}/cmake/sdk/adapt.py")
+set(HG_SDK_ADAPTER_INPUTS
+    "${HG_SDK_ADAPTER}"
+    "${PROJECT_SOURCE_DIR}/cmake/sdk/audio.py"
+    "${PROJECT_SOURCE_DIR}/cmake/sdk/filesystem.py"
+    "${PROJECT_SOURCE_DIR}/cmake/sdk/graphics.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HG_SDK_ADAPTER_INPUTS})
 # Source and ABI regression tests inspect the actual compiler invocations.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Emit each static archive's index in the creating command. CMake still removes
+# the previous archive first, so deleted members cannot survive regeneration.
+foreach(hg_archive_language C CXX OBJCXX)
+    set(CMAKE_${hg_archive_language}_ARCHIVE_CREATE "<CMAKE_AR> qcs <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${hg_archive_language}_ARCHIVE_APPEND "<CMAKE_AR> qs <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${hg_archive_language}_ARCHIVE_FINISH "")
+endforeach()
+
 
 # --- 1. Pinned repositories ---------------------------------------------------
 set(HEARTGOLD_URL https://github.com/ctrl-cheeb-del/pokeheartgold.git)
@@ -9,15 +24,36 @@ set(HEARTGOLD_COMMIT 6d2947303134256e90144b6aaedc5c3cf6a593d2)
 set(LIBNTR_URL https://github.com/masonmcbride/libntr.git)
 set(LIBNTR_COMMIT 7660df9f51ad72ec80e6512d2a7bb5ac6ed96c88)
 
-# --- 2. Native Apple toolchain ------------------------------------------------
-if(NOT APPLE OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64"
-    OR NOT CMAKE_C_COMPILER_ID STREQUAL "AppleClang"
-    OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-    message(FATAL_ERROR "Use native Apple Clang on Apple Silicon")
+# --- 2. Native platform and source compiler -----------------------------------
+if(NOT APPLE OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
+    message(FATAL_ERROR "Use native Apple Silicon")
+endif()
+if(NOT (CMAKE_C_COMPILER_ID STREQUAL "AppleClang" AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang") AND
+   NOT (CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND
+        CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 23 AND CMAKE_C_COMPILER_VERSION VERSION_LESS 24 AND
+        CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 23 AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 24))
+    message(FATAL_ERROR "Use a matching Apple Clang or LLVM 23 C/C++ compiler pair")
+endif()
+# Native artifacts must use Darwin archive indexes, including when LLVM's C
+# frontend is selected. Its default llvm-ar selection emits GNU indexes.
+set(CMAKE_AR /usr/bin/ar CACHE FILEPATH "Native Darwin archiver" FORCE)
+set(CMAKE_RANLIB /usr/bin/ranlib CACHE FILEPATH "Native Darwin archive indexer" FORCE)
+set(CMAKE_AR /usr/bin/ar)
+set(CMAKE_RANLIB /usr/bin/ranlib)
+# Objective-C++ implements the platform frameworks and keeps the platform
+# compiler even when ordinary C uses the shared LLVM frontend.
+execute_process(COMMAND xcrun --find clang++ OUTPUT_VARIABLE hg_platform_cxx
+    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+set(CMAKE_OBJCXX_COMPILER "${hg_platform_cxx}" CACHE FILEPATH "Platform Objective-C++ compiler" FORCE)
+if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    # Match the established Apple C frontend's diagnostic policy for legacy
+    # source interfaces; retain the diagnostic instead of changing source casts.
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-pointer-types>)
 endif()
 
 set(CMAKE_OSX_ARCHITECTURES arm64)
 find_package(Git REQUIRED)
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 file(MAKE_DIRECTORY "${PROJECT_SOURCE_DIR}/upstream")
 find_library(COREFOUNDATION CoreFoundation REQUIRED)
 
@@ -107,7 +143,7 @@ add_custom_command(OUTPUT "${fx_header}"
 add_custom_target(fx_constants DEPENDS "${fx_header}")
 
 # --- 6. Native host services --------------------------------------------------
-add_library(native_host STATIC hardware_drivers/cartridge.c hardware_drivers/backup.c hardware_drivers/os/os.c hardware_drivers/wireless/mb_native.c)
+add_library(native_host STATIC hardware_drivers/cartridge/cartridge.c hardware_drivers/cartridge/backup.c hardware_drivers/os/os.c hardware_drivers/wireless/mb_native.c)
 target_sources(native_host PRIVATE hardware_drivers/wireless/native_network.c)
 target_include_directories(native_host PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
 target_include_directories(native_host PUBLIC "${ntr_source}/include")
@@ -137,23 +173,32 @@ set_source_files_properties(hardware_drivers/wireless/local_plaza_join.mm PROPER
 set_source_files_properties(hardware_drivers/wireless/native_http.mm hardware_drivers/wireless/native_http_trust.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_libraries(native_host PUBLIC "${HG_FOUNDATION_FRAMEWORK}" "${HG_SECURITY_FRAMEWORK}")
 find_library(HG_APPKIT_FRAMEWORK AppKit REQUIRED)
+find_library(HG_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
 find_library(HG_AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
 add_library(hg_desktop STATIC hardware_drivers/os/desktop.mm)
 target_compile_options(hg_desktop PRIVATE -fobjc-arc)
 target_compile_features(hg_desktop PRIVATE cxx_std_17)
 target_include_directories(hg_desktop PUBLIC "${ntr_source}/include")
-target_link_libraries(hg_desktop PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_AUDIOTOOLBOX_FRAMEWORK}")
+target_link_libraries(hg_desktop PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_AUDIOTOOLBOX_FRAMEWORK}" "${HG_METAL_FRAMEWORK}" "${HG_QUARTZCORE_FRAMEWORK}")
 add_library(hg_metal_raster STATIC hardware_drivers/metal/metal_raster.mm)
 target_include_directories(hg_metal_raster PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/metal")
 target_compile_options(hg_metal_raster PRIVATE -fobjc-arc)
 target_link_libraries(hg_metal_raster PUBLIC
     "${HG_METAL_FRAMEWORK}" "${HG_FOUNDATION_FRAMEWORK}")
 
+set(HG_METAL_SHADER_INPUT "${PROJECT_SOURCE_DIR}/hardware_drivers/metal/ds_graphics.metal")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${HG_METAL_SHADER_INPUT}")
+file(READ "${HG_METAL_SHADER_INPUT}" HG_METAL_SHADER_SOURCE)
+file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/native")
+configure_file("${PROJECT_SOURCE_DIR}/hardware_drivers/metal/shader.h.in"
+    "${PROJECT_BINARY_DIR}/native/hg_ds_graphics_shader.h" @ONLY)
 add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm)
+target_include_directories(hg_g3_metal PRIVATE "${PROJECT_BINARY_DIR}/native")
+target_include_directories(hg_g3_metal PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/os")
 target_include_directories(hg_g3_metal PUBLIC "${ntr_source}/include")
 target_compile_features(hg_g3_metal PRIVATE cxx_std_17)
 target_compile_options(hg_g3_metal PRIVATE -fobjc-arc)
-target_link_libraries(hg_g3_metal PUBLIC "${HG_METAL_FRAMEWORK}" "${HG_FOUNDATION_FRAMEWORK}")
+target_link_libraries(hg_g3_metal PUBLIC "${HG_METAL_FRAMEWORK}" "${HG_FOUNDATION_FRAMEWORK}" hg_desktop)
 
 # --- 7. Native SDK components (reuse pinned source manifests, not Meson) -------
 function(ntr_library target)
@@ -181,6 +226,49 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
         string(REPLACE "'" "" name "${name}")
         list(APPEND sources "${directory}/src/${name}")
     endforeach()
+    if(component STREQUAL "fs")
+        set(HG_NATIVE_FS_OVERLAY_INPUT
+            "${directory}/src/fs_overlay.c")
+        set(HG_NATIVE_FS_OVERLAY_OUTPUT
+            "${PROJECT_BINARY_DIR}/native-sdk/fs_overlay.c")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${HG_NATIVE_FS_OVERLAY_INPUT}"
+            "${HG_SDK_ADAPTER}"
+            "${PROJECT_SOURCE_DIR}/hardware_drivers/os/overlay_disk_format.h")
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -B
+                "${HG_SDK_ADAPTER}" --kind fs-overlay
+                --input "${HG_NATIVE_FS_OVERLAY_INPUT}"
+                --output "${HG_NATIVE_FS_OVERLAY_OUTPUT}"
+            COMMAND_ERROR_IS_FATAL ANY)
+        list(REMOVE_ITEM sources "${HG_NATIVE_FS_OVERLAY_INPUT}")
+        list(APPEND sources "${HG_NATIVE_FS_OVERLAY_OUTPUT}")
+        set(HG_NATIVE_FS_ROM_INPUT "${directory}/src/fs_rom.c")
+        set(HG_NATIVE_FS_ROM_OUTPUT "${PROJECT_BINARY_DIR}/native-sdk/fs_rom.c")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${HG_NATIVE_FS_ROM_INPUT}"
+            "${HG_SDK_ADAPTER}")
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -B
+                "${HG_SDK_ADAPTER}" --kind fs-rom
+                --input "${HG_NATIVE_FS_ROM_INPUT}"
+                --output "${HG_NATIVE_FS_ROM_OUTPUT}"
+            COMMAND_ERROR_IS_FATAL ANY)
+        list(REMOVE_ITEM sources "${HG_NATIVE_FS_ROM_INPUT}")
+        list(APPEND sources "${HG_NATIVE_FS_ROM_OUTPUT}")
+    endif()
+    if(component STREQUAL "gx")
+        set(hg_g3x_input "${directory}/src/g3x.c")
+        set(hg_g3x_output "${PROJECT_BINARY_DIR}/native-sdk/g3x.c")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${hg_g3x_input}" "${HG_SDK_ADAPTER}")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+            "${HG_SDK_ADAPTER}" --kind g3x
+            --input "${hg_g3x_input}" --output "${hg_g3x_output}"
+            COMMAND_ERROR_IS_FATAL ANY)
+        list(REMOVE_ITEM sources "${hg_g3x_input}")
+        list(APPEND sources "${hg_g3x_output}")
+    endif()
     ntr_library(ntr_${component} ${sources})
     if(component STREQUAL "snd")
         target_sources(ntr_snd PRIVATE "${ntr_source}/libraries/snd/src/snd_native_storage.c")
@@ -189,6 +277,11 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
         target_sources(ntr_mi PRIVATE hardware_drivers/os/mi.c)
     endif()
     target_include_directories(ntr_${component} PRIVATE "${directory}/include")
+    if(component STREQUAL "fs")
+        target_include_directories(ntr_fs PRIVATE
+            "${PROJECT_SOURCE_DIR}/hardware_drivers/os")
+    endif()
+
     target_link_libraries(nitro_sdk INTERFACE ntr_${component})
 endforeach()
 
@@ -202,6 +295,7 @@ if(NOT HG_NATIVE_FRAME_SHA256 STREQUAL "4eb24d5c05325671f1fea802b33ea3d9b9ad6777
     message(FATAL_ERROR "Native frame scheduler upstream drift")
 endif()
 file(READ "${HG_NATIVE_FRAME_INPUT}" HG_NATIVE_FRAME_TEXT)
+string(PREPEND HG_NATIVE_FRAME_TEXT "#include \"graphics_memory.h\"\n")
 
 string(REPLACE [=[static bool dispatching_vblank;]=] [=[static bool dispatching_vblank;
 static bool rendering_frame;]=] HG_NATIVE_FRAME_TEXT "${HG_NATIVE_FRAME_TEXT}")
@@ -227,22 +321,69 @@ string(REPLACE [=[    dispatch_vblank();
     return arg;
 }]=] HG_NATIVE_FRAME_TEXT "${HG_NATIVE_FRAME_TEXT}")
 
+string(REPLACE "if(HG_RuntimeActive()) G2Native_RenderFrame();"
+    "if(HG_RuntimeActive()) G2Native_RenderFrame();\n    else if(!HG_GraphicsFinishReads())std::abort();"
+    HG_NATIVE_FRAME_TEXT "${HG_NATIVE_FRAME_TEXT}")
+
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/native/hg_sim_frame.cpp"
     "${HG_NATIVE_FRAME_TEXT}")
 # HG_NATIVE_FRAME_ADAPTATION_END
 
+# Select a native renderer at build time; pinned upstream stays pristine.
+set(HEARTGOLD_AUDIO_RENDERER original CACHE STRING "Audio renderer: original or enhanced")
+set_property(CACHE HEARTGOLD_AUDIO_RENDERER PROPERTY STRINGS original enhanced)
+set(hg_audio_source "${ntr_source}/libraries/sim/src/sim_audio.cpp")
+set(hg_enhanced_audio_source "${PROJECT_BINARY_DIR}/native-sdk/sim_audio_enhanced.cpp")
+add_custom_command(OUTPUT "${hg_enhanced_audio_source}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${HG_SDK_ADAPTER}" --kind audio
+        --input "${ntr_source}/libraries/sim/src/sim_audio.cpp" --output "${hg_enhanced_audio_source}"
+    DEPENDS "${ntr_source}/libraries/sim/src/sim_audio.cpp"
+        ${HG_SDK_ADAPTER_INPUTS} VERBATIM)
+if(HEARTGOLD_AUDIO_RENDERER STREQUAL "enhanced")
+    set(hg_audio_source "${hg_enhanced_audio_source}")
+    set_source_files_properties("${hg_audio_source}" PROPERTIES COMPILE_OPTIONS "-O2")
+elseif(NOT HEARTGOLD_AUDIO_RENDERER STREQUAL "original")
+    message(FATAL_ERROR "HEARTGOLD_AUDIO_RENDERER must be original or enhanced")
+endif()
+message(STATUS "Audio renderer: ${HEARTGOLD_AUDIO_RENDERER}")
+
+set(hg_g2_input "${ntr_source}/libraries/sim/src/native/g2_frame.cpp")
+set(hg_g2_output "${PROJECT_BINARY_DIR}/native/hg_g2_frame.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${hg_g2_input}" "${HG_SDK_ADAPTER}")
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+    "${HG_SDK_ADAPTER}" --kind g2-frame
+    --input "${hg_g2_input}" --output "${hg_g2_output}"
+    --reference-output "${PROJECT_BINARY_DIR}/native/hg_g2_reference.cpp"
+    COMMAND_ERROR_IS_FATAL ANY)
+# Retain the pinned fixed-point GX engine, with guarded native geometry fixes.
+foreach(kind IN ITEMS math state)
+    if(kind STREQUAL "math")
+        set(extension c)
+    else()
+        set(extension cpp)
+    endif()
+    set(hg_g3_input "${ntr_source}/libraries/sim/src/native/g3_${kind}.${extension}")
+    set(hg_g3_${kind}_output "${PROJECT_BINARY_DIR}/native/g3_${kind}.${extension}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${hg_g3_input}" "${HG_SDK_ADAPTER}")
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+        "${HG_SDK_ADAPTER}"
+        --input "${hg_g3_input}" --output "${hg_g3_${kind}_output}" --kind "g3-${kind}"
+        COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
 ntr_library(ntr_sim_state
     "${ntr_source}/libraries/sim/src/sim_vars.c"
     "${ntr_source}/libraries/sim/src/sim_assert.c"
     "${ntr_source}/libraries/sim/src/queue.c"
-    "${ntr_source}/libraries/sim/src/native/g3_math.c"
-    "${ntr_source}/libraries/sim/src/native/g3_state.cpp"
+    "${hg_g3_math_output}"
+    "${hg_g3_state_output}"
     "${ntr_source}/libraries/sim/src/native/g3_commands.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/native/hg_sim_frame.cpp"
-    "${ntr_source}/libraries/sim/src/native/g2_frame.cpp"
+    "${hg_g2_output}"
     "${ntr_source}/libraries/sim/src/sim_g2.cpp"
-    "${ntr_source}/libraries/sim/src/sim_audio.cpp"
+    "${hg_audio_source}"
     "${ntr_source}/libraries/sim/src/blip-buf/blip_buf.c"
     hardware_drivers/audio/native_audio.cpp
     "${ntr_source}/libraries/sim7/src/snd/snd_channel.c"
@@ -261,11 +402,14 @@ target_sources(ntr_sim_state PRIVATE
 target_sources(ntr_sim_state PRIVATE
     "${PROJECT_SOURCE_DIR}/hardware_drivers/audio/sim_sound_state.cpp")
 # The host compositor must meet the DS frame period; keep ordinary IEEE math.
-set_source_files_properties("${ntr_source}/libraries/sim/src/native/g2_frame.cpp"
+set_source_files_properties("${hg_g2_output}"
+    "${ntr_source}/libraries/sim/src/sim_g2.cpp"
     PROPERTIES COMPILE_OPTIONS "-O2")
 target_compile_features(ntr_sim_state PRIVATE cxx_std_17)
 target_include_directories(ntr_sim_state PRIVATE "${ntr_source}/libraries/sim7/include")
 target_include_directories(ntr_sim_state PRIVATE "${ntr_source}/libraries/sim/include")
+target_include_directories(ntr_sim_state PRIVATE "${ntr_source}/libraries/sim/src/native")
+target_include_directories(ntr_sim_state PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/metal")
 target_link_libraries(ntr_sim_state PUBLIC hg_g3_metal hg_desktop)
 target_link_libraries(nitro_sdk INTERFACE ntr_sim_state)
 target_link_options(nitro_sdk INTERFACE -Wl,-dead_strip)
@@ -280,9 +424,18 @@ add_executable(test_native_mixer tests/test_native_mixer.cpp)
 target_link_libraries(test_native_mixer PRIVATE nitro_sdk)
 target_compile_options(test_native_mixer PRIVATE -UNDEBUG)
 add_test(NAME native_mixer COMMAND test_native_mixer)
+add_executable(test_audio_event_timing tests/test_audio_event_timing.cpp)
+set_source_files_properties(tests/test_audio_event_timing.cpp PROPERTIES
+    OBJECT_DEPENDS "${hg_enhanced_audio_source}")
+target_include_directories(test_audio_event_timing PRIVATE "${PROJECT_BINARY_DIR}/native-sdk"
+    "${ntr_source}/libraries/sim/include" "${ntr_source}/libraries/sim7/include")
+target_link_libraries(test_audio_event_timing PRIVATE nitro_sdk)
+target_compile_options(test_audio_event_timing PRIVATE -O2 -UNDEBUG)
+add_test(NAME audio_event_timing COMMAND test_audio_event_timing)
+
 add_executable(test_native_desktop tests/test_native_desktop.mm)
 target_compile_options(test_native_desktop PRIVATE -fobjc-arc -UNDEBUG)
-target_link_libraries(test_native_desktop PRIVATE hg_desktop)
+target_link_libraries(test_native_desktop PRIVATE nitro_sdk)
 add_test(NAME native_desktop COMMAND test_native_desktop)
 set_tests_properties(native_desktop PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
 add_executable(test_native_nvram_compact tests/test_native_nvram_compact.c hardware_drivers/firmware/nvram.c)
@@ -300,6 +453,11 @@ set_tests_properties(native_backup PROPERTIES TIMEOUT 20)
 target_link_libraries(test_native_cartridge_storage PRIVATE native_host)
 add_test(NAME native_cartridge_storage
     COMMAND test_native_cartridge_storage "${PROJECT_BINARY_DIR}")
+add_executable(test_native_rom_fs tests/test_native_rom_fs.c)
+target_link_libraries(test_native_rom_fs PRIVATE nitro_sdk)
+target_compile_options(test_native_rom_fs PRIVATE -UNDEBUG)
+add_test(NAME native_rom_fs COMMAND test_native_rom_fs "${PROJECT_BINARY_DIR}")
+set_tests_properties(native_rom_fs PROPERTIES TIMEOUT 20)
 add_executable(test_metal_raster tests/test_metal_raster.c)
 target_link_libraries(test_metal_raster PRIVATE hg_metal_raster)
 set_target_properties(test_metal_raster PROPERTIES LINKER_LANGUAGE OBJCXX)
@@ -377,7 +535,10 @@ if(HEARTGOLD_BUILD_GAME)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/heartgold.cmake")
     set(HEARTGOLD_GUEST32_LLVM_DIR "" CACHE PATH "LLVM 23 configuration required by the production game build")
-    if(NOT HEARTGOLD_GUEST32_LLVM_DIR)
+    # Homebrew removes old versioned Cellar paths during patch upgrades.
+    # Rediscover LLVM when an otherwise reusable cache points at that removal.
+    if(NOT HEARTGOLD_GUEST32_LLVM_DIR OR
+       NOT EXISTS "${HEARTGOLD_GUEST32_LLVM_DIR}/LLVMConfig.cmake")
         find_program(hg_llvm_config NAMES llvm-config)
         if(NOT hg_llvm_config)
             find_program(hg_brew NAMES brew)
@@ -407,7 +568,7 @@ endif()
 
 # Geometry arithmetic is independently sanitizer-tested without the renderer.
 add_executable(test_g3_native_math tests/test_g3_native_math.c
-    "${ntr_source}/libraries/sim/src/native/g3_math.c")
+    "${hg_g3_math_output}")
 target_include_directories(test_g3_native_math PRIVATE "${ntr_source}/include")
 target_compile_options(test_g3_native_math PRIVATE -UNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=all)
 target_link_options(test_g3_native_math PRIVATE -fsanitize=address,undefined)
@@ -417,6 +578,54 @@ target_link_libraries(test_g3_native PRIVATE nitro_sdk)
 target_compile_options(test_g3_native PRIVATE -UNDEBUG)
 add_test(NAME native_g3_commands_metal COMMAND test_g3_native)
 set_tests_properties(native_g3_commands_metal PROPERTIES TIMEOUT 30)
+add_executable(test_g3_raster_rules tests/test_g3_raster_rules.cpp)
+target_link_libraries(test_g3_raster_rules PRIVATE nitro_sdk)
+target_compile_options(test_g3_raster_rules PRIVATE -UNDEBUG)
+add_test(NAME native_g3_raster_rules COMMAND test_g3_raster_rules)
+set_tests_properties(native_g3_raster_rules PROPERTIES TIMEOUT 30)
+add_executable(test_g3_resolve tests/test_g3_resolve.mm)
+target_link_libraries(test_g3_resolve PRIVATE nitro_sdk)
+target_include_directories(test_g3_resolve PRIVATE "${PROJECT_BINARY_DIR}/native")
+target_compile_features(test_g3_resolve PRIVATE cxx_std_17)
+target_compile_options(test_g3_resolve PRIVATE -fobjc-arc -UNDEBUG)
+add_test(NAME native_g3_tiled_resolve COMMAND test_g3_resolve)
+set_tests_properties(native_g3_tiled_resolve PROPERTIES TIMEOUT 30)
+add_executable(test_g3_point_sampling tests/test_g3_point_sampling.cpp)
+target_link_libraries(test_g3_point_sampling PRIVATE nitro_sdk)
+target_compile_features(test_g3_point_sampling PRIVATE cxx_std_17)
+target_compile_options(test_g3_point_sampling PRIVATE -UNDEBUG)
+add_test(NAME native_g3_point_sampling COMMAND test_g3_point_sampling)
+set_tests_properties(native_g3_point_sampling PROPERTIES TIMEOUT 30)
+add_executable(test_g2_metal_equivalence tests/test_g2_metal_equivalence.cpp
+    "${PROJECT_BINARY_DIR}/native/hg_g2_reference.cpp")
+target_link_libraries(test_g2_metal_equivalence PRIVATE nitro_sdk)
+target_compile_features(test_g2_metal_equivalence PRIVATE cxx_std_17)
+target_include_directories(test_g2_metal_equivalence PRIVATE
+    "${ntr_source}/libraries/sim/src/native"
+    "${ntr_source}/libraries/sim/include")
+target_compile_options(test_g2_metal_equivalence PRIVATE -O2 -UNDEBUG)
+add_test(NAME native_g2_metal_equivalence COMMAND test_g2_metal_equivalence)
+set_tests_properties(native_g2_metal_equivalence PROPERTIES TIMEOUT 30)
+add_executable(test_graphics_memory tests/test_graphics_memory.cpp)
+add_executable(graphics_replay tools/graphics_replay.cpp)
+target_link_libraries(graphics_replay PRIVATE nitro_sdk)
+target_compile_features(graphics_replay PRIVATE cxx_std_17)
+target_link_libraries(test_graphics_memory PRIVATE nitro_sdk)
+target_compile_features(test_graphics_memory PRIVATE cxx_std_17)
+target_compile_options(test_graphics_memory PRIVATE -UNDEBUG)
+add_test(NAME native_graphics_memory COMMAND test_graphics_memory)
+set_tests_properties(native_graphics_memory PROPERTIES TIMEOUT 30)
+add_test(NAME native_graphics_cold_empty COMMAND test_graphics_memory empty)
+add_test(NAME native_graphics_cold_geometry COMMAND test_graphics_memory geometry)
+set_tests_properties(native_graphics_cold_empty native_graphics_cold_geometry PROPERTIES TIMEOUT 30)
+add_executable(test_metal_presentation tests/test_metal_presentation.mm)
+target_link_libraries(test_metal_presentation PRIVATE nitro_sdk)
+target_compile_features(test_metal_presentation PRIVATE cxx_std_17)
+target_compile_options(test_metal_presentation PRIVATE -fobjc-arc -UNDEBUG)
+add_test(NAME native_metal_presentation COMMAND test_metal_presentation)
+set_tests_properties(native_metal_presentation PROPERTIES TIMEOUT 30)
+add_test(NAME native_metal_native_scale COMMAND test_metal_presentation native)
+set_tests_properties(native_metal_native_scale PROPERTIES TIMEOUT 30 ENVIRONMENT "HEARTGOLD_RENDER_SCALE=1")
 
 
 # Native fixtures launch Clang directly; inherit the build's SDK without
@@ -463,3 +672,17 @@ if(APPLE)
     get_property(hg_native_tests DIRECTORY PROPERTY TESTS)
     set_property(TEST ${hg_native_tests} APPEND PROPERTY ENVIRONMENT "SDKROOT=${hg_test_sdk}")
 endif()
+
+
+# Original Nintendo DS overlay records are 32 bytes, independently of
+# the native ARM64 SDK structure layout.
+add_executable(test_overlay_disk_format
+    tests/test_overlay_disk_format.c)
+target_compile_features(test_overlay_disk_format PRIVATE c_std_11)
+add_test(NAME overlay_disk_format
+    COMMAND test_overlay_disk_format)
+
+
+add_test(NAME source_cartridge_overlays
+    COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/test_source_cartridge_overlays.py")

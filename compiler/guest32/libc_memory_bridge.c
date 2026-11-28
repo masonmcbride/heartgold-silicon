@@ -2,7 +2,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <limits.h>
-#include "hardware_drivers/guest32.h"
+#include "hardware_drivers/guest32/guest32.h"
 
 /*
  * Native libc adapters for original guest32 calls.

@@ -12,7 +12,7 @@
 #include <string.h>
 #include <dlfcn.h>
 #include "sprite.h"
-#include "particle_capacity.h"
+#include "graphics/particle_capacity.h"
 #include "timer_3.h"
 #include "library/spl_internal.h"
 #include <ntr_host.h>

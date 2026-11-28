@@ -1,7 +1,7 @@
 /* Actual slot callback and SPL init/load over a real native ExpHeap. */
 #include "global.h"
 #include "particle_system_internal.h"
-#include "particle_capacity.h"
+#include "graphics/particle_capacity.h"
 #include "library/spl_internal.h"
 #include <nnsys/fnd_internal.h>
 #include <stdio.h>

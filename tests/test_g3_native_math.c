@@ -34,6 +34,19 @@ int main(void)
     for(int i=0;i<n;++i){for(unsigned c=0;c<3;++c)assert(clipped[i].position[c]>=-clipped[i].position[3]&&clipped[i].position[c]<=clipped[i].position[3]);assert(clipped[i].color[0]==31);}
     triangle[0].position[2]=8192;assert(G3Native_ClipScalar(clipped,12,triangle,3,0)==0);
     assert(G3Native_ClipScalar(clipped,2,triangle,3,1)==-1);
+    // An edge ending exactly on any clip plane contributes that endpoint
+    // once, not twice. Duplicates can turn a visible polygon's cull test zero.
+    for(unsigned axis=0;axis<3;++axis)for(int sign=-1;sign<=1;sign+=2) {
+        G3NativeVertex v[3]={0};
+        for(unsigned i=0;i<3;++i){v[i].position[3]=4096;v[i].color[0]=31;}
+        v[0].position[axis]=sign*8192;v[1].position[axis]=sign*4096;
+        v[2].position[(axis+1)%3]=4096;
+        int count=G3Native_ClipScalar(clipped,12,v,3,1);assert(count==3);
+        for(int i=0;i<count;++i) {
+            assert(memcmp(clipped[i].position,clipped[(i+1)%count].position,sizeof clipped[i].position));
+            assert(clipped[i].color[0]==31);
+        }
+    }
     G3NativeLighting lights={0};lights.enabled=1;lights.diffuse[0]=31;lights.color[0][0]=31;lights.direction[0][2]=-512;
     G3NativeVector normal={{0,0,511,0}};uint8_t rgb[1][3];
     G3Native_LightScalar(rgb,&normal,1,&lights);assert(rgb[0][0]==29&&rgb[0][1]==0&&rgb[0][2]==0);

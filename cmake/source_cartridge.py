@@ -10,6 +10,8 @@ from pathlib import Path, PurePosixPath
 import re
 import struct
 
+from overlay_cartridge import load as load_arm9_overlays
+
 
 def inventory(game, generated):
     text=(game/'filesystem.mk').read_text()
@@ -74,18 +76,33 @@ def crc16(data):
     return value
 
 
-def pack(entries,output,manifest):
+def pack(entries,output,manifest,overlay_spec=None):
     fnt,order,directories=filename_table(entries)
+    overlay_table,overlay_files=(b'',[])
+    if overlay_spec is not None:
+        overlay_table,overlay_files=load_arm9_overlays(overlay_spec,len(order))
     fat_offset=(512+len(fnt)+3)&~3
-    payload=(fat_offset+8*len(entries)+3)&~3
+    fat_count=len(entries)+len(overlay_files)
+    overlay_offset=(fat_offset+8*fat_count+3)&~3 if overlay_table else 0
+    payload=((overlay_offset+len(overlay_table)+3)&~3
+             if overlay_table else (fat_offset+8*len(entries)+3)&~3)
     records=[]
     # Read every required resource before publishing either output.
     for file_id,index in enumerate(order):
         entry=entries[index];source=Path(entry['source']);size=source.stat().st_size
         records.append(dict(**entry,manifest_index=index,file_id=file_id,size=size,rom_start=payload,rom_end=payload+size))
         payload=(payload+size+3)&~3
+    for item in overlay_files:
+        file_id=item['file_id']
+        source=Path(item['source'])
+        size=source.stat().st_size
+        records.append(dict(**item,manifest_index=None,size=size,
+                            rom_start=payload,rom_end=payload+size))
+        payload=(payload+size+3)&~3
     header=bytearray(512);header[12:18]=b'ADAJ01'
-    struct.pack_into('<IIII',header,0x40,512,len(fnt),fat_offset,len(entries)*8)
+    if overlay_table:
+        struct.pack_into('<II',header,0x50,overlay_offset,len(overlay_table))
+    struct.pack_into('<IIII',header,0x40,512,len(fnt),fat_offset,fat_count*8)
     struct.pack_into('<I',header,0x80,records[-1]['rom_end'] if records else payload)
     struct.pack_into('<H',header,0x15e,crc16(header[:0x15e]))
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -95,6 +112,9 @@ def pack(entries,output,manifest):
             stream.write(header);stream.write(fnt)
             stream.write(bytes(fat_offset-stream.tell()))
             for row in records:stream.write(struct.pack('<II',row['rom_start'],row['rom_end']))
+            if overlay_table:
+                stream.write(bytes(overlay_offset-stream.tell()))
+                stream.write(overlay_table)
             for row in records:
                 stream.write(bytes(row['rom_start']-stream.tell()))
                 digest=hashlib.sha256()
@@ -106,8 +126,13 @@ def pack(entries,output,manifest):
     finally:temporary.unlink(missing_ok=True)
     report=dict(schema='heartgold-source-cartridge-v1',retail_rom_equivalent=False,retail_file_ids_verified=False,
         image=str(output),image_sha256=hashlib.sha256(output.read_bytes()).hexdigest(),image_bytes=output.stat().st_size,
-        fnt_offset=512,fnt_size=len(fnt),fat_offset=fat_offset,fat_size=len(entries)*8,
-        directory_count=directories,resource_count=len(entries),entries=sorted(records,key=lambda e:e['manifest_index']))
+        fnt_offset=512,fnt_size=len(fnt),fat_offset=fat_offset,fat_size=fat_count*8,
+        arm9_overlay_offset=overlay_offset,arm9_overlay_size=len(overlay_table),
+        arm9_overlay_spec=str(overlay_spec) if overlay_spec else None,
+        directory_count=directories,resource_count=len(entries),
+        entries=sorted((r for r in records if r['manifest_index'] is not None),
+                       key=lambda e:e['manifest_index']),
+        overlay_files=[r for r in records if r['manifest_index'] is None])
     manifest.write_text(json.dumps(report,indent=2)+'\n')
     return report
 
@@ -118,11 +143,12 @@ def main():
     parser.add_argument('--generated',required=True,type=Path)
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--manifest',required=True,type=Path)
+    parser.add_argument('--arm9-overlay-spec',type=Path)
     parser.add_argument('--plan',action='store_true',help='Print required source paths without reading generated resources')
     args=parser.parse_args()
     entries=inventory(args.game,args.generated)
     if args.plan:print(json.dumps(entries,indent=2))
-    else:pack(entries,args.output,args.manifest)
+    else:pack(entries,args.output,args.manifest,args.arm9_overlay_spec)
 
 
 if __name__=='__main__':main()

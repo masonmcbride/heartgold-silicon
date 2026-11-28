@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from native_data_ir import native_blocks, parse, raw_layout
 
-METADATA = Path(__file__).with_suffix('.json')
+METADATA = Path(__file__).parent/'data/native_data_layouts.json'
 
 
 @lru_cache(maxsize=1)

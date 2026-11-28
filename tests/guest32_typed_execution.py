@@ -22,7 +22,7 @@ def build_typed(game,build,out,llvm,lowerer,run,flags,proof):
         native_slice=out/('typed-resident-'+str(i)+'.ll');obj=native_slice.with_suffix('.o')
         run([llvm/'llvm-extract','-S',native,'-o',native_slice,*['--func='+f for f in functions],'--glob='+('gSystem' if i==0 else 'gMainOverlayState')])
         run(['/usr/bin/cc','-fsanitize=address,undefined','-c',native_slice,'-o',obj]);objects.append(obj)
-    c='''#include "guest32.h"
+    c='''#include "guest32/guest32.h"
 #include "system.h"
 #include "main.h"
 #include "overlay_manager.h"

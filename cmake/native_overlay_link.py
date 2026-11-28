@@ -34,12 +34,13 @@ def checked_symbol_reader(paths,tables,hashes):
 
 
 def object_symbol_reader(paths,lowerer,out,hardware,archives=None):
-    paths=sorted({Path(p).resolve() for p in paths})
+    resolved={Path(p):Path(p).resolve() for p in set(paths)}
+    paths=sorted(set(resolved.values()))
     hashes={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
     request=out/'symbol-inputs.json';result=out/'symbols.json'
     spec=dict(paths=list(map(str,paths)),hardware_symbols=sorted(hardware))
     if archives is not None:
-        spec['archives']={str(Path(p).resolve()):str(Path(a).absolute()) for p,a in archives.items()}
+        spec['archives']={str(resolved[Path(p)]):str(Path(a).absolute()) for p,a in archives.items()}
     request.write_text(json.dumps(spec))
     subprocess.run([str(lowerer),'--object-symbols',str(request),str(result)],check=True)
     records=json.loads(result.read_text())
@@ -90,14 +91,17 @@ def generate_contracts(main_paths, overlay_paths, out, nm='nm', executable_name=
                        provider_manifests=(), resident_owners=None, resident_roots=(), resident_consumers=(),
                        read_symbols=None,on_interfaces_ready=None):
     read_symbols = read_symbols or symbols
-    resolved = {p: p.resolve() for p in [*main_paths, *overlay_paths]}
-    resident_owners = {Path(p).resolve(): owner for p, owner in (resident_owners or {}).items()}
-    if set(resident_owners) - {p.resolve() for p in main_paths}:
+    from functools import cache
+    resolve_text=cache(lambda path: Path(path).resolve())
+    resolve=lambda path: resolve_text(str(path))
+    resolved = {p: resolve(p) for p in [*main_paths, *overlay_paths]}
+    resident_owners = {resolve(p): owner for p, owner in (resident_owners or {}).items()}
+    if set(resident_owners) - {resolved[p] for p in main_paths}:
         raise ValueError("Resident owner must name a linked main archive")
     metadata={};inline_definitions={}
     for manifest in provider_manifests:
         for family in json.loads(Path(manifest).read_text())['families'].values():
-            path=Path(family['archive']).resolve()
+            path=resolve(family['archive'])
             if hashlib.sha256(path.read_bytes()).hexdigest()!=family['sha256'] or read_symbols(path,nm=nm)!=set(family['symbols']):
                 raise ValueError('Provider archive evidence changed: '+str(path))
             if path in metadata:raise ValueError('Duplicate provider metadata: '+str(path))
@@ -191,6 +195,7 @@ def generate_contracts(main_paths, overlay_paths, out, nm='nm', executable_name=
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--nm', required=True)
+    p.add_argument('--lowerer',type=Path,help='Bulk native symbol inventory instead of one nm process per artifact')
     p.add_argument('--image-graph', type=Path)
     p.add_argument('--provider-manifest', type=Path, action='append', default=[])
     p.add_argument('--resident-consumer', type=Path, action='append', default=[], help='Native consumer object whose resident imports must be exported')
@@ -214,9 +219,17 @@ def main():
         identities[str(archive)]=int(ident);archives.append(archive)
     image_names = ({i['id']: n for n, i in json.loads(a.image_graph.read_text())['images'].items()
                     if i['kind'] == 'Overlay'} if a.image_graph else None)
+    read_symbols=None
+    if a.lowerer is not None:
+        paths=[*a.main,*archives,*map(Path,a.resident_consumer)]
+        for manifest in a.provider_manifest:
+            paths.extend(Path(family['archive']) for family in json.loads(manifest.read_text())['families'].values())
+        read_symbols,_=object_symbol_reader(paths,a.lowerer,a.imports.parent,set())
     generate_contracts(a.main, archives, a.imports.parent, a.nm,
                        a.executable_name, a.imports, a.exports, a.contracts, identities, image_names,a.provider_manifest,
-                       dict(value.rsplit('=', 1) for value in a.resident_owner), a.resident_root, a.resident_consumer)
+                       dict(value.rsplit('=', 1) for value in a.resident_owner), a.resident_root, a.resident_consumer,
+                       read_symbols=read_symbols)
+    if read_symbols is not None:read_symbols.validate()
 
 
 

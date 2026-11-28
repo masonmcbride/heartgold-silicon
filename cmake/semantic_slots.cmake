@@ -35,14 +35,18 @@ list(REMOVE_DUPLICATES hg_slot_sources)
 add_custom_command(OUTPUT "${hg_slot_dir}/complete.stamp"
     BYPRODUCTS "${hg_slot_dir}/plan.json" "${hg_slot_dir}/registry.json"
         "${hg_slot_dir}/profile.json"
+        "${hg_slot_dir}/frontend-batch-profile.json"
         "${hg_slot_dir}/analysis-receipt.json"
         "${hg_slot_dir}/plan.pending.json.profile.json"
         "${hg_slot_dir}/inputs.json" "${hg_slot_dir}/plan.pending.json"
         "${hg_slot_dir}/census.lock" ${hg_slot_outputs}
     COMMAND "${Python3_EXECUTABLE}" -B "${hg_slot_driver}"
         --build "${PROJECT_BINARY_DIR}" --lowerer $<TARGET_FILE:guest32-lower>
-    DEPENDS guest32-lower "${hg_slot_driver}" "${PROJECT_BINARY_DIR}/compile_commands.json"
+    DEPENDS guest32-lower guest32-codegen native-object-launcher "${hg_slot_driver}" "${PROJECT_BINARY_DIR}/compile_commands.json"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/incremental.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/frontend_prefix.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/frontend_batch.py"
+        "${PROJECT_BINARY_DIR}/guest32-compiler/codegen-inputs.json"
         ${hg_slot_sources}
         "${PROJECT_SOURCE_DIR}/compiler/guest32/semantic_slot_lifetimes.json"
         heartgold_native_headers heartgold_overlay_native_sources
@@ -59,9 +63,9 @@ add_custom_target(heartgold_semantic_slot_approvals
 foreach(target IN LISTS hg_slot_targets)
     add_dependencies(${target} heartgold_semantic_slot_approvals)
     set_property(TARGET ${target} PROPERTY C_COMPILER_LAUNCHER
-        "${Python3_EXECUTABLE};-B;${hg_slot_driver};launch;${hg_slot_dir}/registry.json")
+        "$<TARGET_FILE:native-object-launcher>;--approved-object;${hg_slot_dir}/registry.json")
     set_property(TARGET ${target} PROPERTY CXX_COMPILER_LAUNCHER
-        "${Python3_EXECUTABLE};-B;${hg_slot_driver};launch;${hg_slot_dir}/registry.json")
+        "$<TARGET_FILE:native-object-launcher>;--approved-object;${hg_slot_dir}/registry.json")
 endforeach()
 add_test(NAME semantic_pointer_slots COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_semantic_slots.py" --build "${PROJECT_BINARY_DIR}"

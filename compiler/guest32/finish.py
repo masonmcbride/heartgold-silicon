@@ -58,6 +58,7 @@ def finish(stage):
  (out/'finish-profile.json').write_text(json.dumps(dict(total_seconds=time.perf_counter()-started,phases=phases),indent=2)+'\n')
  print('Provider finish profile: '+json.dumps(phases),flush=True)
 
+ cache.validate()
  (out/'complete.stamp').write_text('Both original overlay image links and preflight passed.\n')
 
 from publication import publish
@@ -65,4 +66,17 @@ from finish_cache import FinishCache
 for name in ('game','build','out','llvm_bin','lowerer','codegen','image_root','provider_plan'):
  setattr(a,name,getattr(a,name).resolve())
 cache=FinishCache(a,ROOT)
-publish(a.out,finish,reuse=cache.reuse,committed=cache.record)
+output_index=a.build/'guest32-publication-outputs.txt'
+outputs=[str(Path(path).relative_to(a.out)) for path in output_index.read_text().splitlines()]
+# Main member IR/ABI is produced in stable compiler workspaces and copied here;
+# it contains original source identities, never transaction-directory names.
+# Data member C contains only emitted original bytes. Root reports, overlays,
+# adapted frontend sources and linker evidence can contain generation paths.
+relocations=[name for name in outputs if name.split('/',1)[0] not in ('src','lib','data')
+             or name in ('data/data.json','data/providers.json')]
+receipts=[name+'.receipt.json' for name in outputs
+          if (name.startswith('OVY_') and Path(name).name in
+              ('guest.bc','operations.json','native.ll','native.o'))
+          or (name.startswith('data/') and Path(name).name=='data.o')]
+publish(a.out,finish,reuse=cache.reuse,committed=cache.record,outputs=outputs,
+        relocations=relocations,receipts=receipts)

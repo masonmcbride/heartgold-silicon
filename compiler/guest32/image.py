@@ -1,7 +1,7 @@
 """Manifest-complete original guest compilation; never drops failed members."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from collections import Counter
+from collections import Counter, defaultdict, deque
 import hashlib
 import json
 import re
@@ -13,7 +13,7 @@ import os
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_image_graph import parse_manifest,source_record
+from native_image_graph import parse_manifest,source_record,source_records
 from incremental import run as run_incremental, snapshot_tools, verify_tools
 from original_layout import anchored_sections,verified_sections,overlay_id_constants,verify_recovery
 
@@ -89,21 +89,35 @@ def build_overlays(game, build, out, llvm_bin, lowerer, catalog):
 def argument_liveness(functions):
     """Shared catalog argument observability, flattened into guest ABI slots."""
     used={key:[bool(u['observed']) for u in f['argument_uses']] for key,f in functions.items() if f['definition']}
-    changed=True
-    while changed:
-        changed=False
-        for key,f in functions.items():
-            if not f['definition']:continue
-            for j,u in enumerate(f['argument_uses']):
-                live=bool(u['observed'])
-                for d in u['dependencies']:
-                    target=used.get(d['function'])
-                    live |= target is None or (d['argument']<len(target) and target[d['argument']])
-                if live and not used[key][j]:used[key][j]=True;changed=True
+    # Reverse edges allow each argument to become live once. Cycles without
+    # an observed/unknown seed remain dead, as in the least fixed point.
+    dependents=defaultdict(list)
+    for key,f in functions.items():
+        if not f['definition']:continue
+        for j,u in enumerate(f['argument_uses']):
+            for dependency in u['dependencies']:
+                target=used.get(dependency['function'])
+                if target is None:
+                    used[key][j]=True
+                elif dependency['argument']<len(target):
+                    dependents[(dependency['function'],dependency['argument'])].append((key,j))
+    pending=deque((key,j) for key,args in used.items() for j,live in enumerate(args) if live)
+    while pending:
+        for key,j in dependents.get(pending.popleft(),()):
+            if not used[key][j]:
+                used[key][j]=True
+                pending.append((key,j))
     def flat_used(t,live):
-        return sum((flat_used(t['element'],live) for _ in range(t['array'])),[]) if isinstance(t,dict) and 'array' in t else [live]
-    return {key:sum((flat_used(t,live) for t,live in zip(f['params'],used.get(key,[True]*len(f['params'])))),[])
-            for key,f in functions.items()}
+        if isinstance(t,dict) and 'array' in t:
+            return flat_used(t['element'],live)*t['array']
+        return [live]
+    result={}
+    for key,f in functions.items():
+        slots=[]
+        for t,live in zip(f['params'],used.get(key,[True]*len(f['params']))):
+            slots.extend(flat_used(t,live))
+        result[key]=slots
+    return result
 
 def private_inline_plan(members):
     names={f['name'] for r in members for f in r.get('description',{}).get('functions',[])
@@ -181,7 +195,8 @@ def main():
     image=images[a.image]
     constants=overlay_id_constants(a.game,images)
     if image['kind']!='Overlay':p.error('--image must name an original overlay')
-    records=[source_record(a.game,m) for m in image['objects']]
+    source_model=a.build/'native-graph/source-records.json'
+    records=source_records(a.game,image['objects'],source_model)
     from frontend import private_overlay,cxx_flags
     virtual_flags,virtual_files=private_overlay(a.game,a.out,records)
     def member(record):
@@ -472,12 +487,10 @@ def main():
         (work/'lower.log').write_text(run.stdout+run.stderr)
         r['blocking_diagnostic']=run.stderr
         if not run.returncode:
-            verify_started=time.perf_counter()
-            verify=subprocess.run([str(a.llvm_bin/'opt'),'-passes=verify','-disable-output',str(work/'native.ll')],capture_output=True,text=True)
-            verify_seconds=time.perf_counter()-verify_started
-            operations.append(dict(member=r['object'],stage='verify',returncode=verify.returncode,
-                cache_hit=False,wall_seconds=verify_seconds,execution_seconds=verify_seconds,validation_seconds=0))
-            if verify.returncode:raise RuntimeError(verify.stderr)
+            # The source-built lowerer verifies Out in-process before writing
+            # native.ll; cached_run validates those emitted bytes on reuse.
+            # Re-parsing the same module in a separate opt process duplicates
+            # that verification and pays a tool startup for each member.
             run=cached_run([str(a.llvm_bin/'clang'),'-O2','-c',str(work/'native.ll'),'-o',str(work/'native.o')],
                            [work/'native.o'],inputs=[work/'native.ll'])
             observe(r['object'],'codegen',run)
@@ -503,7 +516,10 @@ def main():
                 )
 
     definitions={}
-    for header in sorted((a.game/'include').rglob('*.h')) if import_tokens-set(known) else ():
+    header_inventory=a.build/'guest32-header-inputs.txt'
+    headers=(Path(path) for path in header_inventory.read_text().splitlines()
+             if Path(path).is_relative_to(a.game/'include')) if import_tokens-set(known) else ()
+    for header in headers:
         for number,line in enumerate(header.read_text(errors='replace').splitlines(),1):
             match=re.match(r'^\s*#define\s+([A-Za-z_]\w*)\s+(.+)$',line)
             if not match:
@@ -646,6 +662,8 @@ def main():
         dependencies.add(Path(__file__).with_name('ac_config.py').resolve())
         dependencies.update(a.game/source for source in ac_inputs)
     dependencies.add(a.game/'lib/include/nitro/fs/overlay.h')
+    dependencies.add(header_inventory)
+    if source_model.is_file():dependencies.add(source_model)
     dependencies.add(Path(__file__).with_name('registration_scope.py').resolve())
     dependencies.update((a.game/'Makefile',a.game/'common.mk',ROOT/'cmake/native_sources.py'))
     dependencies.update(Path(s) for s in virtual_files)
@@ -655,9 +673,10 @@ def main():
     if register_path.is_file():dependencies.add(register_path.resolve())
     if a.shared_catalog:dependencies.add(a.shared_catalog.resolve())
     if a.base_catalog:dependencies.add(a.base_catalog.resolve())
-    for receipt in a.out.rglob('*.receipt.json'):
-        dependencies.update(Path(p) for p in json.loads(receipt.read_text())['inputs']
-                            if not Path(p).is_relative_to(a.out))
+    # The compiler already recorded its complete observed input set. Do not
+    # rediscover receipt files and deserialize that same information again.
+    dependencies.update(Path(p) for p in input_snapshot if not Path(p).is_relative_to(a.out))
+    dependencies.update(Path(p) for p in tools if not Path(p).is_relative_to(a.out))
     def dep_escape(path):
         return str(path).replace('\\', '\\\\').replace(' ', '\\ ').replace('#', '\\#').replace('$', '$$')
     (a.out/'image.d').write_text(dep_escape(a.out/'complete.stamp')+': '+

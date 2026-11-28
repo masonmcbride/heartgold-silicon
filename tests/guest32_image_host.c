@@ -1,6 +1,6 @@
 /* Controlled server-browser inputs/events for the original selection function.
  * These fixtures are not compiled into OVY_0 or advertised as SDK providers. */
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

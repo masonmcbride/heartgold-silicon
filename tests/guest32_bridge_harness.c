@@ -1,5 +1,5 @@
 /* Host-side inputs and independent byte/lifetime expectations. MIT */
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include "global.h"
 #include "dwc/net_common_internal.h"
 #include <stdint.h>

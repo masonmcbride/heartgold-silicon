@@ -71,6 +71,65 @@ int main()
     uint64_t before=HG_G3SubmittedFrames();
     for(unsigned i=0;i<8;++i){triangle();G3_SwapBuffers(GX_SORTMODE_MANUAL,GX_BUFFERMODE_Z);G3Native_RenderFrame();}
     assert(HG_G3SubmittedFrames()==before+8);assert(HG_G3Readback(rgba,1024));assert(center()[0]>=245);
+
+    // HG_DEPTH_REGRESSION: near polygons must occlude farther
+    // polygons independently of submission order.
+    for (unsigned order = 0; order < 2; ++order) {
+        init();
+        G3_PolygonAttr(0, GX_POLYGONMODE_MODULATE,
+                       GX_CULL_NONE, 0, 31, 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            bool near = ((i ^ order) == 0);
+            s16 z = near ? -1024 : 1024;
+            G3_Color(near ? GX_RGB(31,0,0) : GX_RGB(0,31,0));
+            G3_Begin(GX_BEGIN_TRIANGLES);
+            G3_Vtx(-3072,-3072,z);
+            G3_Vtx(3072,-3072,z);
+            G3_Vtx(0,3072,z);
+            G3_End();
+        }
+        frame();
+        assert(center()[0]>=245 && center()[1]==0);
+    }
+
+    // Clipping at an exact screen boundary must not cull a visible surface.
+    init();G3_PolygonAttr(0,GX_POLYGONMODE_MODULATE,GX_CULL_BACK,0,31,0);
+    G3_Color(GX_RGB(31,0,0));G3_Begin(GX_BEGIN_TRIANGLES);
+    G3_Vtx(-8192,0,0);G3_Vtx(-4096,0,0);G3_Vtx(0,4096,0);G3_End();frame();
+    unsigned clipped_pixels=0;
+    for(unsigned i=0;i<256*192;++i)clipped_pixels+=rgba[i*4]>245;
+    assert(clipped_pixels>100);
+    // A collinear leading edge does not determine a convex quad's surface.
+    init();G3_PolygonAttr(0,GX_POLYGONMODE_MODULATE,GX_CULL_BACK,0,31,0);
+    G3_Color(GX_RGB(31,0,0));G3_Begin(GX_BEGIN_QUADS);
+    G3_Vtx(-3072,-2048,0);G3_Vtx(0,-2048,0);G3_Vtx(3072,-2048,0);G3_Vtx(0,3072,0);
+    G3_End();frame();assert(center()[0]>245);
+
+    // Explicit stream-index tie-breaking preserves translucent draw order
+    // without stable_sort's per-frame temporary allocation.
+    for(unsigned order=0;order<2;++order) {
+        init();s_reg_G3X_DISP3DCNT=8;s_reg_G3X_CLEAR_COLOR=0;
+        for(unsigned i=0;i<2;++i) {
+            bool red=(i^order)==0;
+            G3_PolygonAttr(0,GX_POLYGONMODE_MODULATE,GX_CULL_NONE,i,16,0);
+            G3_Color(red?GX_RGB(31,0,0):GX_RGB(0,0,31));triangle();
+        }
+        frame();assert((center()[2]>center()[0])==(order==0));
+    }
+
+    // Equal-depth polygons with identical geometry.
+    init();
+    G3_PolygonAttr(0, GX_POLYGONMODE_MODULATE,
+                   GX_CULL_NONE, 0, 31, 0);
+    G3_Color(GX_RGB(31,0,0));
+    triangle();
+    G3_PolygonAttr(0, GX_POLYGONMODE_MODULATE,
+                   GX_CULL_NONE, 0, 31, 1<<14);
+    G3_Color(GX_RGB(0,31,0));
+    triangle();
+    frame();
+    assert(center()[0]==0 && center()[1]>=245);
+
     // Packed commands: POP takes one WORD, XY one WORD, VTX16 two WORDS.
     const u32 commands[]={
         0x15101211, 0, GX_MTXMODE_POSITION_VECTOR,

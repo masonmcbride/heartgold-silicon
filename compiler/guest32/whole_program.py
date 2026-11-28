@@ -180,13 +180,15 @@ def main():
     units = []
     discovery_path = closure / 'discovery.json'
     discovery = read(discovery_path)
+    discovery_reference=str(discovery_path.resolve())
     for i, record in enumerate(discovery['members']):
         if 'description' in record:
-            units.append((f'{discovery_path.resolve()}#/members/{i}/description',
+            units.append((f'{discovery_reference}#/members/{i}/description',
                           record['object'], record['description']))
     # Reuse each actual per-TU LLVM diagnosis from the existing image compiler.
     candidates = a.build / 'native-overlays/guest32-admission'
-    for directory in sorted(candidates.iterdir()) if candidates.is_dir() else []:
+    original_images=parse_manifest(a.game/'main.lsf')
+    for directory in sorted(candidates/name for name in original_images) if candidates.is_dir() else []:
         coverage_path = directory / 'coverage.json'
         if not directory.is_dir() or not coverage_path.is_file():
             continue
@@ -201,9 +203,10 @@ def main():
     inputs[str(manifest_path.resolve())] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     result = project(parse_manifest(manifest_path), units, catalog)
     result['catalog'] = str(catalog_path.resolve())
-    result['memory_plan'] = dict(reference=str(catalog_path.resolve()) + '#/images',
-                                 c_globals=str(catalog_path.resolve()) + '#/c_globals',
-                                 known_globals=str(catalog_path.resolve()) + '#/globals',
+    catalog_reference=result['catalog']
+    result['memory_plan'] = dict(reference=catalog_reference + '#/images',
+                                 c_globals=catalog_reference + '#/c_globals',
+                                 known_globals=catalog_reference + '#/globals',
                                  production_complete=False)
     result['provider_registry'] = str(closure.resolve() / 'links/contracts/provider-registry.json')
     registry = read(Path(result['provider_registry']))

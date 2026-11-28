@@ -11,7 +11,8 @@ if os.environ.get('HEARTGOLD_RUN_TRACE'):
 
     class _ObservedPopen(_original):
         def __init__(self, *args, **kwargs):
-            self._trace_start = time.monotonic()
+            self._trace_start_ns = time.monotonic_ns()
+            self._trace_start = self._trace_start_ns/1e9
             self._trace_written = False
             self._trace_cwd = os.fsdecode(kwargs.get('cwd') or os.getcwd())
             super().__init__(*args, **kwargs)
@@ -20,13 +21,14 @@ if os.environ.get('HEARTGOLD_RUN_TRACE'):
             if self.returncode is None or self._trace_written:
                 return
             self._trace_written = True
-            end = time.monotonic()
+            end_ns=time.monotonic_ns();end=end_ns/1e9
             command = self.args
             if isinstance(command, (str, bytes)):
                 command = [os.fsdecode(command)]
             else:
                 command = [os.fsdecode(arg) for arg in command]
-            record = dict(start=self._trace_start, end=end, pid=self.pid,
+            record = dict(start=self._trace_start,end=end,start_ns=self._trace_start_ns,
+                end_ns=end_ns,elapsed_ns=end_ns-self._trace_start_ns,pid=self.pid,
                 parent_pid=os.getpid(), phase=os.environ.get('HEARTGOLD_TRACE_PHASE'),
                 command=command, directory=self._trace_cwd, status=self.returncode)
             try:

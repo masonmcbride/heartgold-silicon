@@ -82,7 +82,7 @@ class ProviderBatch(unittest.TestCase):
                 'int main(void){return guest32_number0(0)!=9 || guest32_number1(0)!=2 || guest32_number2(0)!=3;}')
             executable=root/'check'
             run([CLANG,harness,*[job['cache']/'native.o' for job in jobs],
-                 ROOT/'hardware_drivers/guest32.c','-o',executable]);run([executable])
+                 ROOT/'hardware_drivers/guest32/guest32.c','-o',executable]);run([executable])
             # Catalog changes invalidate every dependent module, even when the
             # resulting IR is identical and code generation can remain reused.
             image=jobs[0]['image'];data=json.loads(image.read_text());data['codes'][0]['address']+=16

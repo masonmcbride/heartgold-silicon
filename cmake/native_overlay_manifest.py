@@ -86,9 +86,9 @@ def generate(game, out, names, adapted_dir=None, supported=False, model=None):
             path.write_text(text)
     write('selection.json', json.dumps(selected, indent=2) + '\n')
     cmake = ['# Generated from original main.lsf', 'set(hg_selected_overlay_ids ' + ' '.join(str(i['id']) for i in selected) + ')']
+    commands,_=data_commands(game,out/'data',[member for image in selected for member in image.get('data_members',[])])
+    cmake+=commands
     for image in selected:
-        commands,_=data_commands(game,out/'data',image.get('data_members',[]))
-        cmake+=commands
         cmake += [f"set(hg_overlay_{image['id']}_target {image['archive_target']})",
                   f"set(hg_overlay_{image['id']}_name {image['name']})",
                   f"set(hg_overlay_{image['id']}_after {' '.join(image['after'])})",

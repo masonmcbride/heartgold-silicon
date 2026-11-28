@@ -23,7 +23,7 @@ def conflicts(build, closure):
 
 
 def emit_bindings(proven):
-    text='#include "guest32.h"\n'
+    text='#include "guest32/guest32.h"\n'
     for i,r in enumerate(proven):
         if not r['name'].replace('_','a').isalnum():raise ValueError('Unsupported original symbol identity')
         text+=f'extern unsigned char state_{i}[] __asm__("_{r["name"]}");\n'
@@ -34,16 +34,19 @@ def emit_bindings(proven):
 
 
 def prove(build,closure,game,lowerer,out):
+    from functools import cache
+    resolve_text=cache(lambda path: Path(path).resolve())
+    resolve=lambda path: resolve_text(str(path))
     out.mkdir(parents=True,exist_ok=True)
     registry=json.loads((build/'semantic-slots/registry.json').read_text())
     catalog=json.loads((closure/'catalog.json').read_text())
     discovery=json.loads((closure/'discovery.json').read_text())
     members={m['object']:m for m in discovery['members']}
-    inputs={str(lowerer.resolve()):hashlib.sha256(lowerer.read_bytes()).hexdigest()}
+    inputs={str(resolve(lowerer)):hashlib.sha256(lowerer.read_bytes()).hexdigest()}
     from native_image_graph import parse_manifest,ownership
     owners=ownership(parse_manifest(game/'main.lsf'))
     for path in (game/'main.lsf',build/'semantic-slots/registry.json',build/'native-overlays/provider-registry.json',closure/'catalog.json',closure/'discovery.json'):
-        inputs[str(path.resolve())]=hashlib.sha256(path.read_bytes()).hexdigest()
+        inputs[str(resolve(path))]=hashlib.sha256(path.read_bytes()).hexdigest()
     state_conflicts=conflicts(build,closure)
     provider_plan=Path(__file__).resolve().parents[1]/'compiler/guest32/main_provider_plan.json'
     declared_proof=set(json.loads(provider_plan.read_text())['proof_ir_members'])
@@ -66,7 +69,7 @@ def prove(build,closure,game,lowerer,out):
         for start in range(1,len(parts)):
             relative='/'.join(parts[start:])
             if relative in sources:
-                path=Path(record['native_ir'] if record['transformed'] else record['ir']).resolve()
+                path=resolve(record['native_ir'] if record['transformed'] else record['ir'])
                 native_by_source.setdefault(relative,[]).append(path)
                 native_hashes[path]=record['native_sha256'] if record['transformed'] else record['ir_sha256']
     sdk_by_name={}
@@ -75,9 +78,9 @@ def prove(build,closure,game,lowerer,out):
     candidates_by_row=[];paths=set()
     for row in state_conflicts:
         source=members[row['original_member']]['source']
-        candidates=sorted({p.resolve() for p in native_by_source.get(source,[])+sdk_by_name.get(row['name'],[]) if p.exists()})
+        candidates=sorted({resolve(p) for p in native_by_source.get(source,[])+sdk_by_name.get(row['name'],[]) if p.exists()})
         candidates_by_row.append(candidates);paths.update(candidates)
-        paths.add((closure/row['original_member']/'guest.ll').resolve())
+        paths.add(resolve(closure/row['original_member']/'guest.ll'))
     for path in sorted(paths):
         digest=hashlib.sha256(path.read_bytes()).hexdigest()
         if path in native_hashes and digest!=native_hashes[path]:
@@ -88,7 +91,7 @@ def prove(build,closure,game,lowerer,out):
     subprocess.run([str(lowerer),'--storage-contracts',str(request),str(output)],check=True)
     descriptions=json.loads(output.read_text())
     if set(descriptions)!=set(map(str,paths)):raise ValueError('Incomplete storage contract batch')
-    def describe(path):return descriptions[str(path.resolve())]
+    def describe(path):return descriptions[str(resolve(path))]
     rows=[]
     for conflict,candidates in zip(state_conflicts,candidates_by_row):
         row=dict(conflict,status='blocked');rows.append(row)
@@ -96,7 +99,7 @@ def prove(build,closure,game,lowerer,out):
         member=members[row['original_member']];source=game/member['source']
         if hashlib.sha256(source.read_bytes()).hexdigest()!=member['sha256']:
             raise ValueError('Original resident source drift: '+str(source))
-        inputs[str(source.resolve())]=member['sha256']
+        inputs[str(resolve(source))]=member['sha256']
         guest=describe(closure/row['original_member']/'guest.ll')
         native=[]
         for path in candidates:
@@ -132,12 +135,12 @@ def prove(build,closure,game,lowerer,out):
     selected=[r for r in typed if r['name'] in ('gSystem','gMainOverlayState') and 'fields' in r]
     for source in (game/'include/system.h',game/'include/main.h',game/'src/main.c',
                    game/'include/script.h',game/'src/data/fieldmap/script_cmd_table.h'):
-        inputs[str(source.resolve())]=hashlib.sha256(source.read_bytes()).hexdigest()
+        inputs[str(resolve(source))]=hashlib.sha256(source.read_bytes()).hexdigest()
     root=Path(__file__).resolve().parents[1]
     for module in tuple(sys.modules.values()):
         filename=getattr(module,'__file__',None)
         if filename:
-            path=Path(filename).resolve()
+            path=resolve(filename)
             if path.suffix=='.py' and path.is_relative_to(root):
                 inputs[str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
     # The batch observes one immutable snapshot; reject changed inputs instead

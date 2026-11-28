@@ -180,7 +180,7 @@ class GameSpyHandler(socketserver.BaseRequestHandler):
             # Preserve the TCP session for subsequent original
             # GameSpy messages. Do not invent responses to commands
             # that have not yet been implemented.
-            self.request.settimeout(60)
+            self.request.settimeout(None)
             pending = bytearray(
                 data[data.index(terminator) + len(terminator):]
             )

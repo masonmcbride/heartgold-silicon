@@ -7,7 +7,16 @@
 static int lowerBatch(const char *Request,const char *Report){
   auto Begin=std::chrono::steady_clock::now();
   auto Buffer=MemoryBuffer::getFile(Request);if(!Buffer)reject("lower batch request");
-  auto Parsed=json::parse((*Buffer)->getBuffer());
+  StringRef Header=(*Buffer)->getBuffer(),Payload;
+  bool Packed=Header.consume_front("HGABI1\n");
+  if(Packed){
+    size_t End=Header.find('\n');uint64_t Size=0;
+    if(End==StringRef::npos || Header.take_front(End).getAsInteger(10,Size))reject("lower batch header length");
+    Header=Header.drop_front(End+1);
+    if(Size>Header.size())reject("truncated lower batch header");
+    Payload=Header.drop_front(Size);Header=Header.take_front(Size);
+  }
+  auto Parsed=json::parse(Header);
   if(!Parsed){consumeError(Parsed.takeError());reject("lower batch JSON");}
   auto *Root=Parsed->getAsObject();if(!Root)reject("lower batch object");
   auto Workers=Root->getInteger("workers");
@@ -15,7 +24,12 @@ static int lowerBatch(const char *Request,const char *Report){
   if(!Workers || *Workers<1 || *Workers>64 || !Rows)reject("lower batch worker/job declaration");
   std::vector<std::vector<std::string>> Jobs;
   std::set<std::string> Inputs,Outputs;
-  auto Canonical=[](const std::string &Path){return std::filesystem::weakly_canonical(Path).string();};
+  std::map<std::string,std::string> CanonicalPaths;
+  auto Canonical=[&](const std::string &Path){
+    auto Found=CanonicalPaths.find(Path);
+    if(Found!=CanonicalPaths.end())return Found->second;
+    return CanonicalPaths.emplace(Path,std::filesystem::weakly_canonical(Path).string()).first->second;
+  };
   Inputs.insert(Canonical(Request));
   Outputs.insert(Canonical(Report));
   for(const auto &Row:*Rows){
@@ -41,6 +55,44 @@ static int lowerBatch(const char *Request,const char *Report){
     Jobs.push_back(std::move(Args));
   }
   for(const auto &Path:Outputs)if(Inputs.count(Path))reject("lower batch output overwrites input");
+  // Decode each distinct ABI once. Worker jobs share immutable native maps.
+  // Standalone/legacy requests retain the file-based ABI interface.
+  std::vector<ABI> ABIs;
+  std::map<std::string,size_t> ABIPaths;
+  if(Packed || Root->get("abi_lengths") || Root->get("abi_paths")){
+    auto *Lengths=Root->getArray("abi_lengths");auto *Paths=Root->getObject("abi_paths");
+    if(!Packed || !Lengths || !Paths)reject("lower batch ABI table");
+    std::vector<StringRef> Buffers;
+    for(const auto &Length:*Lengths){
+      auto Size=Length.getAsInteger();
+      if(!Size || *Size<0 || (uint64_t)*Size>Payload.size())reject("truncated lower batch ABI buffer");
+      Buffers.push_back(Payload.take_front(*Size));Payload=Payload.drop_front(*Size);
+    }
+    if(!Payload.empty())reject("trailing lower batch ABI bytes");
+    ABIs.resize(Buffers.size());
+    std::atomic<size_t> NextABI{0};
+    std::vector<std::thread> Decoders;
+    for(unsigned I=0;I<std::min<size_t>(*Workers,Buffers.size());++I)
+      Decoders.emplace_back([&]{
+        while(true){
+          size_t Index=NextABI.fetch_add(1);if(Index>=Buffers.size())break;
+          auto Value=json::parse(Buffers[Index]);
+          if(!Value){consumeError(Value.takeError());reject("lower batch ABI JSON");}
+          auto *Object=Value->getAsObject();if(!Object)reject("lower batch ABI object");
+          ABIs[Index].readObject(*Object);
+        }
+      });
+    for(auto &Decoder:Decoders)Decoder.join();
+    for(const auto &Path:*Paths){
+      auto Index=Path.second.getAsInteger();
+      if(!Index || *Index<0 || (uint64_t)*Index>=ABIs.size())reject("lower batch ABI index");
+      ABIPaths.emplace(Path.first.str(),*Index);
+    }
+    for(const auto &Args:Jobs)for(size_t I=3;I<Args.size();++I)
+      if(Args[I]=="--abi"){
+        if(++I==Args.size() || !ABIPaths.count(Args[I]))reject("missing lower batch ABI buffer");
+      }
+  }
   if(auto EC=sys::fs::remove(Report))reject("cannot invalidate lower batch report: "+EC.message());
   struct Result { int Status=0;double Seconds=0;LowerTimes Times;std::string Log; };
   std::vector<Result> Results(Jobs.size());
@@ -58,7 +110,12 @@ static int lowerBatch(const char *Request,const char *Report){
         auto Started=std::chrono::steady_clock::now();
         auto &R=Results[Index];
         raw_string_ostream Log(R.Log);
-        R.Status=lowerOne(Argv.size(),Argv.data(),&Context,&Images,&R.Times,&Log);
+        const ABI *PreparedABI=nullptr;
+        for(size_t I=3;I<Args.size();++I)if(Args[I]=="--abi"){
+          auto Found=ABIPaths.find(Args[++I]);
+          if(Found!=ABIPaths.end())PreparedABI=&ABIs[Found->second];
+        }
+        R.Status=lowerOne(Argv.size(),Argv.data(),&Context,&Images,&R.Times,&Log,PreparedABI);
         R.Seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-Started).count();
         if(R.Status)Failed=true;
       }
@@ -75,6 +132,7 @@ static int lowerBatch(const char *Request,const char *Report){
   double Seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-Begin).count();
   std::error_code EC;raw_fd_ostream OS(Report,EC);if(EC)reject("lower batch report");
   OS<<formatv("{0:2}",json::Value(json::Object{{"jobs",std::move(Records)},
-     {"catalog_loads",(int64_t)CatalogLoads.load()},{"seconds",Seconds}}))<<'\n';
+     {"catalog_loads",(int64_t)CatalogLoads.load()},{"abi_loads",(int64_t)ABIs.size()},
+     {"abi_paths",(int64_t)ABIPaths.size()},{"seconds",Seconds}}))<<'\n';
   OS.close();return OS.has_error()?1:0;
 }

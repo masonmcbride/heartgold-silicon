@@ -1,11 +1,14 @@
 # Runtime defect patterns for the native diagnostic
 
+Historical `local-runtime/` capture paths in this ledger are preserved inside
+`data silo/runtime-evidence.tar.gz` at their original relative paths.
+
 These are observed defect classes and acceptance cases for a future general
 diagnostic. This list is not evidence that an automatic detector exists or that
 the entire game is verified. Compare original sources with the selected native
 production inputs; do not flag already-corrected generated code as unresolved.
 
-See [FIELD_ENTRY_AUDIT.md](FIELD_ENTRY_AUDIT.md) for the scoped field-entry review,
+See [FIELD_ENTRY_AUDIT.md](<../data silo/README.md>) for the scoped field-entry review,
 additional graphics-loader bypasses, negative findings and remaining limits.
 
 | Pattern | Observed example | Required diagnostic |

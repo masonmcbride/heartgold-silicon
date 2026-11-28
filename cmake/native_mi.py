@@ -20,7 +20,7 @@ FUNCTIONS={
 def translate(text,source):
     if source.name!='mi_memory.c' or hashlib.sha256(text.encode()).hexdigest()!='7bfc34240ca43ec5c45773a7dad14547b0bb38fe7638c055a0f735e0aa0eb592':
         raise ValueError('original MI source changed')
-    output=['/* Direct original MI instruction translation. Generated; MIT. */', '#include "guest32_mi.h"']
+    output=['/* Direct original MI instruction translation. Generated; MIT. */', '#include "guest32/guest32_mi.h"']
     for name,types in FUNCTIONS.items():
         body=re.search(r'asm void '+name+r'\([^\n]*\) \{\n(.*?)\n\}',text,re.S)
         if not body:raise ValueError('original MI function missing: '+name)

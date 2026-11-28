@@ -48,7 +48,7 @@ int objectSymbolsMain(const char *Input,const char *Output);
 struct LowerTimes { double parse=0, catalog=0, transform=0, output=0; };
 static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
                     std::map<std::string,Image> *Images=nullptr, LowerTimes *Times=nullptr,
-                    raw_ostream *JobLog=nullptr) {
+                    raw_ostream *JobLog=nullptr, const ABI *PreparedABI=nullptr) {
   raw_ostream &Log=JobLog?*JobLog:outs();
   auto Previous=std::chrono::steady_clock::now();
   auto Mark=[&](double LowerTimes::*Field){
@@ -104,13 +104,15 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
     F->setVisibility(GlobalValue::DefaultVisibility);
     F->setMetadata("guest32.private.inline",MDNode::get(C,{}));
   }
-  ABI Interfaces;
+  ABI OwnedABI;
+  const ABI &Interfaces=PreparedABI?*PreparedABI:OwnedABI;
   if (!AbiPath.empty()) {
     auto Native = parseIRFile(NativePath, E, C);
     if (!Native) { E.print(argv[0], errs()); return 1; }
     if (verifyModule(*Native, &errs())) return 1;
     if (Native->getDataLayout().getPointerSizeInBits() != 64) reject("native ABI needs 64-bit pointers");
-    Interfaces.read(AbiPath, *Native);
+    if(PreparedABI)Interfaces.validate(*Native);
+    else OwnedABI.read(AbiPath, *Native);
     for (const auto &S : Interfaces.calls) if (Function *F = In->getFunction(S.first)) ABI::checkGuest(*F,S.second);
     for (const auto &S : Interfaces.exports) {
       Function *F = In->getFunction(S.first);

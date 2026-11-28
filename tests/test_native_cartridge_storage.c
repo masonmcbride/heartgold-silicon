@@ -1,4 +1,4 @@
-#include "../hardware_drivers/cartridge.h"
+#include "../hardware_drivers/cartridge/cartridge.h"
 #include <ntr_host.h>
 #include <assert.h>
 #include <fcntl.h>

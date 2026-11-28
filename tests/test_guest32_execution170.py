@@ -53,11 +53,11 @@ def main():
      abi=work/(str(i)+'.abi.json');abi.write_text(json.dumps(dict(version=1,calls={},exports={},globals={g['name']:placements[g['key']] for g in d['globals'] if g['key'] in placements})))
      lowered=work/(str(i)+'.'+tag+'.ll');obj=lowered.with_suffix('.o');run([lowerer,work/(str(i)+'.guest.ll'),lowered,'--abi',abi,'--native-ir',native,'--image',catalog,'--guest-externals','--prefix','guest32_',*(['--asan'] if sanitized else [])]);run([llvm/'opt','-passes=verify','-disable-output',lowered]);run([llvm/'clang','-O'+opt,*san,'-c',lowered,'-o',obj]);objects.append(obj);inits+=re.findall(r'define void @(guest32_initialize_\d+)\(',lowered.read_text())
     dispatch=dispatcher(list(codes.values()),{f['key'] for f in codes.values() if f['definition']})[0].splitlines() if name=='scheduler' else []
-    host=work/(tag+'.c');prefix='#include "guest32.h"\n#include <assert.h>\n#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n'+''.join('extern void '+n+'(void*);' for n in inits)+'\n'+'\n'.join(dispatch)
+    host=work/(tag+'.c');prefix='#include "guest32/guest32.h"\n#include <assert.h>\n#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n'+''.join('extern void '+n+'(void*);' for n in inits)+'\n'+'\n'.join(dispatch)
     if name=='scheduler':
      prefix+=''.join('extern void '+n+'(void*);' for n in data['loaders'])
      inits+=data['loaders']
-     prefix+='\n#include "guest32_context.h"\nextern int guest32_ProbeScheduler(void*);'
+     prefix+='\n#include "guest32/guest32_context.h"\nextern int guest32_ProbeScheduler(void*);'
      body='int result=guest32_ProbeScheduler(ram);if(result){fprintf(stderr,"original scheduler line %d\\n",result);return 1;}assert(g32_live_allocations(ram)==0);unsigned char *contexts=g32_allocate(ram,100,4);unsigned char *other=g32_allocate(ram,100,4);unsigned ca=g32_encode(ram,contexts,100,0),cb=g32_encode(ram,other,100,0);guest32_OS_InitContext(ram,ca,0,0x023ff000);guest32_OS_InitContext(ram,cb,0,0x023ff000);volatile int stage=0;if(!guest32_OS_SaveContext(ram,ca)){stage=1;if(!guest32_OS_SaveContext(ram,cb))guest32_OS_LoadContext(ram,ca);assert(0);}assert(stage==1);g32_release(ram,contexts,100);g32_release(ram,other,100);'
     elif name=='crypto':
      prefix+='\nextern void guest32_ProbeCrypto(void*,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned);'
@@ -69,8 +69,8 @@ def main():
      prefix+='\nextern unsigned guest32_pad_mem(void*,unsigned char,unsigned,unsigned,unsigned);'
      body='''unsigned char *p=g32_allocate(ram,512,16);assert(p && (uintptr_t)p>UINT32_MAX);unsigned addr=g32_encode(ram,p,512,0);for(unsigned size=0;size<=320;size++){for(unsigned length=0;length<=340;length+=17){memset(p,0xa5,512);unsigned char value=(unsigned char)(size+length);unsigned count=length<size?size-length:0;assert(guest32_pad_mem(ram,value,size,addr+64,length)==addr+64+count);for(unsigned i=0;i<512;i++)assert(p[i]==(i>=64 && i<64+count?value:0xa5));}}g32_release(ram,p,512);'''
     host.write_text(prefix+'\nint main(int argc,char **argv){void *ram=g32_create_ds('+str(cursor)+');assert(ram);'+''.join(n+'(ram);' for n in inits)+('if(argc>1)guest32_thread_entry(ram,(unsigned)strtoul(argv[1],0,0),0);' if name=='scheduler' else '')+body+'g32_destroy(ram);return 0;}')
-    extra=[ROOT/'hardware_drivers/guest32_context.c',ROOT/'hardware_drivers/guest32_context.S',b/'libheartgold_guest32_mi.a',b/'provider-closure170/data/provider.a'] if name=='scheduler' else [b/'libheartgold_guest32_mi.a'] if name=='dhcp' else []
-    exe=work/('test.'+tag);run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32.c',*extra,*objects,'-Wl,-dead_strip','-o',exe]);run([exe])
+    extra=[ROOT/'hardware_drivers/guest32/guest32_context.c',ROOT/'hardware_drivers/guest32/guest32_context.S',b/'libheartgold_guest32_mi.a',b/'provider-closure170/data/provider.a'] if name=='scheduler' else [b/'libheartgold_guest32_mi.a'] if name=='dhcp' else []
+    exe=work/('test.'+tag);run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32/guest32.c',*extra,*objects,'-Wl,-dead_strip','-o',exe]);run([exe])
     if name=='scheduler':
      incompatible=next(f['address'] for f in codes.values() if f['definition'] and f['address_taken'] and f['return']!='void')
      for code in (0,incompatible):

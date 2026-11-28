@@ -23,7 +23,55 @@ def snapshot_tools(paths):
         result[path]=(before,sha)
     return result
 
+class InputEpoch(dict):
+    """Immutable input view for a transactional compiler batch.
+
+    Clients must call verify_tools(epoch) before accepting the batch. Repeated
+    readers share hashes and resolutions; final verification checks content,
+    file identity and symlink destinations against the initial observations.
+    Ordinary dictionary snapshots retain immediate per-command validation.
+    """
+    def __init__(self):
+        super().__init__()
+        self.paths = {}
+
+    def fingerprint(self, path):
+        key = str(path)
+        previous = self.get(key)
+        if previous is not None:
+            return previous[1]
+        identity = file_identity(key)
+        sha = digest(key)
+        if file_identity(key) != identity:
+            raise ValueError('input changed while reading: '+key)
+        observed = (identity, sha)
+        if self.setdefault(key, observed) != observed:
+            raise ValueError('input changed between compiler workers: '+key)
+        return sha
+
+    def resolve(self, path):
+        key = str(path)
+        previous = self.paths.get(key)
+        if previous is not None:
+            return previous[1]
+        identity = file_identity(key)
+        resolved = Path(path).resolve()
+        if file_identity(key) != identity:
+            raise ValueError('input path changed while resolving: '+key)
+        observed = (identity, resolved)
+        if self.paths.setdefault(key, observed) != observed:
+            raise ValueError('input path changed between compiler workers: '+key)
+        return resolved
+
+    def verify_paths(self):
+        for path, (identity, resolved) in self.paths.items():
+            if file_identity(path) != identity or Path(path).resolve() != resolved:
+                raise ValueError('input path changed during image compilation: '+path)
+
+
 def verify_tools(tools, kind='compiler'):
+    if isinstance(tools, InputEpoch):
+        tools.verify_paths()
     for path,(identity,sha) in tools.items():
         if file_identity(path)!=identity or digest(path)!=sha or file_identity(path)!=identity:
             raise ValueError(kind+' changed during image compilation: '+path)
@@ -59,11 +107,14 @@ def prepare(command, outputs, inputs=(), depfile=None, virtual_files=None, tool_
     not enough to bypass changed source, headers, compiler or ABI contracts.
     """
     started = time.perf_counter()
+    epoch = input_snapshot if isinstance(input_snapshot, InputEpoch) else None
     def input_digest(path):
         if tool_snapshot is not None and str(path)==command[0]:
             identity,sha=tool_snapshot
             if file_identity(path)!=identity:raise ValueError('compiler changed: '+str(path))
             return sha
+        if epoch is not None:
+            return epoch.fingerprint(path)
         if input_snapshot is not None:
             key=str(path);identity=file_identity(path)
             previous=input_snapshot.get(key)
@@ -83,6 +134,8 @@ def prepare(command, outputs, inputs=(), depfile=None, virtual_files=None, tool_
     receipt = outputs[0].with_name(outputs[0].name+'.receipt.json')
     dependencies = [Path(command[0]), *map(Path, inputs)]
     def resolved(path):
+        if epoch is not None:
+            return epoch.resolve(path)
         if resolved_paths is None:
             return Path(path).resolve()
         key=str(path);identity=file_identity(path)

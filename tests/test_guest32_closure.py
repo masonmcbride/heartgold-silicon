@@ -54,8 +54,8 @@ def main():
             index+=1
         objects.append(image/m['object']/'native.o')
     assert relocations==4
-    host=out/'data.c';host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+'\nint main(void){void *ram=g32_create(1<<20,'+str(catalog['static_end'])+');assert(ram);'+''.join(checks)+'g32_destroy(ram);}\n')
-    run([llvm/'clang','-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32.c',*objects,'-o',out/'data-test']);run([out/'data-test'])
+    host=out/'data.c';host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+'\nint main(void){void *ram=g32_create(1<<20,'+str(catalog['static_end'])+');assert(ram);'+''.join(checks)+'g32_destroy(ram);}\n')
+    run([llvm/'clang','-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-o',out/'data-test']);run([out/'data-test'])
     # A mismatched source field must fail, even with the otherwise genuine catalog.
     broken=copy.deepcopy(catalog);broken['register_edges'][0]['offset']=16
     bad=out/'bad-field.json';bad.write_text(json.dumps(broken))
@@ -72,7 +72,7 @@ def main():
                 run([a.lowerer,directory/'guest.ll',ir,'--abi',directory/'abi.json','--native-ir',directory/'native-abi.ll','--guest-externals','--prefix','guest32_',*(['--asan'] if sanitized else [])])
                 obj=out/(name+'.'+tag+'.o');run([llvm/'clang','-O'+opt,*san,'-c',ir,'-o',obj]);objects.append(obj)
             exe=out/('account.'+tag)
-            run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_account_host.c',ROOT/'hardware_drivers/guest32.c',*objects,'-Wl,-dead_strip','-o',exe])
+            run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_account_host.c',ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-Wl,-dead_strip','-o',exe])
             results.append(run([exe]).strip())
     (out/'results.json').write_text(json.dumps(dict(results=results,original_data_sections=index,original_data_relocations=relocations,negative_contract='wrong request field rejected'),indent=2)+'\n')
     print('\n'.join(results));print('PASS all eight OVY_38 C members; original data loaders/4 relocations; register evidence and negative control')

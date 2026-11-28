@@ -33,8 +33,8 @@ RULES_SHA256 = 'bf4168ecf7ee62072347b82a1a74bdfa66e28ad0ddcfc1061ca060be8502e0f8
 
 
 class Manifest:
-    def __init__(self, root, text):
-        self.root = root.resolve()
+    def __init__(self, root, text, *, resolve_root=Path.resolve):
+        self.root = resolve_root(root)
         self.text = text.replace('\\\n', ' ')
         self.variables = {'WORK_DIR': '.', 'shortname': 'gold'}
         for name, op, value in re.findall(r'^(\w+)\s*(:=|\+=)\s*([^\n]*)', self.text, re.M):
@@ -110,18 +110,18 @@ def checked(path, digest):
     return text
 
 
-def plan(root, relative):
+def plan(root, relative, *, resolve_root=Path.resolve):
     manifest_path, selector, digest, members_digest = ARCHIVES[relative]
     text = checked(root / manifest_path, digest)
     rules = checked(root / 'graphics_files_rules.mk', RULES_SHA256)
-    manifest = Manifest(root, text)
+    manifest = Manifest(root, text,resolve_root=resolve_root)
     members = manifest.members(selector)
     aliases = {}
     # Original versioned archives may publish a selected binary under a neutral
     # member name. Stage a copy instead of creating the original in-tree symlink.
     for original, directory, neutral in re.findall(r'ln -sf (\S+) \$\((\w+)\)/(\S+)', text):
         original = manifest.expand(original)
-        if (root / manifest.expand('$(' + directory + ')')).resolve() != root / 'files' / relative:
+        if resolve_root(root / manifest.expand('$(' + directory + ')')) != root / 'files' / relative:
             raise ValueError('Versioned member uses an unexpected source directory')
         if original not in members:
             raise ValueError('Versioned member absent from prerequisites: ' + original)
@@ -188,7 +188,13 @@ def main():
     parser.add_argument('--root', required=True, type=Path)
     parser.add_argument('--cmake', type=Path)
     args = parser.parse_args()
-    plans = [plan(args.root.resolve(), relative) for relative in ARCHIVES]
+    roots={}
+    def resolve_root(path):
+        if path not in roots:
+            resolved=path.resolve();roots[path]=resolved;roots[resolved]=resolved
+        return roots[path]
+    root=resolve_root(args.root)
+    plans = [plan(root, relative,resolve_root=resolve_root) for relative in ARCHIVES]
     if args.cmake:
         # CMake parses each small step once, instead of reparsing every step's
         # entire archive for each array lookup. JSON remains the audit format.

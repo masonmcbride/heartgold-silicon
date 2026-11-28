@@ -16,8 +16,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${hg_overlay_manifest}" "${CMAKE_CURRENT_LIST_DIR}/native_assembly_data.py"
     "${CMAKE_CURRENT_LIST_DIR}/native_image_graph.py" "${CMAKE_CURRENT_LIST_DIR}/native_data_ir.py"
     "${CMAKE_CURRENT_LIST_DIR}/native_abi.py"
-    "${CMAKE_CURRENT_LIST_DIR}/native_data_layouts.py" "${CMAKE_CURRENT_LIST_DIR}/native_data_layouts.json"
-    "${CMAKE_CURRENT_LIST_DIR}/native_image_policy.json")
+    "${CMAKE_CURRENT_LIST_DIR}/native_data_layouts.py" "${PROJECT_SOURCE_DIR}/cmake/data/native_data_layouts.json"
+    "${PROJECT_SOURCE_DIR}/cmake/data/native_image_policy.json")
 # Original provider closure: GTS (OVY_70) and Nintendo WFC (OVY_72).
 # Verified original WFC data conversion and provider closure.
 list(APPEND hg_overlay_select --select OVY_72)
@@ -337,14 +337,14 @@ if(NOT CMAKE_GENERATOR MATCHES "^Ninja")
 endif()
 add_custom_command(${hg_contract_outputs}
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_overlay_link.py"
-        --nm "${CMAKE_NM}" --image-graph "${PROJECT_BINARY_DIR}/native-graph/images.json" ${overlay_link_args}
+        --nm "${CMAKE_NM}" --lowerer $<TARGET_FILE:guest32-lower> --image-graph "${PROJECT_BINARY_DIR}/native-graph/images.json" ${overlay_link_args}
         --resident-owner "$<TARGET_FILE:hg_dwc_main>=OVY_0"
         --resident-root _DWC_GetMyAID --resident-root _DWC_ProcessFriendsMatch
         "$<$<BOOL:$<TARGET_OBJECTS:hg_ovy0_wifi_code>>:--resident-consumer;$<JOIN:$<TARGET_OBJECTS:hg_ovy0_wifi_code>,;--resident-consumer;>>"
         "--resident-consumer;$<JOIN:$<TARGET_OBJECTS:hg_dwc_status_code>,;--resident-consumer;>"
         --imports "${overlay_imports}" --exports "${overlay_exports}" --contracts "${overlay_contracts}"
     COMMAND "${CMAKE_COMMAND}" -E touch ${hg_contract_touch}
-    DEPENDS ${overlay_link_dependencies} hg_ovy0_wifi_code $<TARGET_OBJECTS:hg_ovy0_wifi_code>
+    DEPENDS guest32-lower ${overlay_link_dependencies} hg_ovy0_wifi_code $<TARGET_OBJECTS:hg_ovy0_wifi_code>
         hg_dwc_status_code $<TARGET_OBJECTS:hg_dwc_status_code>
         "${CMAKE_CURRENT_LIST_DIR}/native_overlay_link.py"
         "${CMAKE_CURRENT_LIST_DIR}/native_provider_registry.py" "${PROJECT_BINARY_DIR}/native-graph/images.json"
@@ -546,7 +546,7 @@ foreach(id IN LISTS hg_selected_overlay_ids)
     if(id EQUAL 45)
         set_target_properties(heartgold_image_${id} PROPERTIES LINKER_LANGUAGE CXX)
         target_sources(heartgold_image_${id} PRIVATE
-            "${CMAKE_CURRENT_LIST_DIR}/native_lobby_cpp_abi.cpp")
+            "${PROJECT_SOURCE_DIR}/hardware_drivers/overlays/OVY_45/lobby_abi.cpp")
     endif()
 
     if(id EQUAL 45 OR id EQUAL 75 OR id EQUAL 80 OR id EQUAL 39 OR id EQUAL 44 OR id EQUAL 90 OR id EQUAL 91 OR id EQUAL 92 OR id EQUAL 93)
@@ -593,10 +593,7 @@ foreach(id IN LISTS hg_selected_overlay_ids)
         target_link_libraries(heartgold_image_12 PRIVATE hg_wm_arm9)
     endif()
 
-    add_custom_command(TARGET heartgold_image_${id} POST_BUILD
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_overlay_preflight.py"
-            --otool "${HG_NATIVE_OTOOL}" $<TARGET_FILE:heartgold_image_${id}>
-        VERBATIM)
+    # All images are preflighted in the mandatory bindings batch before linking heartgold.
     target_link_libraries(heartgold PRIVATE heartgold_image_${id})
     list(APPEND hg_native_binding_args --image "${id}=$<TARGET_FILE:heartgold_image_${id}>")
     list(APPEND hg_native_binding_dependencies heartgold_image_${id} "$<TARGET_FILE:heartgold_image_${id}>")
@@ -608,6 +605,7 @@ add_custom_command(OUTPUT "${overlay_link_dir}/bindings.inc" "${overlay_link_dir
     COMMAND "${CMAKE_COMMAND}" -E touch_nocreate "${overlay_link_dir}/bindings.inc"
     DEPENDS ${hg_native_binding_dependencies} "${overlay_contracts}"
         "${CMAKE_CURRENT_LIST_DIR}/native_overlay_bindings.py"
+        "${CMAKE_CURRENT_LIST_DIR}/native_overlay_preflight.py"
     VERBATIM)
 add_custom_target(heartgold_overlay_bindings DEPENDS "${overlay_link_dir}/bindings.inc")
 add_dependencies(heartgold heartgold_overlay_bindings)
@@ -816,7 +814,7 @@ if(TARGET heartgold_guest32_runtime)
 else()
     # The ordinary native build needs the same host services without LLVM.
     target_sources(heartgold PRIVATE
-        "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32.c")
+        "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32.c")
 endif()
 
 target_include_directories(heartgold PRIVATE

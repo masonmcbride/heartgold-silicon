@@ -1,5 +1,5 @@
 /* Genuine native test services, including synchronous reentry. MIT */
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include <stdint.h>
 #include <stdlib.h>
 extern void *GuestCallbackHost(void *, void *, uint32_t, uint64_t);

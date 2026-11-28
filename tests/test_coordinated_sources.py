@@ -133,6 +133,126 @@ int main(int argc,char **argv) {
                             '-o', str(work/'probe')], check=True)
             subprocess.run([str(work/'probe'), *fixtures], check=True)
 
+    def test_animation_frame_index_uses_native_element_stride(self):
+        relative = 'lib/NitroSystem/src/g2d_animation.c'
+        original = (GAME/relative).read_text()
+        adapted = adapt_native(relative, original, GAME)
+        function = re.search(r'u16 NNS_G2dGetAnimCtrlCurrentFrame\([^;{]+\) \{.*?\n\}', adapted, re.S).group(0)
+        with self.assertRaises(ValueError):
+            adapt_native(relative, original.replace(') >> 3;', ') >> 4;', 1), GAME)
+        harness = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <nitro/types.h>
+#include <nitro/fx/fx.h>
+#include <nnsys/g2d/g2d_Animation.h>
+''' + function + r'''
+int main(void) {
+    NNSG2dAnimFrame frames[6] = {0};
+    NNSG2dAnimSequence seq = {0};
+    NNSG2dAnimController ctrl = {0};
+    u32 values[6] = {0,1,0,0x102,0,0xfff};
+    NNSG2dUserExAnimFrameAttr attrs[6];
+    NNSG2dUserExAnimSequenceAttr attrSeq = {0};
+    assert(sizeof(frames[0])==16);
+    assert((uintptr_t)frames>UINT32_MAX);
+    seq.numFrames=6;seq.pAnmFrameArray=frames;
+    ctrl.pAnimSequence=&seq;attrSeq.numFrames=6;attrSeq.pAnmFrmAttrArray=attrs;
+    for(unsigned i=0;i<6;++i) attrs[i].pAttr=&values[i];
+    for(unsigned i=0;i<6;++i) {
+        ctrl.pCurrent=&frames[i];
+        unsigned frame=NNS_G2dGetAnimCtrlCurrentFrame(&ctrl);
+        assert(frame==i);
+        const NNSG2dUserExAnimFrameAttr *a=NNS_G2dGetUserExAnimFrameAttr(&attrSeq,frame);
+        assert(NNS_G2dGetUserExAnimFrmAttrValue(a)==values[i]);
+    }
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work/'probe.c').write_text(harness)
+            subprocess.run(['clang', '-DSDK_PORT', '-DSDK_64BIT', '-DSDK_BUILD_MACOS',
+                '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                '-I'+str(ROOT/'upstream/libntr/include'),
+                '-idirafter'+str(GAME/'lib/include'), str(work/'probe.c'),
+                '-o', str(work/'probe')], check=True)
+            subprocess.run([str(work/'probe')], check=True)
+
+    def test_summary_backgrounds_load_real_decoded_extents(self):
+        archive = (GAME/'files/a/1/6/2').read_bytes()
+        cursor = 16
+        while cursor < len(archive):
+            tag, size = struct.unpack_from('<4sI', archive, cursor)
+            if tag == b'BTAF':
+                fat = cursor
+            if tag == b'GMIF':
+                data = cursor + 8
+            cursor += size
+        assets = []
+        for member in (1, 2, 20):
+            start, end = struct.unpack_from('<II', archive, fat+12+member*8)
+            assets.append(archive[data+start:data+end])
+        relative = 'src/pokemon_summary.c'
+        original = (GAME/relative).read_text()
+        adapted = adapt_native(relative, original, GAME)
+        function = re.search(r'static void PokemonSummary_LoadBgGraphics\([^;{]+\) \{.*?\n\}', adapted, re.S).group(0)
+        with self.assertRaises(ValueError):
+            adapt_native(relative, original.replace('0x4400', '0x4401', 1), GAME)
+        harness = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "resource_decode.h"
+typedef int NARC;
+typedef struct { int *bgConfig; } PokemonSummary;
+#define GF_BG_LYR_MAIN_3 3
+#define GF_BG_LYR_SUB_2 6
+#define GF_BG_LYR_SUB_1 5
+#define GF_PAL_LOCATION_MAIN_BG 0
+#define GF_PAL_LOCATION_SUB_BG 1
+#define GF_PAL_SLOT_0_OFFSET 0
+#define HEAP_ID_19 19
+#define FALSE 0
+static unsigned char assets[3][20000], vram[8][20000];
+static size_t lengths[3];
+static int copies;
+static void GfGfxLoader_GXLoadPalFromOpenNarc(NARC*n,int m,int p,int o,int s,int h) {}
+static void GfGfxLoader_LoadScrnDataFromOpenNarc(NARC*n,int m,int*b,int l,int t,int s,int c,int h) {}
+static unsigned GfGfxLoader_LoadCharDataFromOpenNarc(NARC*n,int member,int*b,int layer,unsigned tile,unsigned size,int c,int h) {
+    int i=member==1?0:member==2?1:2;
+    HG_NCGR_View view;assert(hg_ncgr_decode(assets[i],lengths[i],&view));
+    if(!size) size=view.size;
+    assert(size<=view.size);
+    assert(tile==0 && size==view.size);
+    memcpy(vram[layer],view.pixels,size);
+    assert(vram[layer][size]==0xa5);
+    ++copies;return size;
+}
+''' + function + r'''
+int main(int argc,char **argv) {
+    for(int i=0;i<3;++i) {
+        FILE*f=fopen(argv[i+1],"rb");assert(f);
+        lengths[i]=fread(assets[i],1,sizeof assets[i],f);fclose(f);
+        HG_NCGR_View view;assert(hg_ncgr_decode(assets[i],lengths[i],&view));
+        assert(view.size==(i==0?0x4000:i==1?0x2000:0x1800));
+    }
+    memset(vram,0xa5,sizeof vram);
+    PokemonSummary summary={0};PokemonSummary_LoadBgGraphics(&summary,0,0);
+    assert(copies==3);
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            paths = []
+            for i, asset in enumerate(assets):
+                path = work/f'{i}.ncgr';path.write_bytes(asset);paths.append(str(path))
+            (work/'probe.c').write_text(harness)
+            subprocess.run(['clang', '-Werror', '-fsanitize=address,undefined',
+                '-I'+str(ROOT/'hardware_drivers/g2d'), str(work/'probe.c'),
+                '-o', str(work/'probe')], check=True)
+            subprocess.run([str(work/'probe'), *paths], check=True)
+
     def test_signpost_frame_loads_real_asset_extent(self):
         archive = (GAME/'files/a/0/3/6').read_bytes()
         cursor = 16

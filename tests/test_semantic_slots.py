@@ -86,8 +86,16 @@ for row in registry.values():
         if ninja_dependencies is None:
             ninja = re.search(r'^CMAKE_MAKE_PROGRAM:[^=]+=(.+)$',
                               (build / 'CMakeCache.txt').read_text(), re.M)[1]
+            # Query precisely the objects checked below. Dumping the entire
+            # database also serializes unrelated assets/SDK header graphs.
+            targets = []
+            for candidate in registry.values():
+                _, _, target = canonical(candidate['command'])
+                target = Path(candidate['directory']) / target
+                if not Path(str(target) + '.d').exists():
+                    targets.append(str(target.relative_to(build)))
             recorded = subprocess.check_output(
-                [ninja, '-C', str(build), '-t', 'deps'], text=True)
+                [ninja, '-C', str(build), '-t', 'deps', *targets], text=True)
             ninja_dependencies = {}
             current = None
             for line in recorded.splitlines():
@@ -96,6 +104,7 @@ for row in registry.values():
                     ninja_dependencies[current] = []
                 elif line.startswith('    ') and current is not None:
                     ninja_dependencies[current].append(line[4:])
+            assert set(ninja_dependencies) == set(targets), 'Incomplete production dependency evidence'
         dependencies = ninja_dependencies[str(obj.relative_to(build))]
     approval=Path(row['ir']).with_name('codegen.json')
     assert str(approval) in dependencies, obj

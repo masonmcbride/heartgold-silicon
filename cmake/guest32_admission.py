@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'cmake'), str(ROOT/'compiler/guest32')]
 from native_overlay_bindings import bindings
-from native_image_graph import parse_manifest, source_record
+from native_image_graph import parse_manifest, source_record, source_records
 from shared import extend
 from native_link_evidence import recorded_link_tokens
 
@@ -47,13 +47,16 @@ def main():
             raise ValueError('nonunique emitted provider: '+symbol)
         owners[symbol] = owner
     manifest = parse_manifest(game/'main.lsf')
+    sources={row['object']:row for row in source_records(game,
+             [member for ident in (0,38) for member in manifest['OVY_'+str(ident)]['objects']],
+             b/'native-graph/source-records.json')}
     for ident in (0,38):
         owner = 'OVY_'+str(ident)
         coverage = json.loads((closure/owner/'coverage.json').read_text())
         assert coverage['summary']['complete_compilation']
         assert [m['object'] for m in coverage['members']] == manifest[owner]['objects']
         for member in coverage['members']:
-            source = game/source_record(game,member['object'])['source']
+            source = game/sources[member['object']]['source']
             assert hashlib.sha256(source.read_bytes()).hexdigest() == member['sha256']
         previous = json.loads((closure/f'links/OVY_{ident}-global.json').read_text())
         assert not previous['returncode'] and not previous['unresolved']

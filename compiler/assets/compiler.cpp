@@ -1,3 +1,4 @@
+#include "io.h"
 // Source-owned compiler for the pinned data-only script/event language.
 // No precompiled game payloads or executable object admission. SPDX-License-Identifier: MIT
 #include "nlohmann/json.hpp"
@@ -20,9 +21,9 @@
 using J=nlohmann::json;
 namespace fs=std::filesystem;
 using I=int64_t;
-static std::string read(const fs::path &p){std::ifstream f(p,std::ios::binary);if(!f)throw std::runtime_error("missing declared input: "+p.string());return {std::istreambuf_iterator<char>(f),{}};}
+static std::string read(const fs::path &p){return assetRead(p);}
 static std::string trim(std::string s){auto a=s.find_first_not_of(" \t\r\n");if(a==s.npos)return {};return s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
-static std::string sha(const std::string &s){unsigned char out[CC_SHA256_DIGEST_LENGTH];if(s.size()>UINT32_MAX)throw std::runtime_error("asset input exceeds declared 32-bit file extent");CC_SHA256(s.data(),(CC_LONG)s.size(),out);std::ostringstream f;for(auto b:out)f<<std::hex<<std::setw(2)<<std::setfill('0')<<(unsigned)b;return f.str();}
+static std::string sha(const std::string &s){return assetSHA(s);}
 static std::vector<std::string> lines(std::string text){
  for(size_t p=0;(p=text.find("/*",p))!=text.npos;){auto e=text.find("*/",p+2);if(e==text.npos)throw std::runtime_error("unterminated source comment");for(size_t i=p;i<e+2;++i)if(text[i]!='\n')text[i]=' ';}
  std::istringstream in(text);std::vector<std::string> out;std::string line;

@@ -353,7 +353,7 @@ class Channels:
                         room.modes.add(flag)
                     else:
                         room.modes.discard(flag)
-                elif flag in b"spmnti":
+                elif flag in b"spmntie":
                     if adding:
                         room.modes.add(flag)
                     else:
@@ -368,7 +368,7 @@ class Channels:
             )
             return True
 
-        if command in (b"PRIVMSG", b"NOTICE"):
+        if command in (b"PRIVMSG", b"NOTICE", b"UTM", b"ATM"):
             target, separator, message = args.partition(b" ")
 
             if not separator:

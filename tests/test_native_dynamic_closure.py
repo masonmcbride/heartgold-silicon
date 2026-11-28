@@ -5,17 +5,31 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'cmake'))
-from native_dynamic_closure import audit
+from native_dynamic_closure import audit, inspect_images
 from native_overlay_link import interface
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Mach-O test')
 class DynamicClosureTests(unittest.TestCase):
+    def test_incomplete_or_ambiguous_batch_evidence_is_rejected(self):
+        first, second = Path('/one image'), Path('/second')
+        valid = '/one image [arm64]:\n    -exports:\n    -imports:\n'
+        invalid = [valid,
+                   valid + valid,
+                   valid + '/second [arm64]:\n    -exports:\n',
+                   valid + '/unexpected [arm64]:\n    -exports:\n    -imports:\n']
+        for output in invalid:
+            with self.subTest(output=output), patch('native_dynamic_closure.run',return_value=output):
+                with self.assertRaises(ValueError):
+                    inspect_images([first,second])
+
     def test_checks_designated_provider(self):
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', root/'build')) as temporary:
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', root/'build/game'),
+                                         prefix='dynamic closure ') as temporary:
             work = Path(temporary)
             def compile(name, source, *options):
                 path = work/(name+'.c')

@@ -30,8 +30,8 @@ def main():
     out = b/'provider-experiments'
     out.mkdir(parents=True, exist_ok=True)
     game = ROOT/'upstream/pokeheartgold'
-    inventory = json.loads((ROOT/'docs/provider-closure/provider-176.json').read_text())['unresolved_provider_demands']
-    ledger = (ROOT/'docs/provider-closure/OVY_0_38_176_symbol_fix_ledger_v9.md').read_text()
+    inventory = json.loads((ROOT/'tests/fixtures/provider-176.json').read_text())['unresolved_provider_demands']
+    ledger = (ROOT/'tests/fixtures/provider-symbol-fixes.md').read_text()
     assert len(inventory) == 176
     assert set(re.findall(r'^### \d+\. `([^`]+)`', ledger, re.M)) == set(inventory)
     manifest = parse_manifest(game/'main.lsf')['main']['objects']
@@ -179,7 +179,7 @@ def main():
             scc.append(sorted(component))
     for v in list(graph):
         if v not in index:visit(v)
-    result=dict(inventory_sha256=hashlib.sha256((ROOT/'docs/provider-closure/provider-176.json').read_bytes()).hexdigest(),demands=demands,members=members,
+    result=dict(inventory_sha256=hashlib.sha256((ROOT/'tests/fixtures/provider-176.json').read_bytes()).hexdigest(),demands=demands,members=members,
                 counts=dict(Counter(v['evidence'] for v in demands.values())),
                 graph=dict(scope='Observed direct IR call edges only; not a complete semantic dependency graph',edges={n:sorted(v) for n,v in graph.items()},scc=sorted(scc,key=lambda x:(-len(x),x))))
     (out/'census.json').write_text(json.dumps(result,indent=2)+'\n')

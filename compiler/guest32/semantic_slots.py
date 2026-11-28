@@ -1,11 +1,9 @@
 """Production native LLVM census and compiler launcher for semantic pointer slots.
 
-Nintendo inputs are read only. Every IR input is emitted by the configured Apple
+Nintendo inputs are read only. Every IR input is emitted by the configured production
 compiler with its actual production flags, before optimization. Guest32 inputs
 never enter this pipeline. A failed census cannot authorize a partial plan.
 """
-import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import fcntl
 import functools
@@ -56,7 +54,10 @@ def make_escape(path):
 def approval_text(row):
     """The exact per-object input selected by the mandatory global analysis."""
     fields=('key','source','directory','ir','ir_sha256','transformed','native_ir','native_sha256','codegen_inputs')
-    return json.dumps({k:row[k] for k in fields if k in row},sort_keys=True)+'\n'
+    data={k:row[k] for k in fields if k in row}
+    flags,source,_=canonical(row['command'])
+    data.update(native_approval_version=1,command_flags=flags,command_source=source)
+    return json.dumps(data,sort_keys=True)+'\n'
 
 def approval_path(registry_path,command):
     _,source,output=canonical(command)
@@ -83,6 +84,19 @@ def replace_if_changed(pending,path):
 
 
 def publish_approvals(out,rows):
+    ownership=out/'approval-outputs.json'
+    active_approvals={Path(row['ir']).with_name('codegen.json') for row in rows}
+    previous=set(map(Path,json.loads(ownership.read_text()))) if ownership.exists() else set()
+    registry=out/'registry.json'
+    if registry.exists():
+        previous.update(Path(row['ir']).with_name('codegen.json')
+                        for row in json.loads(registry.read_text()).values())
+    if any(path.parent.parent!=out/'members' or path.name!='codegen.json'
+           for path in previous|active_approvals):
+        raise ValueError('Approval output outside declared members directory')
+    # Journal all possible writes before publishing any of them, so a failed
+    # attempt can be cleaned on retry without searching the members directory.
+    write(ownership,json.dumps(sorted(map(str,previous|active_approvals)))+'\n')
     invalidated_objects = 0
     for row in rows:
         _, _, output = canonical(row['command'])
@@ -100,9 +114,9 @@ def publish_approvals(out,rows):
             if obj.exists():
                 invalidated_objects += 1
             obj.unlink(missing_ok=True)
-    active_approvals={Path(row['ir']).with_name('codegen.json') for row in rows}
-    for stale in (out/'members').glob('*/codegen.json'):
-        if stale not in active_approvals:stale.unlink()
+    for stale in previous-active_approvals:
+        stale.unlink(missing_ok=True)
+    write(ownership,json.dumps(sorted(map(str,active_approvals)))+'\n')
     return invalidated_objects
 
 
@@ -159,6 +173,9 @@ def codegen(command, ir):
 
 
 def census(build, lowerer):
+    # Object launchers also import this module, once per production TU. Load
+    # the census scheduler only when running the whole-program pass.
+    from concurrent.futures import ThreadPoolExecutor
     started = time.perf_counter()
     phases = {}
     member_profiles = {}
@@ -177,21 +194,28 @@ def census(build, lowerer):
         selected.append((entry, command))
     if not selected:
         raise ValueError('no participating production translation units')
+    from frontend_prefix import PrefixSession, compiler_workers
+    from incremental import InputEpoch
+    input_epoch = InputEpoch()
+    prefixes = PrefixSession(build/'compiler-prefixes/native',
+        [(canonical(command)[0], canonical(command)[1], entry['directory'])
+         for entry, command in selected], input_epoch=input_epoch)
     dependency_hashes = {}
     # Header identity is shared across translation units. Resolve each spelling
     # once per census, while retaining the exact same symlink-aware operation.
     # The cache is process-local; no prior build's filesystem identity is trusted.
     @functools.lru_cache(maxsize=None)
     def resolve_dependency(directory, path):
-        return str((Path(directory) / path).resolve())
+        return str(input_epoch.resolve(Path(directory) / path))
     # Hashes are shared across TU receipts. Source content, not timestamps alone,
     # determines reuse. Each successful compiler depfile defines its input set.
     def fingerprint(paths):
         result = {}
         for path in paths:
-            p = Path(path)
+            # Most dependencies are shared headers already fingerprinted by
+            # another TU. Do not construct a Path for each cache hit.
             if path not in dependency_hashes:
-                dependency_hashes[path] = digest(p)
+                dependency_hashes[path] = input_epoch.fingerprint(path)
             result[path] = dependency_hashes[path]
         return result
     frontends = {}
@@ -203,13 +227,26 @@ def census(build, lowerer):
         version = subprocess.check_output([compiler, '--version'], text=True)
         installed = re.search(r'^InstalledDir:\s*(.+)$', version, re.M)
         if not installed:
-            raise ValueError('configured Apple compiler lacks an InstalledDir identity')
+            raise ValueError('configured compiler lacks an InstalledDir identity')
         binary = str((Path(installed[1]) / 'clang').resolve())
         fingerprint([binary])
         frontends[compiler] = dict(version=version, binary=binary,
                                    sha256=dependency_hashes[binary])
         compiler_inputs[compiler]={compiler:digest(compiler),binary:dependency_hashes[binary]}
-    def emit(row):
+    launcher=build/'guest32-compiler/native-object-launcher'
+    if launcher.is_file():
+        launcher_inputs=fingerprint([str(launcher)])
+        for inputs in compiler_inputs.values():inputs.update(launcher_inputs)
+    from frontend_batch import contract as source_contract, run as run_source_batch, split_trace as split_source_trace
+    source_tool=build/'guest32-compiler/guest32-codegen'
+    source_declaration,shared_inputs=source_contract(source_tool)
+    linked_compiler=source_declaration.get('compiler')
+    shared_compilers={compiler for compiler in frontends if linked_compiler
+                      and Path(compiler).resolve()==Path(linked_compiler).resolve()}
+    if shared_compilers:
+        producer_inputs=fingerprint(list(map(str,shared_inputs)))
+        for compiler in shared_compilers:frontends[compiler]['producer']=producer_inputs
+    def prepare_native(row):
         member_started = time.perf_counter()
         entry, command = row
         key = identity(command)
@@ -221,6 +258,9 @@ def census(build, lowerer):
         dep = directory / 'original.d'
         receipt = directory / 'receipt.json'
         flags, source, _ = canonical(command)
+        prefix_started = time.perf_counter()
+        flags, prefix_inputs = prefixes.apply(flags, source, entry['directory'])
+        prefix_seconds = time.perf_counter()-prefix_started
         pending_ir = directory / 'original.pending.bc'
         # Preserve frontend optimization/debug settings (including predefined
         # macros). Disable LLVM passes, not source-language compilation modes.
@@ -240,6 +280,7 @@ def census(build, lowerer):
                     ('command', lambda: old['command'] == cmd),
                     ('environment', lambda: old['environment'] == env),
                     ('frontend', lambda: old.get('frontend') == frontends[flags[0]]),
+                    ('prefix_inputs', lambda: set(prefix_inputs) <= set(old['inputs'])),
                     ('inputs', lambda: old['inputs'] == fingerprint(old['inputs'])),
                     ('ir_content', lambda: old['ir_sha256'] == digest(ir)),
                 )
@@ -253,60 +294,116 @@ def census(build, lowerer):
                 reason = 'missing_input'
                 valid = False
         checked = time.perf_counter()
-        compiler_seconds = dependency_seconds = receipt_seconds = 0.0
-        dependency_count = 0
-        if not valid:
-            compiler_started = time.perf_counter()
-            p = subprocess.run(cmd, cwd=entry['directory'], capture_output=True, text=True)
-            compiler_seconds = time.perf_counter()-compiler_started
-            (directory / 'frontend.log').write_text(p.stdout + p.stderr)
-            if p.returncode:
-                raise RuntimeError('production IR census failed: ' + source + '\n' + p.stderr[-4000:])
-            replace_if_changed(pending_ir,ir)
-            dependency_started = time.perf_counter()
-            paths = dependency_paths(dep.read_text())
-            paths = [resolve_dependency(entry['directory'], p) for p in paths]
-            paths += [resolve_dependency(entry['directory'], flags[0])]
-            paths += [frontends[flags[0]]['binary']]
-            dependency_count = len(paths)
-            dependency_seconds = time.perf_counter()-dependency_started
-            receipt_started = time.perf_counter()
-            write(receipt, json.dumps(dict(command=cmd, environment=env,
-                frontend=frontends[flags[0]], inputs=fingerprint(paths),
-                ir_sha256=digest(ir)), sort_keys=True))
-            receipt_seconds = time.perf_counter()-receipt_started
-        member_profiles[key] = dict(source=source, reused=valid,
-            miss_reason=None if valid else reason,
-            environment_changes={name: dict(previous=old['environment'].get(name), current=value)
-                for name, value in env.items()
-                if old and old.get('environment', {}).get(name) != value},
-            frontend_trace=str(directory / 'frontend-time-trace.json'),
-            compiler_process_seconds=compiler_seconds,
-            dependency_resolution_seconds=dependency_seconds,
-            dependency_count=dependency_count,
-            fingerprint_and_receipt_seconds=receipt_seconds,
-            validation_seconds=checked-member_started,
-            emission_seconds=time.perf_counter()-checked,
-            wall_seconds=time.perf_counter()-member_started)
-        return dict(key=key, source=source, ir=str(ir), command=command,
-                    directory=entry['directory'], inputs=list(json.loads(receipt.read_text())['inputs']),
-                    codegen_inputs=compiler_inputs[flags[0]])
+        def complete(result=None, action_seconds=0.0, pooled=False):
+            finish_started=time.perf_counter()
+            dependency_seconds=receipt_seconds=0.0
+            dependency_count = 0
+            if not valid:
+                p = result
+                if p is None:raise RuntimeError('missing source compilation result: '+source)
+                (directory / 'frontend.log').write_text(p.stdout + p.stderr)
+                if p.returncode:
+                    raise RuntimeError('production IR census failed: ' + source + '\n' + p.stderr[-4000:])
+                rewritten_paths=None
+                if prefix_inputs:
+                    rewritten_paths=prefixes.rewrite_dependencies(dep, prefix_inputs, entry['directory'])
+                replace_if_changed(pending_ir,ir)
+                dependency_started = time.perf_counter()
+                paths = rewritten_paths if rewritten_paths is not None else dependency_paths(dep.read_text())
+                paths = [resolve_dependency(entry['directory'], p) for p in paths]
+                paths += [resolve_dependency(entry['directory'], flags[0])]
+                paths += [frontends[flags[0]]['binary']]
+                if pooled:paths += list(map(str,shared_inputs))
+                dependency_count = len(paths)
+                dependency_seconds = time.perf_counter()-dependency_started
+                receipt_started = time.perf_counter()
+                receipt_inputs=fingerprint(paths)
+                write(receipt, json.dumps(dict(command=cmd, environment=env,
+                    frontend=frontends[flags[0]], inputs=receipt_inputs,
+                    ir_sha256=digest(ir)), sort_keys=True))
+                receipt_seconds = time.perf_counter()-receipt_started
+            member_profiles[key] = dict(source=source, reused=valid,
+                prefix_preparation_seconds=prefix_seconds,
+                miss_reason=None if valid else reason,
+                environment_changes={name: dict(previous=old['environment'].get(name), current=value)
+                    for name, value in env.items()
+                    if old and old.get('environment', {}).get(name) != value},
+                frontend_trace=str(directory / 'frontend-time-trace.json'),
+                compiler_process_seconds=0.0 if pooled else action_seconds,
+                compiler_action_seconds=action_seconds if pooled else 0.0,
+                execution_kind="persistent_frontend" if pooled else "compiler_process",
+                dependency_resolution_seconds=dependency_seconds,
+                dependency_count=dependency_count,
+                fingerprint_and_receipt_seconds=receipt_seconds,
+                validation_seconds=max(0.0, checked-member_started-prefix_seconds),
+                emission_seconds=action_seconds+time.perf_counter()-finish_started,
+                wall_seconds=checked-member_started+action_seconds+time.perf_counter()-finish_started,
+                timing_scope="Per-member active costs; inclusive cohort/driver time is in frontend-batch-profile.json")
+            return dict(key=key, source=source, ir=str(ir), command=command,
+                        directory=entry['directory'], inputs=sorted(old['inputs'] if valid else receipt_inputs),
+                        codegen_inputs=compiler_inputs[flags[0]])
+        request=dict(flags=[*flags,'-Xclang','-disable-O0-optnone','-Xclang','-disable-llvm-passes'],
+            source=source,output=str(pending_ir),depfile=str(dep),dep_target=str(ir),format='bc',
+            trace=str(directory/'frontend-time-trace.json'))
+        return dict(valid=valid,command=cmd,directory=entry['directory'],
+            request=request,pooled=flags[0] in shared_compilers,complete=complete)
     phases['setup_seconds'] = time.perf_counter()-started
     phase_started = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        rows = list(pool.map(emit, selected))
+    workers=compiler_workers()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        prepared=list(pool.map(prepare_native,selected))
+    preparation_seconds=time.perf_counter()-phase_started
+    pending=[job for job in prepared if not job['valid'] and job['pooled']]
+    records={};batch_profile=dict(jobs=0,compiler_batch_seconds=0.0,driver_expansions=0)
+    trace_publication_seconds=0.0
+    if pending:
+        directories={job['directory'] for job in pending}
+        if len(directories)!=1:raise ValueError('source cohort requires one compilation directory')
+        records_list,batch_profile=run_source_batch([j['request'] for j in pending],out/'frontend-batch',
+            source_tool,workers=workers,directory=next(iter(directories)),trace=True)
+        records={r['output']:r for r in records_list}
+        trace_started=time.perf_counter()
+        split_source_trace(batch_profile['trace'],[j['request'] for j in pending])
+        trace_publication_seconds=time.perf_counter()-trace_started
+    def finish_native(job):
+        if job['valid']:
+            trace=Path(job['request']['trace'])
+            if not trace.exists():write(trace,json.dumps(dict(traceEvents=[],reused=True,source=job['request']['source'])))
+            return job['complete'](pooled=job['pooled'])
+        if job['pooled']:
+            record=records[job['request']['output']]
+            result=subprocess.CompletedProcess(job['command'],0,'',record['stderr'])
+            return job['complete'](result,record['seconds'],True)
+        started_action=time.perf_counter()
+        result=subprocess.run(job['command'],cwd=job['directory'],capture_output=True,text=True)
+        return job['complete'](result,time.perf_counter()-started_action)
+    publication_started=time.perf_counter()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        rows=list(pool.map(finish_native,prepared))
+    publication_seconds=time.perf_counter()-publication_started
+    batch_profile.update(compiled=len(pending),reused=sum(j['valid'] for j in prepared),
+        external_compiler_actions=sum(not j['valid'] and not j['pooled'] for j in prepared))
+    verification_started=time.perf_counter()
+    prefixes.verify()
+    prefixes.report(out/'prefix-profile.json')
+    batch_profile.update(preparation_seconds=preparation_seconds,
+        trace_publication_seconds=trace_publication_seconds,
+        receipt_publication_seconds=publication_seconds,
+        final_verification_seconds=time.perf_counter()-verification_started,
+        timing_scope='Sequential components of the inclusive IR census; preparation includes fresh header prefixes.')
+    write(out/'frontend-batch-profile.json',json.dumps(batch_profile,indent=2)+'\n')
     phases['ir_census_seconds'] = time.perf_counter()-phase_started
     phase_started = time.perf_counter()
     manifest = out / 'inputs.json'
     contracts = Path(__file__).with_name('semantic_slot_lifetimes.json')
     boundaries = json.loads(contracts.read_text())['boundaries']
     game = Path(__file__).resolve().parents[2] / 'upstream/pokeheartgold'
+    census_sources={input_epoch.resolve(row['source']) for row in rows}
     for boundary in boundaries:
         source = game / boundary['owner']
         if boundary['effect'] != 'release' or digest(source) != boundary['source_sha256']:
             raise ValueError('original lifetime boundary requires renewed source proof: ' + str(source))
-        if not lifetime_provider_sources(source, build, game).intersection(
-                Path(row['source']).resolve() for row in rows):
+        if not lifetime_provider_sources(source, build, game).intersection(census_sources):
             raise ValueError('lifetime provider is outside the original production census: ' + str(source))
     write(manifest, json.dumps(dict(modules=[row['ir'] for row in rows], lifetimes=boundaries), indent=2))
     pending = out / 'plan.pending.json'
@@ -435,6 +532,7 @@ if __name__ == '__main__':
         ensure_approval(Path(sys.argv[2]),Path(sys.argv[3]) if len(sys.argv)==4 else None);sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == 'launch':
         sys.exit(launch(Path(sys.argv[2]), sys.argv[3:]))
+    import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, required=True)
     parser.add_argument('--lowerer', type=Path, required=True)

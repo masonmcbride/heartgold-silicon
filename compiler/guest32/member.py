@@ -30,8 +30,9 @@ def main():
     flags=frontend_flags(a.game,a.build)
     overlay_flags,overlay_inputs=private_overlay(a.game,a.out,[record])
     flags.extend(overlay_flags)
+    input_snapshot={}
     def run(args,outputs,**kw):
-        r=cached_run(list(map(str,args)),outputs,**kw)
+        r=cached_run(list(map(str,args)),outputs,input_snapshot=input_snapshot,**kw)
         if r.returncode:raise RuntimeError(r.stdout+r.stderr)
     run([a.llvm_bin/'clang',*flags,'-S','-emit-llvm',source,'-o',ir,'-MD','-MF',str(ir)+'.d'],[ir],inputs=[source,*map(Path,overlay_inputs.values())],depfile=str(ir)+'.d')
     shared=json.loads(a.catalog.read_text()) if a.catalog else None
@@ -101,7 +102,7 @@ def main():
     dependencies={source,Path(__file__).resolve(),Path(__file__).with_name('incremental.py').resolve(),a.game/'main.lsf'}
     dependencies.add(Path(__file__).with_name('frontend.py').resolve())
     if a.catalog:dependencies.add(a.catalog.resolve())
-    for receipt in a.out.glob('*.receipt.json'):dependencies.update(Path(d) for d in json.loads(receipt.read_text())['inputs'] if not Path(d).is_relative_to(a.out))
+    dependencies.update(Path(d) for d in input_snapshot if not Path(d).is_relative_to(a.out))
     def escape(path):return str(path).replace('\\','\\\\').replace(' ','\\ ').replace('#','\\#').replace('$','$$')
     (a.out/'provider.d').write_text(escape(archive)+': '+' '.join(map(escape,sorted(dependencies)))+'\n')
     print('PASS complete original provider',a.member,len(identities),'functions')

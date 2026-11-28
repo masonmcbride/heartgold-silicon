@@ -303,7 +303,7 @@ static std::string dispatchType(Type *T){
   }
   return typeText(T);
 }
-static Function *indirectDispatcher(Module &Out,Image &Img,ABI &Interfaces,Module &Input,StringRef Prefix,FunctionType *Site,
+static Function *indirectDispatcher(Module &Out,Image &Img,const ABI &Interfaces,Module &Input,StringRef Prefix,FunctionType *Site,
     std::map<FunctionType*,Function*> &Cache){
   if(Img.directCallsOnly)reject("indirect call requires executable code catalog");
   if(Cache.count(Site))return Cache.at(Site);

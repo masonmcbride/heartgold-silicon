@@ -58,7 +58,7 @@ if __name__=='__main__':
     parser.add_argument('--game',type=Path,required=True)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
-    contracts=json.loads(Path(__file__).with_name('native_data_layouts.json').read_text())
+    contracts=json.loads(Path(__file__).parent.joinpath('data/native_data_layouts.json').read_text())
     result={}
     for original,contract in contracts.items():
         if not contract.get('abi_views'):continue

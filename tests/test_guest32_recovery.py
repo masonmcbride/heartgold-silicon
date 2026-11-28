@@ -117,6 +117,20 @@ Object script.o
 
 
 class PublicationTests(unittest.TestCase):
+    def test_production_publication_index_is_complete(self):
+        root=BUILD/'provider-closure170'
+        owned=set(json.loads((root/'publication-files.json').read_text()))
+        actual={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.assertFalse(actual-owned,'Undeclared publication outputs: '+str(sorted(actual-owned)))
+        self.assertFalse([name for name in actual if name.endswith('.receipt.json')],
+                         'Stage-local compilation receipts must not be published')
+        stage_prefix=(str(root)+'.pending-').encode()
+        for name in actual:
+            path=root/name
+            if path.suffix in {'.json','.ll','.c','.d','.log','.txt','.rsp','.tbd'}:
+                self.assertNotIn(stage_prefix,path.read_bytes(),
+                                 'Unrebased transaction path in '+name)
+
     def test_explicit_retry_does_not_defer_historical_failures(self):
         report = dict(results=[
             dict(member='provider.o', compiled=False),
@@ -158,16 +172,30 @@ class PublicationTests(unittest.TestCase):
             publish(self.out,worker)
         self.assertEqual(before,self.snapshot())
 
-    def test_success_publishes_complete_generation_and_retains_previous(self):
-        before = self.snapshot()
+    def test_success_publishes_complete_generation_without_archiving_previous(self):
         def worker(stage):
             (stage / 'catalog.json').write_text(json.dumps({'path': str(stage / 'native.o')}))
             (stage / 'closure.json').write_text('{"compiled":582}')
             (stage / 'native.o').write_bytes(b'new-object')
         publish(self.out, worker)
         self.assertEqual(json.loads((self.out / 'catalog.json').read_text())['path'], str(self.out / 'native.o'))
-        old = next(self.out.parent.glob('closure.previous-*'))
-        self.assertEqual(before, {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in old.iterdir()})
+        self.assertEqual((self.out/'native.o').read_bytes(),b'new-object')
+        self.assertEqual(list(self.out.parent.glob('closure.previous-*')),[])
+        self.assertEqual(list(self.out.parent.glob('closure.pending-*')),[])
+
+    def test_successful_reuse_discards_legacy_generations_only(self):
+        previous=self.out.with_name('closure.previous-legacy')
+        previous.mkdir()
+        (previous/'native.o').write_bytes(b'old-object')
+        unrelated=self.out.with_name('other.previous-legacy')
+        unrelated.mkdir()
+        before=self.snapshot()
+        def unexpected_worker(stage):
+            self.fail('Reused output must not rebuild')
+        publish(self.out,unexpected_worker,reuse=lambda out:True)
+        self.assertEqual(before,self.snapshot())
+        self.assertFalse(previous.exists())
+        self.assertTrue(unrelated.exists())
 
     def test_published_link_inputs_rebase_without_changing_object_bytes(self):
         def worker(stage):

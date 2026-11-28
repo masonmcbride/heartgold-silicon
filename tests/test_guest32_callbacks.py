@@ -118,7 +118,7 @@ const unsigned layout[]={sizeof(SysTask),sizeof(SysTaskQueue),O(SysTask,func),O(
     define = '\n'.join('#define '+n+' '+str(v) for n,v in zip(('TASK_SIZE','QUEUE_SIZE','FUNC','DATA','ACTIVE','APP_SIZE','SCROLL','WINDOW_SIZE','LATCHED','LINES','OBJECT_SIZE','MOVEMENT'),layout))
     host = out/'host.c'
     host.write_text('''#include <nitro.h>
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include "os/overlay_native.h"
 #include <assert.h>
 #include <signal.h>
@@ -196,7 +196,7 @@ g32_destroy(ram);puts("original cross-image SysTask callback/lifetime passed");r
         directory.mkdir(exist_ok=True)
         runtime = directory/'runtime.dylib'
         san = ['-fsanitize=address,undefined','-fno-sanitize-recover=all']
-        run([llvm/'clang',*sdkflags,*san,'-dynamiclib','-O'+optimization,ROOT/'hardware_drivers/guest32.c',ROOT/'hardware_drivers/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c','-o',runtime])
+        run([llvm/'clang',*sdkflags,*san,'-dynamiclib','-O'+optimization,ROOT/'hardware_drivers/guest32/guest32.c',ROOT/'hardware_drivers/guest32/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c','-o',runtime])
         objs = []
         for i,owner,sliced in units:
             lowered, obj = directory/(str(i)+'.ll'),directory/(str(i)+'.o')
@@ -231,8 +231,8 @@ g32_destroy(ram);puts("original cross-image SysTask callback/lifetime passed");r
         consolidated_host.write_text(host.read_text().replace(old, new))
         consolidated = directory/'consolidated-callbacks'
         run([llvm/'clang',*sdkflags,'-I'+str(ROOT/'hardware_drivers'),
-             consolidated_host,*objs,ROOT/'hardware_drivers/guest32.c',
-             ROOT/'hardware_drivers/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c',
+             consolidated_host,*objs,ROOT/'hardware_drivers/guest32/guest32.c',
+             ROOT/'hardware_drivers/guest32/guest32_overlay.c',ROOT/'hardware_drivers/os/overlay_native.c',
              *libraries,'-lc++',*san,'-Wl,-dead_strip','-o',consolidated])
         run([consolidated])
         overlay_bindings = run(['/usr/bin/xcrun','dyld_info','-imports',overlay])

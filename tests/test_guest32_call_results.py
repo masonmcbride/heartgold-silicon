@@ -99,7 +99,7 @@ def main():
             run([args.llvm_bin/'clang', '-O'+opt, *san, '-c', lowered, '-o', obj])
             objects.append(obj)
         host = out/'host.c'
-        host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <stdint.h>\n'
+        host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <stdint.h>\n'
                         'extern unsigned fixture_call(void*,unsigned,unsigned),fixture_gate(void*);\n'
                         'int main(void){void*r=g32_create_ds(0x02002000);assert(r);'
                         'assert(fixture_call(r,11,29)==216);'
@@ -109,7 +109,7 @@ def main():
         exe = out/('execute.O'+opt)
         run([args.llvm_bin/'clang', '-O'+opt, *san,
              '-I'+str(ROOT/'hardware_drivers'), host,
-             ROOT/'hardware_drivers/guest32.c', *objects, '-o', exe])
+             ROOT/'hardware_drivers/guest32/guest32.c', *objects, '-o', exe])
         run([exe])
     print('PASS original ARM result-home proofs, rejection cases, loop reuse and pointer-word recovery at O0/O2 ASan/UBSan')
 

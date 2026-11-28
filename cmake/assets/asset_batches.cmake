@@ -1,5 +1,12 @@
 # Bound recipe groups to 32 members; an edit rebuilds at most one group.
 function(hg_asset_json_string result value)
+    # Most manifest fields are ordinary paths/flags. Their bytes need no JSON
+    # escaping, so avoid five string-copy operations per field.
+    if("${value}" MATCHES "^[A-Za-z0-9_./:+ =@,()<>-]*$")
+        set(${result} "\"${value}\"" PARENT_SCOPE)
+        return()
+    endif()
+
     string(REPLACE "\\" "\\\\" value "${value}")
     string(REPLACE "\"" "\\\"" value "${value}")
     string(REPLACE "\n" "\\n" value "${value}")

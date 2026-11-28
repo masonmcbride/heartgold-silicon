@@ -39,7 +39,7 @@ def main():
    lowered=out/(tag+'.ll');run([a.lowerer,ir,lowered,'--abi',abi,'--native-ir',native,'--guest-externals','--prefix','guest32_',*(['--asan'] if sanitized else [])])
    obj=out/(tag+'.o');run([llvm/'clang','-O'+opt,*san,'-c',lowered,'-o',obj])
    exe=out/('test.'+tag)
-   run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_mi_host.c',ROOT/'hardware_drivers/guest32.c',b/'guest32-mi/mi_memory.c',obj,'-o',exe])
+   run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_mi_host.c',ROOT/'hardware_drivers/guest32/guest32.c',b/'guest32-mi/mi_memory.c',obj,'-o',exe])
    results.append(run([exe]).strip())
    for mode in ['alignment','span','freed','edge']:
     diagnostic=run([exe,mode],ok=False);assert 'guest32' in diagnostic,diagnostic

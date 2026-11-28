@@ -333,7 +333,10 @@ def main():
     for name in ('game','build','out','llvm-bin','lowerer'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--images',nargs='+',default=['OVY_0','OVY_38'])
     p.add_argument('--prior-catalog',type=Path)
-    a=p.parse_args();a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=True)
+    a=p.parse_args()
+    for name in ('game','build','out','llvm_bin','lowerer'):
+        setattr(a,name,getattr(a,name).resolve())
+    a.out.mkdir(parents=True,exist_ok=True)
     (a.out/'complete.stamp').unlink(missing_ok=True)
     driver=Path(__file__).with_name('image.py');archive=driver.with_name('archive.py')
     common=['--game',str(a.game),'--build',str(a.build),'--llvm-bin',str(a.llvm_bin),'--lowerer',str(a.lowerer)]
@@ -364,12 +367,13 @@ def main():
         subprocess.run([sys.executable,'-B',str(archive),'--coverage',str(directory/'coverage.json'),
                         '--image-dir',str(directory),'--archive',str(directory/f'libheartgold_overlay_{manifest[owner]["id"]}.a'),
                         '--ar',str(a.llvm_bin/'llvm-ar'),'--image-name',owner],check=True)
-    dependencies={Path(__file__).resolve(),Path(__file__).with_name('code_ids.py').resolve(),driver,archive,a.game.resolve()/'main.lsf'}
+    dependencies={Path(__file__).resolve(),Path(__file__).with_name('code_ids.py').resolve(),driver,archive,a.game/'main.lsf'}
     if a.prior_catalog and prior_path.resolve()!=catalog.resolve():
         dependencies.add(prior_path.resolve())
-    dependencies.update(a.game.resolve()/path for path in guarded)
-    for receipt in a.out.rglob('*.receipt.json'):
-        dependencies.update(Path(path) for path in json.loads(receipt.read_text())['inputs']
+    dependencies.update(a.game/path for path in guarded)
+    from incremental import dependency_paths
+    for owner in a.images:
+        dependencies.update(Path(path) for path in dependency_paths((a.out/owner/'image.d').read_text())
                             if not Path(path).is_relative_to(a.out))
     def escape(path):return str(path).replace('\\','\\\\').replace(' ','\\ ').replace('#','\\#').replace('$','$$')
     (a.out/'shared.d').write_text(escape(a.out/'complete.stamp')+': '+' '.join(map(escape,sorted(dependencies)))+'\n')

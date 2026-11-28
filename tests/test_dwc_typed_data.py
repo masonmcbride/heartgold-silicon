@@ -13,7 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'cmake'))
 import dwc_native_data as dwc
-from native_storage import Field, Record, compile_region
+from native_storage import Field, Record, SourceLayout, compile_region
 from native_assembly_data import emit_reviewed, validate_object, read_object
 
 
@@ -189,9 +189,10 @@ def main():
     source=out/'negative.s'
     source.write_text('.data\n.public record\nrecord:\n.word target\n.word 7\n.public target\ntarget:\n.word 9\n')
     valid=Record(0,8,16,8,(Field(0,0,4,'data','target'),Field(4,8,4)),'test')
+    source_input=source
     def compile(records,**kw):
-        return compile_region(source,'.data',0,12,records,owner='OVY_0',requested_owner=kw.pop('requested_owner','OVY_0'),**kw)
-    compile((valid,))
+        return compile_region(source_input,'.data',0,12,records,owner='OVY_0',requested_owner=kw.pop('requested_owner','OVY_0'),**kw)
+    expected=compile((valid,))
     negative={
       'unknown-pointer-zero': lambda:compile(()),
       'cross-owner':lambda:compile((valid,),requested_owner='main'),
@@ -200,10 +201,16 @@ def main():
       'callback-type':lambda:compile((Record(0,8,16,8,(Field(0,0,4,'function','target'),Field(4,8,4)),'bad'),)),
       'relocation-width':lambda:compile((Record(0,8,16,8,(Field(0,0,8,'data','target'),),'bad'),)),
     }
-    for name,test in negative.items():
-        try:test()
-        except ValueError:pass
-        else:raise AssertionError('Invariant accepted: '+name)
+    # Reusing a parsed source must preserve bytes, aliases and every rejection.
+    for source_input in (source,SourceLayout.read(source)):
+        assert compile((valid,))==expected
+        for name,test in negative.items():
+            try:test()
+            except ValueError:pass
+            else:raise AssertionError('Invariant accepted: '+name)
+    source.write_text(source.read_text().replace('.word 9','.word 10'))
+    source_input=SourceLayout.read(source)
+    assert compile((valid,))!=expected,'A new operation reused stale source bytes'
     # A modified pinned source is rejected before emitting any storage.
     contract=dwc.INPUTS; altered=out/'wrong-contract.json'
     hashes=json.loads(contract.read_text());hashes[dwc.DATA]='0'*64;altered.write_text(json.dumps(hashes))

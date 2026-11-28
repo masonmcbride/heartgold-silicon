@@ -6,6 +6,7 @@ infer an unanchored section from its neighbour or pack it at a synthetic offset.
 import re
 import hashlib
 import subprocess
+from pathlib import Path
 
 MAIN_BASE = 0x02000000
 MAIN_SIZE = 0x00400000
@@ -153,8 +154,10 @@ def verify_recovery(game, source, current, proof, constants):
     images=parse_manifest(game/'main.lsf')
     image=next((v for v in images.values() if v['kind']=='Overlay' and v['id']==proof['image_id']),None)
     relative=str(source.resolve().relative_to(game.resolve()))
-    members=[] if image is None else [m for m in image['objects'] if source_record(game,m)['source']==relative]
-    if len(members)!=1 or ownership(images)[members[0]]!=[image['name']]:
+    original=str(Path(relative).with_suffix('.o'))
+    members=[] if image is None else [m for m in image['objects'] if m==original]
+    if (len(members)!=1 or source_record(game,members[0]).get('source')!=relative
+            or ownership(images)[members[0]]!=[image['name']]):
         raise ValueError('historical placement has no unique original image owner: '+relative)
     from native_data_ir import parse,raw_layout
     result=subprocess.run(['git','-C',str(game),'show',provenance['commit']+':'+provenance['path']],

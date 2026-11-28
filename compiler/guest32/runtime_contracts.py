@@ -21,7 +21,7 @@ def dispatcher(codes, admitted):
     guest overlay residency loader yet. Source-local identities stay distinct.
     """
     entries=[f for f in codes if f['key'] in admitted and f['definition'] and f.get('executable',True) and f['address_taken'] and f['return']=='void' and f['params'] in ([],['ptr'],['i32']) and not f.get('varargs')]
-    text=['#include "guest32.h"']
+    text=['#include "guest32/guest32.h"']
     for f in entries:text.append('extern void '+f['native']+'(void*'+(',unsigned' if f['params'] else '')+');')
     text.append('void guest32_thread_entry(void *ram,unsigned code,unsigned arg){switch(code){')
     for f in sorted(entries,key=lambda f:f['address']):text.append('case '+str(f['address'])+':'+f['native']+'(ram'+(',arg' if f['params'] else '')+');return;')

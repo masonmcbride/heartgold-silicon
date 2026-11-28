@@ -53,7 +53,7 @@ target_link_libraries(heartgold_wm_guest32_services PRIVATE nitro_sdk)
 add_dependencies(heartgold_wm_guest32_services heartgold_wm_guest32_sources)
 add_executable(test_wm_guest32_services EXCLUDE_FROM_ALL
     "${PROJECT_SOURCE_DIR}/tests/test_wm_guest32_services.c"
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32.c")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32.c")
 target_include_directories(test_wm_guest32_services PRIVATE
     "${PROJECT_SOURCE_DIR}/hardware_drivers" "${wm_guest32_dir}")
 target_link_libraries(test_wm_guest32_services PRIVATE heartgold_wm_guest32_services)

@@ -606,15 +606,19 @@ COMPILER_NATIVE_SOURCES = tuple(COMPILER_BOUNDED_OPERATIONS) + tuple(SINIT_CALLB
 
 # Compatibility edits are a validated first stage, including inputs which need
 # no later coordinated or compiler adaptation. Selection must include them.
-PRISTINE_COMPAT = json.loads(Path(__file__).with_name("native_pristine_compat.json").read_text())
+PRISTINE_COMPAT = json.loads(Path(__file__).parent.joinpath("data/native_pristine_compat.json").read_text())
 MAIN_NATIVE_SOURCES += ("src/wireless_status_icon.c",)
 MAIN_NATIVE_SOURCES += ("src/pokepic.c",)
 
 MAIN_NATIVE_SOURCES += ("lib/src/spl_draw_ptcl.c",)
+MAIN_NATIVE_SOURCES += ('src/pokemon_summary.c',)
+MAIN_NATIVE_SOURCES += ('src/pokemon_summary_scene.c',)
+MAIN_NATIVE_SOURCES += ('lib/NitroSystem/src/g2d_animation.c',)
 MAIN_NATIVE_SOURCES += ('src/font_sprite.c',)
 MAIN_NATIVE_SOURCES += tuple(native_network.PINS)
 MAIN_NATIVE_SOURCES += ('lib/NitroWiFi/src/wcm.c',)
 MAIN_NATIVE_SOURCES += ('src/sound.c',)
+MAIN_NATIVE_SOURCES += ('src/sys_task_api.c',)
 MAIN_NATIVE_SOURCES += ('src/communication_core.c',)
 MAIN_NATIVE_SOURCES += ('lib/NitroSystem/src/g2d_softsprite.c',)
 OVERLAY_NATIVE_SOURCES = ("src/global_terminal/global_terminal_socket.c",) + tuple(path for path in LIBC_DECLARATIONS if not path.endswith(".h")) + ("src/wifi_setup/wifi_setup_share.c",) + tuple(QSORT_DECLARATIONS) + ("lib/NitroDWC/src/http_engine_request.c", "src/voice_chat.c", "lib/libVCT/src/vct_packet_buffer.c") + tuple(PRIVATE_FUNCTIONS) + COMPILER_NATIVE_SOURCES
@@ -975,6 +979,9 @@ def _adapt(relative, text, root):
 
 
 
+    if relative == 'lib/NitroSystem/src/g2d_animation.c':
+        return text
+
     if str(relative) == "src/lobby/ppw_lobby_players_set_self.cpp":
         return r"""
 #include <string.h>
@@ -1034,6 +1041,13 @@ extern "C" void PPWLobbyPlayers_SetSelf(
         return text  # Guarded host-attachment phase boundary is applied below.
     if relative == 'src/battle/battle_system.c':
         return adapt_battle_background_vram(text)
+    # HG_NATIVE_SUMMARY_POLYGON_COMMAND
+    if relative == 'src/pokemon_summary_scene.c':
+        if hashlib.sha256(text.encode()).hexdigest() != '48f628b32499d882874c2ad707b0ffd57958f5737e9d9db1ef0b9ea058383c59':
+            raise ValueError("Original summary scene source drift")
+        text = replace(text, '*(vu32 *)0x04000540 = 1;', 'G3_Direct1(G3OP_POLYGON_ATTR, 1);', count=1)
+        return text
+
     if relative == 'lib/src/spl_draw_ptcl.c':
         if hashlib.sha256(text.encode()).hexdigest() != '751714974580317bbf57a9df491b5f531ed50adea59fa4bec580f44042ed8c5d':
             raise ValueError('Original SPL GX port source changed')
@@ -1704,8 +1718,140 @@ extern "C" void HG_RequestMap_Find_C(
     return bridge + text
 
 
-def adapt(relative, text, root):
+
+
+# HG_NATIVE_OVERLAY_LIFECYCLE_V2
+def native_overlay_lifecycle(text):
+    def inject(old, new):
+        nonlocal text
+        if text.count(old) != 1:
+            raise ValueError("Overlay source anchor drift: " + old)
+        text = text.replace(old, new, 1)
+
+    anchor = '#include "poke_overlay.h"'
+    inject(anchor, anchor + """
+#if defined(SDK_PORT)
+#include "overlay_native.h"
+#include <errno.h>
+#include <stdio.h>
+#endif
+""")
+
+    anchor = "BOOL HandleLoadOverlay(FSOverlayID ovyId, PMOverlayLoadType loadType) {"
+    inject(anchor, anchor + """
+#if defined(SDK_PORT)
+    HG_OverlayImage *image = HG_GetOverlayImage(ovyId);
+    if (image) {
+        switch (loadType) {
+        case OVY_LOAD_NORMAL:
+        case OVY_LOAD_NOINIT:
+        case OVY_LOAD_ASYNC:
+            break;
+        default:
+            GF_ASSERT(FALSE);
+            return FALSE;
+        }
+
+        /* All original modes complete loading before starting.
+         * Native storage ownership is enforced by the allocator. */
+        if (!HG_LoadOverlayImage(image)) {
+            fprintf(stderr,
+                "HG_OVERLAY_LOAD_FAILED id=%u mode=%d errno=%d\\n",
+                (unsigned)ovyId, (int)loadType, errno);
+            GF_ASSERT(FALSE);
+            return FALSE;
+        }
+
+        if (!HG_StartOverlayImage(image)) {
+            fprintf(stderr,
+                "HG_OVERLAY_START_FAILED id=%u errno=%d\\n",
+                (unsigned)ovyId, errno);
+            GF_ASSERT(FALSE);
+            return FALSE;
+        }
+
+        fprintf(stderr,
+            "HG_OVERLAY_STARTED id=%u mode=%d generation=%llu\\n",
+            (unsigned)ovyId, (int)loadType,
+            (unsigned long long)HG_OverlayGeneration(image));
+        return TRUE;
+    }
+#endif
+""")
+
+    anchor = "void UnloadOverlayByID(FSOverlayID ovyId) {"
+    inject(anchor, anchor + """
+#if defined(SDK_PORT)
+    HG_OverlayImage *image = HG_GetOverlayImage(ovyId);
+    if (image) {
+        if (!HG_OverlayIsResident(image))
+            return;
+
+        /* Preserve the SDK destructor chain and unload checks. */
+        if (!FS_UnloadOverlay(MI_PROCESSOR_ARM9, ovyId)) {
+            fprintf(stderr,
+                "HG_OVERLAY_UNLOAD_FAILED id=%u errno=%d\\n",
+                (unsigned)ovyId, errno);
+            GF_ASSERT(FALSE);
+            return;
+        }
+
+        fprintf(stderr, "HG_OVERLAY_UNLOADED id=%u\\n",
+            (unsigned)ovyId);
+        return;
+    }
+#endif
+""")
+    return text
+
+
+def hg_adapt_inner(relative, text, root):
+
+    # HG_CANONICAL_RECRUITMENT_ABI
+    if relative == 'src/lobby/ppw_lobby_start_recruit.cpp':
+        if hashlib.sha256(text.encode()).hexdigest() != 'fdc51fe97b6f221a80b4c901356e5c809a6bea8de5965f0b0e317156ddb9f110':
+            raise ValueError('Recruitment source drift')
+        return '\n#include <stdio.h>\n#include <string.h>\n#include <nitro/types.h>\n\nextern "C" {\n#include <nitro/rtc.h>\n}\n\n#include "ppw_lobby_work.h"\n#include "lobby_string.h"\n#include "lobby_timer.h"\n#include <nitro/code32.h>\n\nextern "C" char gLobbyFmt_M_IntUnderscoreUint[];\nextern "C" u32 current_time(void);\nextern "C" void DWC_GetDateTime(RTCDate *, RTCTime *);\n\nnamespace HGRecruitNative {\n\nstruct InsertResult {\n    LobbyTimerMapNode *node;\n    int flag;\n};\n\nstatic_assert(sizeof(PPWLobbyRecruitInfo) == 68,\n              "original recruitment wire layout");\n\nstatic BOOL TimerForward(void *) {\n    return PPWLobby_TimerSendRecruitInfo();\n}\n\n}\n\nextern "C" void LobbyTimerMap_Insert(\n    HGRecruitNative::InsertResult *,\n    LobbyTimerMap *,\n    const LobbyTimerMapEntry *\n);\n\nextern "C" enum PPWLobbyResult\nPPW_LobbyStartRecruit(PPWLobbyRecruitInfo *info) {\n    PPWLobbyWork *work = gPPWLobbyWork;\n\n    if (!work)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    if (work->state == PPW_LOBBY_STATE_ERROR)\n        return PPW_LOBBY_RESULT_ERROR_CONDITION;\n\n    if (work->state != PPW_LOBBY_STATE_READY)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    if (work->recruiting)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    work->recruiting = TRUE;\n    work->recruitInfo = *info;\n\n    char name[20] = {};\n    snprintf(name, sizeof(name),\n             gLobbyFmt_M_IntUnderscoreUint,\n             work->userId, current_time() % 1000);\n\n    strncpy(work->recruitInfo.name.text, name,\n            sizeof(work->recruitInfo.name.text) - 1);\n\n    strncpy(info->name.text, name,\n            sizeof(info->name.text) - 1);\n\n    RTCDate date;\n    RTCTime time;\n    DWC_GetDateTime(&date, &time);\n\n    LobbyTimer timer = {\n        RTC_ConvertDateTimeToSecond(&date, &time) - 21,\n        21,\n        nullptr,\n        HGRecruitNative::TimerForward\n    };\n\n    LobbyTimerMapEntry entry;\n    LobbyTimerMap_MakeEntry(\n        &entry, PPW_LOBBY_TIMER_SEND_RECRUIT_INFO, &timer\n    );\n\n    HGRecruitNative::InsertResult result;\n    LobbyTimerMap_Insert(&result, &work->timers, &entry);\n\n    return PPW_LOBBY_RESULT_SUCCESS;\n}\n'
+
+
+    if relative == 'src/wifi_plaza/wifi_plaza_room.c':
+
+        if hashlib.sha256(text.encode()).hexdigest() != '19743a043aca35e168ccc70978e24e425fbcbdbc42946eb10a5fcb1749382854':
+            raise ValueError("Original Plaza room source drift")
+        # HG_PLAZA_RESOURCE_ABI
+        for old, new in [('void *buf = GfGfxLoader_LoadFromNarc(narcId, member, TRUE, heapID, TRUE);\n            NNSG2dCharacterData *charData;\n\n            NNS_G2dGetUnpackedCharacterData(buf, &charData);', 'NNSG2dCharacterData *charData = NULL;\n            void *buf = GfGfxLoader_GetCharData(narcId, member, TRUE, &charData, heapID);\n            if (!buf || !charData || charData->szByte < 0x100) {\n                __builtin_trap();\n            }'), ('int special, hasMessage, isOwn, message, token;', 'int special, hasMessage, isOwn, token;\n    u16 *message;'), ('message = (int)WiFiPlazaWork_GetWordSet', 'message = WiFiPlazaWork_GetWordSet'), ('hasMessage, (u16 *)message, TRUE);', 'hasMessage, message, TRUE);')]:
+            if text.count(old) != 1:
+                raise ValueError('Plaza resource ABI source drift')
+            text = text.replace(old, new)
+        # HG_PLAZA_POINTER_ARRAY_TRAVERSAL
+        for before, after in [('cursor = (u8 *)button;\n    for (; i < 3; i++, cursor += 4) {\n        Heap_Free(((WiFiPlazaPanelButton *)cursor)->screenAllocs[0]);', 'cursor = (u8 *)button;\n    for (; i < 3; i++) {\n        Heap_Free(button->screenAllocs[i]);'), ('static void WiFiPlazaPlayerCard_FreeMons(WiFiPlazaPlayerCard *card, WiFiPlazaRoomGraphics *graphics) {\n    int i = 0;\n    u8 *cursor = (u8 *)card;\n    for (; i < 12; i++, cursor += 4) {\n        WiFiPlazaPlayerCard *slot = (WiFiPlazaPlayerCard *)cursor;\n        if (slot->monChars[0]) {\n            Sprite_Delete(slot->monSprites[0]);\n            slot->monSprites[0] = NULL;\n            SpriteTransfer_DeleteCharTransferTask(slot->monChars[0]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_CHAR], slot->monChars[0]);\n            slot->monChars[0] = NULL;\n        }\n    }\n    cursor = (u8 *)card;\n    for (i = 0; i < 4; i++, cursor += 4) {\n        WiFiPlazaPlayerCard *slot = (WiFiPlazaPlayerCard *)cursor;\n        if (slot->monPltts[0]) {\n            SpriteTransfer_DeletePlttTransferTask(slot->monPltts[0]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_PLTT], slot->monPltts[0]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_CELL], slot->monCells[0]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_ANIM], slot->monAnims[0]);\n            slot->monPltts[0] = NULL;\n        }\n    }\n}', 'static void WiFiPlazaPlayerCard_FreeMons(WiFiPlazaPlayerCard *card, WiFiPlazaRoomGraphics *graphics) {\n    int i = 0;\n    for (; i < 12; i++) {\n        if (card->monChars[i]) {\n            Sprite_Delete(card->monSprites[i]);\n            card->monSprites[i] = NULL;\n            SpriteTransfer_DeleteCharTransferTask(card->monChars[i]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_CHAR], card->monChars[i]);\n            card->monChars[i] = NULL;\n        }\n    }\n    for (i = 0; i < 4; i++) {\n        if (card->monPltts[i]) {\n            SpriteTransfer_DeletePlttTransferTask(card->monPltts[i]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_PLTT], card->monPltts[i]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_CELL], card->monCells[i]);\n            DestroySingle2DGfxResObj(graphics->resManagers[GF_GFX_RES_TYPE_ANIM], card->monAnims[i]);\n            card->monPltts[i] = NULL;\n        }\n    }\n}')]:
+            if text.count(before) != 1:
+                raise ValueError("Plaza pointer traversal source drift")
+            text = text.replace(before, after)
+        changes = [('Heap_Create(HEAP_ID_3, HEAP_ID_119, 0x3A000);', 'Heap_Create(HEAP_ID_3, HEAP_ID_119, 0x74000);'), ('Heap_Create(HEAP_ID_3, HEAP_ID_120, 0x3D000);', 'Heap_Create(HEAP_ID_3, HEAP_ID_120, 0x7A000);')]
+        for old, new in changes:
+            if text.count(old) != 1:
+                raise ValueError("Plaza heap capacity source drift")
+            text = text.replace(old, new)
+        return text
+
+    # HG_PLAZA_MODELS_POINTER_WIDTH
+    if relative == 'src/wifi_plaza/wifi_plaza_models.c':
+        if hashlib.sha256(text.encode()).hexdigest() != 'fa23ffaebd8648c29e6e069d5d41e305df9639d90142390fc7b61487f3ce541a':
+            raise ValueError("Original Plaza models source drift")
+        old = '((u32)file + offsetof(WiFiPlazaPropResources, animFiles))'
+        new = '(file + offsetof(WiFiPlazaPropResources, animFiles))'
+        if text.count(old) != 2:
+            raise ValueError("Plaza model pointer-cast drift")
+        return text.replace(old, new)
+
+    if relative == 'src/poke_overlay.c':
+        if hashlib.sha256(text.encode()).hexdigest() != '04988ea2158957761f0e225e58ef646da5500a2f55f23dcf34bad3d7e68b4742':
+            raise ValueError('Original poke_overlay.c source drift')
     text = apply_pristine_compat(relative, text)
+
+    if relative == 'src/poke_overlay.c':
+        return native_overlay_lifecycle(text)
     record = coordinated.HEADER_ROUTES.get(relative)
     if record and hashlib.sha256(text.encode()).hexdigest() != record['sha256']:
         raise ValueError('Native header routing source drift: ' + relative)
@@ -1726,7 +1872,7 @@ def adapt(relative, text, root):
         if relative == "lib/NitroDWC/asm/dwc_lobby_chat_data.s":
             result = remove_stats_assembly_storage(result)
     except ValueError as error:
-        if not (record or relative in PRISTINE_COMPAT or relative in SINIT_CALLBACKS or operation or arm or bounded or relative in DWC_ABI_SOURCES or relative in DWC_ABI_HEADERS or relative == 'include/wifi_setup/wifi_setup_share.h') or str(error) != 'No native adaptation is registered for ' + relative:
+        if not (record or relative in PRISTINE_COMPAT or relative in SINIT_CALLBACKS or operation or arm or bounded or relative in DWC_ABI_SOURCES or relative in DWC_ABI_HEADERS or relative == 'include/wifi_setup/wifi_setup_share.h' or relative == 'src/poke_overlay.c') or str(error) != 'No native adaptation is registered for ' + relative:
             raise
         result = text
     if relative == 'lib/NitroDWC/src/dwc_main.c':
@@ -1893,7 +2039,31 @@ invalid:
     if (data) Heap_Free(data);
     return NULL;'''
         result=replace(result,cell_old,cell_new)
+    if relative == 'lib/NitroSystem/src/g2d_animation.c':
+        result = replace(result,
+            'return ((u32)pAnimCtrl->pCurrent - (u32)pAnimCtrl->pAnimSequence->pAnmFrameArray) >> 3;',
+            'return (u16)(pAnimCtrl->pCurrent - pAnimCtrl->pAnimSequence->pAnmFrameArray);')
+    if relative == 'src/pokemon_summary.c':
+        # Both original 0x4400 requests exceed the NCGR pixel extents
+        # (main: 0x2000, sub: 0x4000). Use the bounded decoded extent.
+        for layer in ('GF_BG_LYR_MAIN_3', 'GF_BG_LYR_SUB_2'):
+            result = replace(result,
+                layer + ', 0, 0x4400, FALSE, HEAP_ID_19);',
+                layer + ', 0, 0, FALSE, HEAP_ID_19);')
+        # HG_NATIVE_SUMMARY_HEAP_CAPACITY
+        # Additional capacity for native ARM64 allocations.
+        # Preserve original heap identity and parent ownership.
+        result = replace(
+            result,
+            'Heap_Create(HEAP_ID_3, HEAP_ID_19, 0x45000);',
+            'Heap_Create(HEAP_ID_3, HEAP_ID_19, 0x55000);')
     if relative == 'src/system.c':
+        # HG_NATIVE_PLAZA_HEAP_CAPACITY
+        # Native ARM64 capacity; preserve DS hardware address mappings.
+        result = replace(result,
+            '0x11D000, OS_ARENA_MAIN',
+            '0x23A000, OS_ARENA_MAIN')
+
         for count,occurrences in [('160',1),('32',2),('4',1)]:
             result=replace(result,
                 f'SysTaskQueue_GetArenaSize({count}), 4)',
@@ -1955,7 +2125,7 @@ invalid:
             result=replace(result,old,new,count=count)
     if relative == 'src/sprite_resource.c':
         # HG_NATIVE_NCER_VIEW: native 64-bit cell/VRAM/attribute records.
-        view = Path(__file__).with_name("native_ncer_cell_view.inc")
+        view = Path(__file__).parent.joinpath("sdk/templates/cell_view.inc")
         verified = view.read_text()
         if hashlib.sha256(verified.encode()).hexdigest() != "8758177945ab0bff18a2407e87dc9da955e27b30d8a5a57088059d41833b57bd":
             raise ValueError("Native NCER decoder source drift")
@@ -2510,7 +2680,7 @@ __asm__(
         # Both the owning allocation and the slot allocator's end pointer must
         # describe the translated native SPL arena. Freeing remains unchanged.
         text = replace(text, '#include "global.h"',
-                       '#include "global.h"\n#include "particle_capacity.h"')
+                       '#include "global.h"\n#include "graphics/particle_capacity.h"')
         for old, new in [('0x4800', 'HG_BATTLE_PARTICLE_WORK_BYTES'),
                          ('0x4200', 'HG_BATTLE_PARTICLE_SMALL_WORK_BYTES')]:
             if text.count(old) != 2:
@@ -2520,7 +2690,7 @@ __asm__(
     if relative == 'src/intro_movie_scene_4.c':
         if hashlib.sha256(text.encode()).hexdigest() != '3b35b82ba7a24d839848f1ff3742a52124fb6a52e8d38cd367a551293e41af3a':
             raise ValueError('Original Scene 4 particle workspace source changed')
-        text=replace(text, '#include "global.h"', '#include "global.h"\n#include "particle_capacity.h"')
+        text=replace(text, '#include "global.h"', '#include "global.h"\n#include "graphics/particle_capacity.h"')
         text=replace(text, 'Heap_Alloc(HEAP_ID_INTRO_MOVIE, 0x4800)',
                      'Heap_Alloc(HEAP_ID_INTRO_MOVIE, HG_INTRO_PARTICLE_WORK_BYTES)')
         return replace(text, 'sceneData->particleHeap, 0x4800, TRUE, HEAP_ID_INTRO_MOVIE)',
@@ -3768,7 +3938,11 @@ def audit(root):
 
 def render(root, source, kind):
     """Render one declared original without publishing or touching its output."""
-    root, source = root.resolve(), source.resolve()
+    return render_resolved(root.resolve(),source.resolve(),kind)
+
+
+def render_resolved(root,source,kind):
+    """Batch entry: paths were already canonicalized and ownership-checked."""
     relative = source.relative_to(root).as_posix()
     original = source.read_text()
     if kind == "native":
@@ -3788,6 +3962,116 @@ OVERLAY_NATIVE_SOURCES += ('src/chat/chat_socket.c',)
 OVERLAY_NATIVE_SOURCES += ("src/chat/chat_main.c", "src/chat/chat_channel.c")
 OVERLAY_NATIVE_SOURCES += ('src/lobby/lobby_chat_add_channel.cpp',)
 OVERLAY_NATIVE_SOURCES += ('src/lobby/ppw_lobby_players_all_have_profiles.cpp',)
+
+
+if 'src/wifi_plaza/wifi_plaza_models.c' not in OVERLAY_NATIVE_SOURCES:
+    OVERLAY_NATIVE_SOURCES += ('src/wifi_plaza/wifi_plaza_models.c',)
+
+
+if 'src/wifi_plaza/wifi_plaza_room.c' not in OVERLAY_NATIVE_SOURCES:
+    OVERLAY_NATIVE_SOURCES += ('src/wifi_plaza/wifi_plaza_room.c',)
+
+def hg_adapt_before_subchannel(relative, text, root):
+    result = hg_adapt_inner(relative, text, root)
+    if relative == 'src/wifi_plaza/wifi_plaza_instrument.c':
+        for old, new in [('(WiFiPlazaInstrumentTween *)((u8 *)effect + 0x968 + offset)', '&effect->work.shower.tweens[index]'), ('(WiFiPlazaInstrumentTween *)(0x968 + (u32)effect + offset)', '&effect->work.shower.tweens[index]')]:
+            if result.count(old) != 1:
+                raise ValueError('Instrument ABI source drift')
+            result = result.replace(old, new)
+    return result
+
+
+# HG_CANONICAL_SUBCHANNEL_ABI
+def hg_adapt_before_message(relative, text, root):
+    if relative == 'src/lobby/ppw_lobby_leave_sub_channel.cpp':
+        if hashlib.sha256(text.encode()).hexdigest() != '0f31e5db9ceb99c94f65cc7039bf2d708992d3f7c4dac64d04d88155ff10bdf8':
+            raise ValueError('Subchannel source drift')
+        return '\n#include <nitro/types.h>\n#include "ppw_lobby_work.h"\n#include "lobby_string.h"\n#include <nitro/code32.h>\n\nextern "C" enum PPWLobbyResult LobbyChat_LeaveChannel(const char *);\n\nextern "C" enum PPWLobbyResult PPW_LobbyLeaveSubChannel(void) {\n    PPWLobbyWork *work = gPPWLobbyWork;\n\n    if (!work)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    if (work->state == PPW_LOBBY_STATE_ERROR)\n        return PPW_LOBBY_RESULT_ERROR_CONDITION;\n\n    if (work->state != PPW_LOBBY_STATE_READY)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    if (work->subChannel.kind == PPW_LOBBY_CHANNEL_KIND_INVALID)\n        return PPW_LOBBY_RESULT_ERROR_STATE;\n\n    Str name;\n    PPWLobbyChannel_GetName(&name, &work->subChannel);\n\n    PPWLobbyResult result = LobbyChat_LeaveChannel(name.c_str());\n\n    work = gPPWLobbyWork;\n    PPWLobbyError error = PPWLobbyErrorMap().Map(result);\n\n    if (error != PPW_LOBBY_ERROR_NONE) {\n        work->error = error;\n        work->state = PPW_LOBBY_STATE_ERROR;\n    }\n\n    LobbyString_Destroy(&name);\n\n    work = gPPWLobbyWork;\n    work->subChannel.kind = PPW_LOBBY_CHANNEL_KIND_INVALID;\n    LobbyString_AssignCStr(&work->subChannel.name, "");\n    work->subChannel.usersEnumerated = FALSE;\n    work->subChannel.modeReady = FALSE;\n\n    PPWLobbyPlayer *self = &work->players.self;\n    self->systemProfileChanged = FALSE;\n\n    if (self->systemProfile.channel != PPW_LOBBY_CHANNEL_KIND_INVALID) {\n        self->systemProfile.channel = PPW_LOBBY_CHANNEL_KIND_INVALID;\n        self->systemProfileChanged = TRUE;\n    }\n\n    self->systemProfileReceived = TRUE;\n\n    return PPW_LOBBY_RESULT_SUCCESS;\n}\n'
+    result = hg_adapt_before_subchannel(relative, text, root)
+    if relative == 'src/lobby/ppw_lobby.cpp':
+        old = '            ((PlayerView *)&w->players.self)->systemProfile.changed = FALSE;\n            SystemProfile info;\n            info = ((PlayerView *)&w->players.self)->systemProfile.profile;\n            info.channel = kind;\n            SystemProfileEntry e(info);\n            const SystemProfile &ni = e.profile;\n            if (!(((PlayerView *)&w->players.self)->systemProfile.profile == ni)) {\n                ((PlayerView *)&w->players.self)->systemProfile.Assign(ni);\n            }\n            ((PlayerView *)&w->players.self)->systemProfileReceived = TRUE;'
+        new = '            PPWLobbyPlayer *self = &w->players.self;\n            self->systemProfileChanged = FALSE;\n            if (self->systemProfile.channel != kind) {\n                self->systemProfile.channel = (PPWLobbyChannelKind)kind;\n                self->systemProfileChanged = TRUE;\n            }\n            self->systemProfileReceived = TRUE;'
+        if result.count(old) != 1:
+            raise ValueError('Subchannel arrival source drift')
+        result = result.replace(old, new)
+    return result
+
+
+# HG_PPW_MESSAGE_LAYOUT
+OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(
+    OVERLAY_NATIVE_SOURCES + ('src/lobby/ppw_lobby_parse_message.cpp',)
+))
+
+def hg_adapt_before_footprint(relative, text, root):
+    if relative == 'src/lobby/ppw_lobby_parse_message.cpp':
+        if hashlib.sha256(text.encode()).hexdigest() != 'bd9819b5d90688f629b10a1beaf690ee1e64e25a0736c75ca512a2ad2432778f':
+            raise ValueError("Message parser source drift")
+        if text.count("    long value;") != 1:
+            raise ValueError("Message parser layout drift")
+        text = text.replace("    long value;", "    s32 value;")
+        anchor = "extern \"C\" Str *LobbyString_InitFromCStr"
+        assert text.count(anchor) == 1
+        text = text.replace(anchor,
+            'static_assert(__builtin_offsetof(Out, payload) == 24, "PPW payload offset");\n'
+            'static_assert(sizeof(Out) == 40, "PPW native message size");\n'
+            + anchor)
+        return text
+    return hg_adapt_before_message(relative, text, root)
+
+
+# HG_FOOTPRINT_STAMP_NATIVE_ABI
+OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(
+    OVERLAY_NATIVE_SOURCES + ('src/application/footprint_stamp.c',)
+))
+
+def adapt(relative, text, root):
+    if relative == 'src/sys_task_api.c':
+        old = '    return SysTaskQueue_InsertTask(gSystem.vblankTaskQueue, func, data, priority);'
+        new = '''    SysTaskQueue *queue = gSystem.vblankTaskQueue;
+    /* Native reads can enqueue an entire map before a wall-clock VBlank.
+     * Apply backpressure at capacity so pending one-shot uploads get their
+     * frame boundary before the next producer uses the original fixed pool.
+     * Never recursively dispatch from a running VBlank task. A genuinely
+     * full pool of persistent tasks retains the original NULL result. */
+    if (queue->activeCount == queue->limit && !OS_GetCpsrIrq()
+        && queue->runningTask == &queue->headSentinel) {
+        OS_WaitIrq(TRUE, OS_IE_V_BLANK);
+    }
+    return SysTaskQueue_InsertTask(queue, func, data, priority);'''
+        return replace(text, old, new)
+    if relative == 'src/application/footprint_stamp.c':
+        if hashlib.sha256(text.encode()).hexdigest() != '17d625cb76219c1a8c44bb31ab3a12e3c9ccb8920d0fcc51a27826e49eccd8b0':
+            raise ValueError("Original Footprint Stamp source drift")
+        for old, new, count in [('u32 vram;', 'uintptr_t vram;', 1), ('slot = (FootprintStamp *)((u8 *)slot + 4)', 'slot = (FootprintStamp *)((u8 *)slot + sizeof(work->inkSprites[0]))', 1)]:
+            if text.count(old) != count:
+                raise ValueError("Footprint Stamp ABI source drift: " + old)
+            text = text.replace(old, new)
+        # HG_FOOTPRINT_CANONICAL_RESOURCES
+        for old, new, count in [('file = GfGfxLoader_LoadFromOpenNarc(footprintNarc, species + 3, TRUE, HEAP_ID_125, TRUE);\n        NNS_G2dGetUnpackedCharacterData(file, &charData);', 'file = GfGfxLoader_GetCharDataFromOpenNarc(footprintNarc, species + 3, TRUE, &charData, HEAP_ID_125);\n        GF_ASSERT(file != NULL && charData != NULL);\n        GF_ASSERT(charData->szByte >= 256);', 1), ('file = GfGfxLoader_LoadFromOpenNarc(footprintNarc, mon->species + 3, TRUE, HEAP_ID_125, TRUE);\n        NNS_G2dGetUnpackedCharacterData(file, &charData);', 'file = GfGfxLoader_GetCharDataFromOpenNarc(footprintNarc, mon->species + 3, TRUE, &charData, HEAP_ID_125);\n        GF_ASSERT(file != NULL && charData != NULL);\n        GF_ASSERT(charData->szByte >= 256);', 1), ('file = GfGfxLoader_LoadFromOpenNarc(narc, 16, FALSE, HEAP_ID_125, TRUE);\n        NNS_G2dGetUnpackedCharacterData(file, &charData);', 'file = GfGfxLoader_GetCharDataFromOpenNarc(narc, 16, FALSE, &charData, HEAP_ID_125);\n        GF_ASSERT(file != NULL && charData != NULL);\n        GF_ASSERT(charData->szByte >= 128);', 2), ('    for (i = 0, column = 0, mon = work, slot = work, pltt = unfaded; i < FOOTPRINT_STAMP_PARTY_SLOTS; mon = (FootprintStamp *)((u8 *)mon + sizeof(FootprintStampMon)), slot = (FootprintStamp *)((u8 *)slot + sizeof(work->inkSprites[0])), column += 4, pltt++, faded++, i++) {', '    for (i = 0, column = 0, pltt = unfaded; i < FOOTPRINT_STAMP_PARTY_SLOTS; column += 4, pltt++, faded++, i++) {', 1), ('    FootprintStamp *mon;\n', '', 1), ('    FootprintStamp *slot;\n', '', 1), ('mon->party[0]', 'work->party[i]', 6), ('slot->inkSprites[0]', 'work->inkSprites[i]', 1), ('slot->slotSprites[0]', 'work->slotSprites[i]', 1), ('slot->footprintSprites[0]', 'work->footprintSprites[i]', 2)]:
+            if text.count(old) != count:
+                raise ValueError("Footprint source drift: " + old)
+            text = text.replace(old, new)
+        if "NNS_G2dGetUnpackedCharacterData(" in text:
+            raise ValueError("Unadapted Footprint NCGR consumer")
+        return "#include <stdint.h>\n" + text
+
+    result = hg_adapt_before_footprint(relative, text, root)
+
+    # HG_INSTRUMENT_MODEL_INSTANCE_ABI
+    if relative == 'src/wifi_plaza/wifi_plaza_instrument.c':
+        old = '(ModelInstance *)((u8 *)effect + 0xC + index * sizeof(ModelInstance))'
+        new = '&effect->models[index]'
+        if result.count(old) != 3:
+            raise ValueError("Instrument model instance source drift")
+        result = result.replace(old, new)
+
+        # HG_INSTRUMENT_EFFECT_ARRAY_ABI
+        for old, new, count in [('    WiFiPlazaInstrumentEffect *descView = (WiFiPlazaInstrumentEffect *)((u8 *)effect + 4);\n', '', 1), (', descView = (WiFiPlazaInstrumentEffect *)((u8 *)descView + 4)', '', 1), ('                    WiFiPlazaInstrumentEffect *fadeView = (WiFiPlazaInstrumentEffect *)((u8 *)effect + (i - 1) * 4);\n', '', 1), ('descView->descs[0]', 'effect->descs[i]', 2), ('fadeView->work.fade.fade[0]', 'effect->work.fade.fade[i - 1]', 3), ('        u8 *tweenBytes = (u8 *)burst + 8;\n', '', 1), ('        u8 *modelBytes = (u8 *)burst;\n', '', 1), ('(WiFiPlazaInstrumentTween *)tweenBytes', '&burst->tweens[i]', 1), ('*(ModelInstance **)(modelBytes + 0xD8)', 'burst->models[i]', 1), ('            tweenBytes += sizeof(WiFiPlazaInstrumentTween);\n', '', 1), ('            modelBytes += sizeof(ModelInstance *);\n', '', 1)]:
+            if result.count(old) != count:
+                raise ValueError("Instrument effect source drift: " + old)
+            result = result.replace(old, new)
+
+    return result
 
 
 def main():
@@ -3827,7 +4111,7 @@ def main():
     write_if_changed(args.output, render(root, source, args.kind))
 
 
+OVERLAY_NATIVE_SOURCES += ('src/lobby/lobby_event_deque_assign.cpp',)
+
 if __name__ == "__main__":
     main()
-
-OVERLAY_NATIVE_SOURCES += ('src/lobby/lobby_event_deque_assign.cpp',)

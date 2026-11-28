@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 # Match the module search path used when executing the production runner.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cmake'))
+import test_proofs as proofs
 
 spec = importlib.util.spec_from_file_location(
     "converter", Path(__file__).resolve().parents[1] / "cmake/assets/build_heartgold_script.py"
@@ -29,6 +30,62 @@ trace_spec = importlib.util.spec_from_file_location(
     'build_trace', Path(__file__).resolve().parents[1] / 'cmake/trace_build.py')
 trace = importlib.util.module_from_spec(trace_spec)
 trace_spec.loader.exec_module(trace)
+
+
+class TestEvidence(unittest.TestCase):
+    def setUp(self):
+        self.temporary=tempfile.TemporaryDirectory(dir=DepfilePaths.work)
+        self.addCleanup(self.temporary.cleanup)
+        self.root=Path(self.temporary.name).resolve()
+        self.build=self.root/'build/game';self.build.mkdir(parents=True)
+        self.source=self.root/'source.cpp';self.source.write_text('old')
+        self.artifact=self.build/'active.o';self.artifact.write_bytes(b'object')
+        for attribute,value in [('ROOT',self.root),('SOURCES',('source.cpp',))]:
+            patched=patch.object(proofs,attribute,value);patched.start();self.addCleanup(patched.stop)
+        patched=patch.object(proofs,'context',return_value=dict(tests=1,toolchain='first'))
+        self.context=patched.start();self.addCleanup(patched.stop)
+        patched=patch.dict(os.environ,{'HEARTGOLD_FULL_TESTS':'0'})
+        patched.start();self.addCleanup(patched.stop)
+
+    def record(self):
+        self.assertTrue(proofs.perform(self.build,False))
+
+    def test_fresh_record_reuses_file_digests_after_context_changes(self):
+        self.record();self.context.return_value=dict(tests=1,toolchain='changed')
+        self.assertFalse(proofs.perform(self.build,True))
+        with patch.object(proofs,'file_hash',side_effect=AssertionError('unchanged file rehashed')):
+            self.record()
+            self.assertTrue(proofs.perform(self.build,True))
+
+    def test_changed_bytes_invalidate_even_with_preserved_size_and_mtime(self):
+        self.record();before=self.source.stat()
+        self.source.write_text('new');os.utime(self.source,ns=(before.st_atime_ns,before.st_mtime_ns))
+        self.assertFalse(proofs.perform(self.build,True))
+        self.record();self.assertTrue(proofs.perform(self.build,True))
+
+    def test_active_artifact_changes_and_inventory_changes_invalidate(self):
+        self.record();self.artifact.write_bytes(b'changed')
+        self.assertFalse(proofs.perform(self.build,True));self.record()
+        extra=self.build/'new-input.bin';extra.write_bytes(b'new')
+        self.assertFalse(proofs.perform(self.build,True));self.record()
+        extra.unlink();self.assertFalse(proofs.perform(self.build,True))
+
+    def test_archived_provider_generations_do_not_invalidate_active_inputs(self):
+        archive=self.build/'provider-closure170.previous-test';archive.mkdir()
+        (archive/'old.o').write_bytes(b'old');self.record()
+        (archive/'old.o').write_bytes(b'changed')
+        self.assertTrue(proofs.perform(self.build,True))
+        active=self.build/'provider-closure170';active.mkdir();(active/'current.o').write_bytes(b'active')
+        self.assertFalse(proofs.perform(self.build,True))
+
+    def test_failed_receipt_and_explicit_full_testing_cannot_reuse_success(self):
+        import json
+        self.record();path=proofs.receipt_path(self.build);receipt=json.loads(path.read_text())
+        receipt['full_suite_passed']=False;path.write_text(json.dumps(receipt))
+        self.assertFalse(proofs.perform(self.build,True))
+        self.record()
+        with patch.dict(os.environ,{'HEARTGOLD_FULL_TESTS':'1'}):
+            self.assertFalse(proofs.perform(self.build,True))
 
 
 class BuildTrace(unittest.TestCase):
@@ -93,6 +150,17 @@ add_executable(check main.c)
 
 
 class BuildProgress(unittest.TestCase):
+    def test_audio_renderer_environment_selects_build_and_rejects_typos(self):
+        with tempfile.TemporaryDirectory(dir=DepfilePaths.work) as directory:
+            build = Path(directory)
+            for mode in ('original', 'enhanced'):
+                with patch.dict(os.environ, {'HEARTGOLD_AUDIO_RENDERER': mode}):
+                    command = progress.configuration_command(build, build, '/cc', '/cxx', sys.executable, False)
+                    self.assertIn('-DHEARTGOLD_AUDIO_RENDERER=' + mode, command)
+            with patch.dict(os.environ, {'HEARTGOLD_AUDIO_RENDERER': 'typo'}):
+                with self.assertRaisesRegex(ValueError, 'original or enhanced'):
+                    progress.configuration_command(build, build, '/cc', '/cxx', sys.executable, False)
+
     def test_configuration_uses_cmake_dependencies_and_glob_checks(self):
         with tempfile.TemporaryDirectory(dir=DepfilePaths.work, prefix='configure check ') as name:
             source=Path(name);build=source/'binary'

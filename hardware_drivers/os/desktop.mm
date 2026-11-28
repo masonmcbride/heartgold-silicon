@@ -3,6 +3,7 @@
  * the main thread; the device callback drives the original ARM7 PCM source. */
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
+#include "desktop_metal.h"
 #include <ntr_host.h>
 #include <algorithm>
 #include <cstdio>
@@ -13,6 +14,7 @@
 
 @interface HGScreen : NSView <NSWindowDelegate>
 @property NSBitmapImageRep *bitmap;
+@property CAMetalLayer *metalSurface;
 @property unsigned short buttons;
 @property unsigned short pendingButtons;
 @property unsigned short touchX;
@@ -52,6 +54,7 @@ static unsigned short button(unsigned short key)
 }
 - (void)mouseUp:(NSEvent *)event { self.touching=NO; }
 - (void)drawRect:(NSRect)dirty {
+    if(self.metalSurface)return;
     [[NSColor blackColor] setFill];NSRectFill(self.bounds);
     if(!self.bitmap)return;
     double scale=std::min(self.bounds.size.width/256.,self.bounds.size.height/384.);
@@ -108,7 +111,7 @@ extern "C" int HG_RuntimeInitialize(HG_PCMRender render)
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
         screen=[[HGScreen alloc] initWithFrame:NSMakeRect(0,0,512,768)];
-        screen.bitmap=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:256 pixelsHigh:384 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:1024 bitsPerPixel:32];
+
         window=[[NSWindow alloc] initWithContentRect:screen.frame styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed=NO;
         window.title=@"HeartGold — Z/X: A/B · Return: Start · arrows: D-pad";
@@ -158,9 +161,16 @@ extern "C" uint16_t HG_RuntimePollInput(uint16_t *x,uint16_t *y,int *touch)
 extern "C" void HG_RuntimePresent(const uint8_t *rgba)
 {
     @autoreleasepool {
+        if(!screen.bitmap)screen.bitmap=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:256 pixelsHigh:384 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:1024 bitsPerPixel:32];
         memcpy(screen.bitmap.bitmapData,rgba,256*384*4);screen.needsDisplay=YES;
         [screen displayIfNeeded];
-        if(capture && frames%30==0) {
+        HG_RuntimeFinishMetalFrame(rgba);
+    }
+}
+extern "C" void HG_RuntimeFinishMetalFrame(const uint8_t *rgba)
+{
+    @autoreleasepool {
+        if(capture && rgba && frames%30==0) {
             char path[4096];snprintf(path,sizeof path,"%s/frame-%06llu.ppm",capture,frames);
             if(FILE *f=fopen(path,"wb")){fprintf(f,"P6\n256 384\n255\n");for(size_t i=0;i<256*384;++i)fwrite(rgba+i*4,1,3,f);fclose(f);}
             std::lock_guard<std::mutex> guard(captureLock);
@@ -173,4 +183,29 @@ extern "C" void HG_RuntimePresent(const uint8_t *rgba)
         while(remaining>0) {pump([NSDate dateWithTimeIntervalSinceNow:remaining]);remaining=deadline-now();}
         if(now()-deadline>0.1)deadline=now();
     }
+}
+
+id<CAMetalDrawable> HG_RuntimeNextMetalDrawable(id<MTLDevice> device)
+{
+    if(!active || !device || ![NSThread isMainThread] || !window.visible)return nil;
+    if(!screen.metalSurface) {
+        CAMetalLayer *surface=[CAMetalLayer layer];
+        surface.device=device;surface.pixelFormat=MTLPixelFormatBGRA8Unorm;
+        // Shader output already contains display-encoded RGB bytes. Tag them
+        // for ColorSync rather than treating them as native display colors.
+        CGColorSpaceRef colors=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        surface.colorspace=colors;CGColorSpaceRelease(colors);
+        surface.framebufferOnly=YES;surface.opaque=YES;surface.maximumDrawableCount=3;
+        surface.allowsNextDrawableTimeout=YES;
+        screen.metalSurface=surface;
+        screen.layer=surface;screen.wantsLayer=YES;
+        screen.bitmap=nil;
+    }
+    CAMetalLayer *surface=screen.metalSurface;
+    CGFloat scale=window.backingScaleFactor;
+    surface.contentsScale=scale;surface.frame=screen.bounds;
+    CGSize size=CGSizeMake(screen.bounds.size.width*scale,screen.bounds.size.height*scale);
+    if(!CGSizeEqualToSize(surface.drawableSize,size))surface.drawableSize=size;
+    if(size.width<1 || size.height<1)return nil;
+    return [surface nextDrawable];
 }

@@ -111,10 +111,10 @@ def main():
                 name=loads[(base,len(raw))];declarations.append('extern void '+name+'(void*);')
                 checks.append('{static const unsigned char bytes[]={'+','.join(map(str,expected))+'};'+name+'(ram);assert(!memcmp(g32_resolve(ram,'+str(base)+',sizeof bytes,0),bytes,sizeof bytes));}')
         host=out/('data'+str(ident)+'.c')
-        host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+
+        host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+
             '\nint main(void){void *ram=g32_create_ds('+str(image['static_end'])+');assert(ram);'+''.join(checks)+'g32_destroy(ram);}\n')
         exe=out/('data'+str(ident))
-        run([llvm/'clang','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32.c',*objects,'-o',exe]);run([exe])
+        run([llvm/'clang','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-o',exe]);run([exe])
     old='.rodata\nov90_02200000:\n.word ext\n.byte 1,2,3,4\n'
     historical=raw_layout(parse(out/'old.s',text=old))
     changed=raw_layout(parse(out/'new.s',text=old.replace('.word ext','.word other')))
@@ -241,13 +241,13 @@ def main():
             run([a.lowerer,ir,lowered,'--abi',abi,'--native-ir',native,'--image',image,'--guest-externals','--prefix','fixture_','--asan',*flags])
             initializers+=re.findall(r'^define void @(fixture_initialize_\w+)',lowered.read_text(),re.M)
             run([llvm/'clang','-O'+opt,*san,'-c',lowered,'-o',obj]);objects.append(obj)
-        host=out/'host.c';host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <stdint.h>\n'
+        host=out/'host.c';host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <stdint.h>\n'
             'extern uint32_t fixture_left(void*,uint32_t,uint32_t),fixture_right(void*,uint32_t,uint32_t);\n'+
             ''.join('extern void '+n+'(void*);\n' for n in initializers)+
             'int main(void){void *r=g32_create_ds(0x02002000);assert(r);'+''.join(n+'(r);' for n in initializers)+
             'uint32_t *p=g32_allocate(r,16,4);uint32_t a=g32_encode(r,p,16,0);assert(fixture_left(r,a,7)==a);assert(fixture_right(r,a+8,7)==a+8);assert(p[0]==0x02001000&&p[1]==18&&p[2]==0x02001010&&p[3]==36);assert(*(uint32_t*)g32_resolve(r,p[0],4,0)==11);assert(*(uint32_t*)g32_resolve(r,p[2],4,0)==29);g32_destroy(r);}\n')
         exe=out/('execute.O'+opt)
-        run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32.c',*objects,'-o',exe]);run([exe])
+        run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-o',exe]);run([exe])
     print('PASS',checked,'complete original historical members, original ARM edges, distinct original inline identities, opaque/TLS boundaries, executable O0/O2 ASan/UBSan fixtures')
 
 

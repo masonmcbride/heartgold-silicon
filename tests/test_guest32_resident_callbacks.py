@@ -30,7 +30,7 @@ def verify(providers, build, llvm):
     # LLVM-extract retains the genuine initializer; it creates no provider stubs.
     address=catalog['c_globals']['gScriptCmdTable']['offset']
     harness=out/'host.c'
-    harness.write_text('''#include "guest32.h"
+    harness.write_text('''#include "guest32/guest32.h"
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
@@ -54,7 +54,7 @@ int main(void) {
                     'libheartgold_guest32_scalar_bridges.a','libheartgold_guest32_libc_memory.a'))
     link=subprocess.run(list(map(str,[llvm/'clang','-O2','-fsanitize=address,undefined',
         '-fno-sanitize-recover=all','-I'+str(ROOT/'hardware_drivers'),
-        extracted,harness,ROOT/'hardware_drivers/guest32.c',*archives,'-Wl,-dead_strip','-o',exe])),
+        extracted,harness,ROOT/'hardware_drivers/guest32/guest32.c',*archives,'-Wl,-dead_strip','-o',exe])),
         capture_output=True,text=True)
     (out/'link.log').write_text(link.stdout+link.stderr)
     if link.returncode:

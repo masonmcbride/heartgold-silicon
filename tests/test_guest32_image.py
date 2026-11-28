@@ -36,6 +36,10 @@ def check_argument_liveness():
         'arrays':function([dict(array=2,element=dict(array=3,element='i16')),
                            dict(array=0,element='i32'),'ptr'],[use(True),use(True),use()]),
     }
+    # Long reverse chains used to require one whole graph scan per edge.
+    chain={str(i):function(['i32'],[use(i==3999,*([(str(i+1),0)] if i<3999 else []))])
+           for i in range(4000)}
+    assert all(slots==[True] for slots in argument_liveness(chain).values())
     expected={name:[True] for name in ('live_a','live_b','observed','unknown','declaration','decl_caller')}
     expected.update(dead_a=[False],dead_b=[False],missing_index=[False],arrays=[True]*6+[False])
     snapshot=copy.deepcopy(functions)
@@ -180,7 +184,7 @@ def main():
                 obj=out/(Path(member['object']).stem+'.'+tag+'.o')
                 run([clang,'-O'+opt,*san,'-c',image/member['object']/'data.c','-o',obj]);objects.append(obj)
             runtime=out/('runtime.'+tag+'.o')
-            run([clang,'-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),'-c',ROOT/'hardware_drivers/guest32.c','-o',runtime])
+            run([clang,'-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),'-c',ROOT/'hardware_drivers/guest32/guest32.c','-o',runtime])
             exe=out/('test.'+tag)
             run([clang,'-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),'-I'+str(out),ROOT/'tests/guest32_image_host.c',
                  *objects,runtime,build/'libntr/libntr_os.a',build/'libntr/libntr_mi.a',build/'libntr/libntr_sim_state.a',
@@ -191,6 +195,7 @@ def main():
                  '-framework','Metal',
                  '-framework','Foundation',
                  '-framework','AppKit',
+                 '-framework','QuartzCore',
                  '-framework','AudioToolbox',
                  '-Wl,-dead_strip','-o',exe])
             results.append(run([exe]).strip())
@@ -206,9 +211,9 @@ def main():
     lowered=out/'unavailable.ll'
     run([tool,ir,lowered,'--abi',abi,'--native-ir',native_ir,'--image',disabled,'--guest-externals','--prefix','guest32_','--entry','Invoke'])
     assert '@'+secret['native']+'(' not in lowered.read_text(),'unavailable definition synthesized an import'
-    host=out/'unavailable.c';host.write_text('#include "guest32.h"\n#include <stdint.h>\nextern unsigned guest32_Invoke(void*,unsigned,unsigned,unsigned);\nvoid *host_touch(void *ram,void *p,unsigned n){(void)ram;*(unsigned*)p+=n;return p;}\nint main(void){void *ram=g32_create(65536,4096);unsigned *p=g32_allocate(ram,8,4);p[0]='+str(secret['address'])+';p[1]=7;unsigned a=g32_encode(ram,p,8,0);return guest32_Invoke(ram,a,a+4,1);}')
+    host=out/'unavailable.c';host.write_text('#include "guest32/guest32.h"\n#include <stdint.h>\nextern unsigned guest32_Invoke(void*,unsigned,unsigned,unsigned);\nvoid *host_touch(void *ram,void *p,unsigned n){(void)ram;*(unsigned*)p+=n;return p;}\nint main(void){void *ram=g32_create(65536,4096);unsigned *p=g32_allocate(ram,8,4);p[0]='+str(secret['address'])+';p[1]=7;unsigned a=g32_encode(ram,p,8,0);return guest32_Invoke(ram,a,a+4,1);}')
     exe=out/'unavailable'
-    run([clang,'-I'+str(ROOT/'hardware_drivers'),host,lowered,ROOT/'hardware_drivers/guest32.c','-o',exe])
+    run([clang,'-I'+str(ROOT/'hardware_drivers'),host,lowered,ROOT/'hardware_drivers/guest32/guest32.c','-o',exe])
     diagnostic=run([exe],ok=False);assert 'unknown identity' in diagnostic,diagnostic
     (out/'results.json').write_text(json.dumps(dict(results=results,complete_image=coverage['summary']['complete_compilation'],
         fixture_scope='controlled browser input/event boundaries; genuine original random/work providers; all four original assembly snapshots'),indent=2)+'\n')

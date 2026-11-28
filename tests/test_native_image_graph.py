@@ -14,6 +14,16 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class GraphTests(unittest.TestCase):
+    def test_prepared_source_records_do_not_probe_extensions(self):
+        from unittest.mock import patch
+        from native_image_graph import source_records
+        with tempfile.TemporaryDirectory() as name:
+            game=Path(name);index=game/'source-records.json'
+            record=dict(object='src/sample.o',source='src/sample.c',kind='C')
+            index.write_text(json.dumps(dict(source_root=str(game),members={'src/sample.o':record})))
+            with patch('native_image_graph.source_record',side_effect=AssertionError('source discovery')):
+                self.assertEqual(source_records(game,['src/sample.o'],index),[record])
+
     def test_all_ten_original_empty_identities(self):
         game=ROOT/'upstream/pokeheartgold'
         model=graph(game)

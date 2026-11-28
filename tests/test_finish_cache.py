@@ -9,11 +9,48 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'compiler/guest32'))
-from finish_cache import FinishCache
-from publication import publish
+from finish_cache import FinishCache, TreeInventory
+from publication import publish, discard_previous, relocate
 
 
 class FinishCacheTests(unittest.TestCase):
+    def test_declared_publication_files_need_no_directory_search(self):
+        owned=self.args.out/'publication-files.json'
+        owned.write_text(json.dumps(['native.o','complete.stamp','publication-files.json']))
+        with patch('finish_cache.tree',side_effect=AssertionError('output discovery')):
+            snapshot=self.new_cache().outputs(self.args.out)
+        self.assertIn(str(self.output),snapshot)
+        report=self.args.out/'report.json';report.write_text('{"path":"OLD/file"}')
+        receipt=self.args.out/'report.json.receipt.json';receipt.write_text('{}')
+        with patch('publication.os.scandir',side_effect=AssertionError('output discovery')):
+            relocate(self.args.out,Path('OLD'),Path('NEW'),['report.json','report.json.receipt.json'])
+        self.assertIn('NEW/file',report.read_text())
+        self.assertFalse(receipt.exists())
+
+    def test_publication_journal_avoids_repeated_directory_discovery(self):
+        discard_previous(self.args.out)  # one-time adoption of legacy outputs
+        with patch('publication.os.scandir',side_effect=AssertionError('repeated directory discovery')):
+            discard_previous(self.args.out)
+        old=self.args.out.with_name('out.previous-owned');old.mkdir()
+        journal=self.args.out.with_name('out.publication-garbage.json')
+        journal.write_text(json.dumps([str(old)]))
+        discard_previous(self.args.out)
+        self.assertFalse(old.exists())
+        self.assertEqual(json.loads(journal.read_text()),[])
+
+    def test_inventory_checks_files_without_rediscovering_unchanged_directories(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name);source=root/'source.c';source.write_text('old')
+            inventory=TreeInventory(root);before=inventory.snapshot()
+            with patch('finish_cache.os.scandir',side_effect=AssertionError('repeated discovery')):
+                self.assertEqual(inventory.snapshot(),before)
+                source.write_text('new')
+                self.assertNotEqual(inventory.snapshot(),before)
+            added=root/'added.h';added.write_text('header')
+            self.assertIn(str(added),inventory.snapshot())
+            source.unlink()
+            self.assertNotIn(str(source),inventory.snapshot())
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -65,6 +102,17 @@ class FinishCacheTests(unittest.TestCase):
         self.source.unlink()
         self.assertFalse(self.hit())
 
+    def test_edit_after_validation_cannot_reuse_published_snapshot(self):
+        cache=self.new_cache()
+        cache.path.unlink()
+        self.assertFalse(cache.reuse(self.args.out))
+        cache.validate()
+        self.source.write_text('edit while publishing')
+        # Recording must reuse the validated input set, not scan it a third time.
+        with patch.object(cache,'inputs',side_effect=AssertionError('redundant input discovery')):
+            cache.record()
+        self.assertFalse(self.hit())
+
     def test_output_damage_invalidates(self):
         self.output.write_bytes(b'broken')
         self.assertFalse(self.hit())
@@ -91,6 +139,21 @@ class FinishCacheTests(unittest.TestCase):
         self.source.write_text('changed during build')
         cache.record()
         self.assertFalse(cache.path.exists())
+
+    def test_changed_source_tree_rejects_publication(self):
+        for added in (False,True):
+            with self.subTest(added_header=added):
+                self.cache.path.unlink(missing_ok=True)
+                cache=self.new_cache()
+                def worker(stage):
+                    (stage/'complete.stamp').write_text('complete')
+                    (stage/'native.o').write_bytes(b'new object')
+                    path=self.args.game/'new.h' if added else self.source
+                    path.write_text('changed during compilation')
+                    cache.validate()
+                with self.assertRaisesRegex(ValueError,'not published'):
+                    publish(self.args.out,worker,reuse=cache.reuse,committed=cache.record)
+                self.assertEqual(self.output.read_bytes(),b'object')
 
     def test_corrupt_receipt_is_a_miss(self):
         self.cache.path.write_text('not JSON')

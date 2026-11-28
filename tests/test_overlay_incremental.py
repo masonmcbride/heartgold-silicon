@@ -66,6 +66,17 @@ foreach(id IN LISTS hg_selected_overlay_ids)
  list(APPEND overlay_link_dependencies archive_${id} "$<TARGET_FILE:archive_${id}>")
 endforeach()
 ''' + contract_rule + link_rule)
+# Production contracts use the canonical source-built bulk symbol reader.
+# This isolated graph imports that tool rather than rebuilding a compiler tree.
+if not a.baseline_dir:
+    lowerer=a.build.resolve()/'guest32-compiler/guest32-lower'
+    if not lowerer.is_file():raise ValueError('Missing canonical symbol inventory tool')
+    cmake_file=source/'CMakeLists.txt'
+    cmake_file.write_text(cmake_file.read_text().replace(
+        'find_package(Python3 REQUIRED COMPONENTS Interpreter)',
+        'add_executable(guest32-lower IMPORTED)\n'
+        'set_target_properties(guest32-lower PROPERTIES IMPORTED_LOCATION [==['+str(lowerer)+']==])\n'
+        'find_package(Python3 REQUIRED COMPONENTS Interpreter)'))
 log = work / 'commands.log'
 log.write_text('')
 

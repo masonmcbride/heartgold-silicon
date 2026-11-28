@@ -207,7 +207,7 @@ extern void fixture_InvokeAcCallbacks(void*,unsigned,unsigned,int);
 extern unsigned fixture_GateGlobal(void*,int),fixture_GatePointer(void*);
 '''.splitlines()
     control=known['gDwcControl'];keys_address=known['gDwcMatchKeys']
-    host=out/'host.c';host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <stdint.h>\n#include <string.h>\n'+'\n'.join(declarations)+'''
+    host=out/'host.c';host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <stdint.h>\n#include <string.h>\n'+'\n'.join(declarations)+'''
 int main(void){void *ram=g32_create_ds('''+str(catalog['static_end'])+''');assert(ram);
 '''+''.join(checks)+'''
 assert(fixture_Coordinates(ram));
@@ -246,11 +246,11 @@ g32_destroy(ram);return 0;}
                 run([a.lowerer,ir,lowered,'--abi',abi,'--native-ir',native,'--image',reg,'--guest-externals',*(['--asan'] if sanitized else [])])
                 run([llvm/'opt','-passes=verify','-disable-output',lowered]);run([llvm/'clang','-O'+opt,*san,'-c',lowered,'-o',obj]);compiled.append(obj)
             exe=out/('test.'+tag)
-            run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32.c',*compiled,*objects,'-o',exe]);run([exe]);results.append(tag)
+            run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),host,ROOT/'hardware_drivers/guest32/guest32.c',*compiled,*objects,'-o',exe]);run([exe]);results.append(tag)
     # A single executable would conceal Mach-O hidden-symbol mistakes. Exercise
     # the address-taken original-local callback through two real dylib bindings.
     runtime=out/'runtime.dylib';writer=out/'writer.dylib';reader=out/'reader.dylib'
-    run([llvm/'clang','-dynamiclib',ROOT/'hardware_drivers/guest32.c','-o',runtime])
+    run([llvm/'clang','-dynamiclib',ROOT/'hardware_drivers/guest32/guest32.c','-o',runtime])
     run([llvm/'clang','-dynamiclib',out/'writer.O2.o',runtime,'-o',writer])
     run([llvm/'clang','-dynamiclib',out/'reader.O2.o',writer,runtime,'-o',reader])
     for image in (writer,reader):

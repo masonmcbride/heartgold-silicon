@@ -85,7 +85,7 @@ def plans(rows,game):
 
 
 def emit(selected,placements):
-    c='#include "guest32.h"\n'
+    c='#include "guest32/guest32.h"\n'
     for i,r in enumerate(selected):
         c+=f'extern unsigned char object_{i}[] __asm__("_{r["name"]}");\nstatic const G32_Field fields_{i}[]={{\n'
         for f in r['fields']:c+='{%d,%d,%d,%d,%d},\n'%(f['guest_offset'],f['native_offset'],f['width'],f['kind'],f['pointee_bytes'])

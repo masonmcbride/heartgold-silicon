@@ -40,7 +40,7 @@ def main():
          '-Xclang','-disable-O0-optnone','-Xclang','-disable-llvm-passes','-S','-emit-llvm',
          ROOT/'tests/guest32_bridge_guest.c','-o',guest_ir])
     native_irs=[]
-    for stem,source in [('dwc',ROOT/'hardware_drivers/guest32_dwc.c'),('services',ROOT/'tests/guest32_bridge_native.c')]:
+    for stem,source in [('dwc',ROOT/'hardware_drivers/guest32/guest32_dwc.c'),('services',ROOT/'tests/guest32_bridge_native.c')]:
         dest=out/(stem+'.native.ll')
         run([clang,'-I'+str(ROOT/'hardware_drivers'),'-O0','-S','-emit-llvm',source,'-o',dest]);native_irs.append(dest)
     native_ir=out/'native.ll'
@@ -102,7 +102,7 @@ def main():
             assert 'call void @g32_dwc_free(ptr' in lowered[0].read_text()
             assert 'call void @g32_check_consumed' in lowered[0].read_text()
             objects=[];san=['-fsanitize=address,undefined','-fno-sanitize-recover=all'] if sanitized else []
-            for source in [*lowered,ROOT/'hardware_drivers/guest32.c',ROOT/'hardware_drivers/guest32_dwc.c',
+            for source in [*lowered,ROOT/'hardware_drivers/guest32/guest32.c',ROOT/'hardware_drivers/guest32/guest32_dwc.c',
                            ROOT/'tests/guest32_bridge_native.c',mi,build/'native/lib/NitroDWC/src/net_common.c']:
                 obj=out/(source.name+'.'+tag+'.o')
                 run([clang,*flags,'-I'+str(ROOT/'hardware_drivers'),'-O'+opt,*san,'-c',source,'-o',obj]);objects.append(obj)

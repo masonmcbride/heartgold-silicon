@@ -8,9 +8,9 @@ import struct
 from native_data_ir import parse, raw_layout
 from native_assembly_data import emit_reviewed, read_object, validate_object
 from native_image_graph import parse_manifest, ownership
-from native_storage import Field, Record, compile_region
+from native_storage import Field, Record, SourceLayout, compile_region
 
-INPUTS = Path(__file__).with_name('dwc_native_inputs.json')
+INPUTS = Path(__file__).parent.joinpath('data/dwc_native_inputs.json')
 DATA = 'lib/NitroDWC/asm/dwc_lib_data.s'
 RODATA = 'lib/NitroDWC/asm/dwc_lib_rodata.s'
 WIFI = 'lib/asm/wifi_data.s'
@@ -86,10 +86,20 @@ def view(game, relative):
 
 def make(game, abi):
     pin(game)
+    # All regions consume the same source bytes during this invocation. Do not
+    # reparse a complete assembly file for every label or typed record.
+    sources = {}
+    def source_layout(relative):
+        if relative not in sources:
+            sources[relative] = SourceLayout.read(game/relative)
+        return sources[relative]
+    def source_view(relative):
+        layout = source_layout(relative)
+        return layout.blocks, layout.raw, layout.labels, layout.references
     owners = ownership(parse_manifest(game/'main.lsf'))
     result = {'OVY_0': [], 'main': []}
     reports, blocked = [], []
-    roots, raw, labels, refs = view(game, DATA)
+    roots, raw, labels, refs = source_view(DATA)
     source_roots = [refs[('.data',labels['gDwcRootCaList'][1]+4*i)][0] for i in range(12)]
     if len(set(source_roots)) != 12:
         raise ValueError('Root CA table order/identity drift')
@@ -124,7 +134,7 @@ def make(game, abi):
     def region(relative,sec,lo,hi,typed,exports,owner):
         if owners[relative[:-2]+'.o'] != [owner]:
             raise ValueError('Original source owner conflict: '+relative)
-        blocks,report=compile_region(game/relative,sec,lo,hi,typed,owner=owner,
+        blocks,report=compile_region(source_layout(relative),sec,lo,hi,typed,owner=owner,
                                      requested_owner=owner,exports=exports,function_targets=CALLBACKS)
         result[owner].extend(blocks);reports.append(report)
     # All scalar/certificate/string bytes through the start of the QR aggregate
@@ -187,7 +197,7 @@ def make(game, abi):
         else:
             blocked.append(dict(source=DATA,symbol=b.symbol,start=lo,end=hi,
                                 reason='Unverified QR/server native aggregate'))
-    rb,rr,rl,rrefs=view(game,RODATA)
+    rb,rr,rl,rrefs=source_view(RODATA)
     exp={b.symbol for b in rb if b.public}
     region(RODATA,'.rodata',0,rl['ov00_022160F0'][1],(),exp,'OVY_0')
     blocked.append(dict(source=RODATA,symbol='ov00_022160F0',start=176,end=195,
@@ -212,7 +222,7 @@ def make(game, abi):
     # Resident initialized data. Existing admitted constant definitions are
     # preserved; their bytes may occur in this backing span without re-export.
     from native_wifi_constants import selected as wifi_selected
-    wb,wr,wl,wrefs=view(game,WIFI)
+    wb,wr,wl,wrefs=source_view(WIFI)
     existing_wifi,_=wifi_selected(game)
     wexp={b.symbol for b in wb if b.public}-{b['symbol'] for b in existing_wifi}
     # The first pointer is initialized to NULL, with an adjacent s32. The
@@ -231,7 +241,7 @@ def make(game, abi):
                                native_items=[('bytes',bytes(wr['.data'][4:8]))],bytes=bytes(wr['.data'][4:8]),pointers=[]))
     # Source-verified native BSS aggregates: aliases share a single allocation.
     def zero(name,size,aliases,source,guest_size):
-        bs,br,bl,_=view(game,source);sec,start=bl[name]
+        bs,br,bl,_=source_view(source);sec,start=bl[name]
         after=[p for s,p in bl.values() if s==sec and p>=start+guest_size]
         if min(after,default=len(br[sec]))!=start+guest_size:
             raise ValueError('Original BSS aggregate extent drift: '+name)
@@ -327,7 +337,7 @@ def qr_storage_blocks(result):
 
 
 BULK_STORAGE_MANIFEST = (
-    Path(__file__).resolve().parent / "dwc_ovy0_bulk_symbols.json"
+    Path(__file__).resolve().parent / "data/dwc_ovy0_bulk_symbols.json"
 )
 
 
@@ -361,7 +371,7 @@ def bulk_storage_blocks(result):
 
 
 FRONTIER_STORAGE_MANIFEST = (
-    Path(__file__).resolve().parent / "dwc_ovy0_frontier_symbols.json"
+    Path(__file__).resolve().parent / "data/dwc_ovy0_frontier_symbols.json"
 )
 
 

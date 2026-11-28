@@ -12,6 +12,10 @@ from incremental import dependency_paths
 
 
 def recover(build,names,out):
+    from functools import cache
+    resolve_text=cache(lambda path: Path(path).resolve())
+    resolve=lambda path: resolve_text(str(path))
+    out=resolve(out)
     registry=json.loads((build/'native-overlays/provider-registry.json').read_text())
     providers={r['original_identity']:Path(r['artifact']) for r in registry['definitions']
                if r['image_owner']=='main' and r['abi_representation']=='native-arm64'
@@ -44,7 +48,7 @@ def recover(build,names,out):
         actual=args[args.index('-o')+1] if '-o' in args else ''
         if Path(actual).name!=member or '/'+target+'.dir/' not in '/'+actual:
             raise ValueError('SDK command/output ownership differs: '+str((archive,member)))
-        source=Path(row['file']).resolve();inputs[str(source)]=hashlib.sha256(source.read_bytes()).hexdigest()
+        source=resolve(row['file']);inputs[str(source)]=hashlib.sha256(source.read_bytes()).hexdigest()
         ir=out/(target+'-'+member+'.bc');command=[];i=0
         while i<len(args):
             arg=args[i]
@@ -52,13 +56,13 @@ def recover(build,names,out):
             if arg not in ('-c','-MD','-MMD','-MP'):command.append(arg)
             i+=1
         depfile=ir.with_suffix('.d')
-        command+=['-c','-emit-llvm','-o',str(ir.resolve()),'-MD','-MF',str(depfile.resolve())]
+        command+=['-c','-emit-llvm','-o',str(ir),'-MD','-MF',str(depfile)]
         result=subprocess.run(command,cwd=row['directory'],capture_output=True,text=True)
         (ir.with_suffix('.log')).write_text(result.stdout+result.stderr)
         if result.returncode:raise ValueError('Actual SDK storage frontend failed: '+str(source)+'\n'+result.stderr)
         for dependency in [command[0],*dependency_paths(depfile.read_text())]:
-            path=str((Path(row['directory'])/dependency).resolve())
+            path=str(resolve(Path(row['directory'])/dependency))
             if path not in inputs:inputs[path]=hashlib.sha256(Path(path).read_bytes()).hexdigest()
-        rows.append(dict(ir=str(ir.resolve()),source=str(source),artifact=str(archive),member=member,identities=identities,command=command))
+        rows.append(dict(ir=str(ir),source=str(source),artifact=str(archive),member=member,identities=identities,command=command))
     (out/'providers.json').write_text(json.dumps(dict(providers=rows,inputs=inputs),indent=2))
     return rows,inputs

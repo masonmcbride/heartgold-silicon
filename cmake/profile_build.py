@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+from build_trace.resources import instrument, read as read_resources
 
 
 def build_activity(line):
@@ -79,9 +80,13 @@ def build_file(line):
 
 
 def configuration_command(root, build, compiler, cxx, python, tracing):
+    audio = os.environ.get('HEARTGOLD_AUDIO_RENDERER', 'original')
+    if audio not in ('original', 'enhanced'):
+        raise ValueError('HEARTGOLD_AUDIO_RENDERER must be original or enhanced')
     configure = ['cmake', '-S', str(root), '-B', str(build), '-G', 'Ninja',
         '-DCMAKE_C_COMPILER=' + compiler, '-DCMAKE_CXX_COMPILER=' + cxx,
         '-DPython3_EXECUTABLE=' + python,
+        '-DHEARTGOLD_AUDIO_RENDERER=' + audio,
         '-DHEARTGOLD_TRACE_BUILD=' + ('ON' if tracing else 'OFF'),
         '-DHEARTGOLD_BUILD_GAME=ON', '-DHEARTGOLD_NATIVE_OVERLAYS=ON']
     cache = build / 'CMakeCache.txt'
@@ -89,7 +94,7 @@ def configuration_command(root, build, compiler, cxx, python, tracing):
         return configure
     values = dict(re.findall(r'^([^#/:\n][^:\n]*):\w+=(.*)$', cache.read_text(), re.M))
     expected = dict(CMAKE_HOME_DIRECTORY=str(root), CMAKE_GENERATOR='Ninja',
-        CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx,
+        CMAKE_C_COMPILER=compiler, CMAKE_CXX_COMPILER=cxx, HEARTGOLD_AUDIO_RENDERER=audio,
         Python3_EXECUTABLE=python, HEARTGOLD_BUILD_GAME='ON', HEARTGOLD_NATIVE_OVERLAYS='ON',
         HEARTGOLD_TRACE_BUILD='ON' if tracing else 'OFF')
     if any(values.get(key) != value for key, value in expected.items()):
@@ -112,6 +117,10 @@ class Runner:
             self.trace = self.logs / ('run-trace-' + str(time.time_ns()))
             (self.trace / 'subprocesses').mkdir(parents=True)
             (self.trace / 'rules').mkdir()
+            (self.trace / 'clock.json').write_text(json.dumps(dict(
+                clock='monotonic',resolution_seconds=time.get_clock_info('monotonic').resolution,
+                units='integer nanoseconds',allocation_events_recorded=False,
+                caveat='Timestamp units are not measurement accuracy. Allocation history requires a separate Instruments capture.'),indent=2)+'\n')
             (self.trace / 'initial-state.json').write_text(json.dumps(dict(
                 build=str(Path(build).resolve()),
                 existing_cmake_cache=(Path(build)/'CMakeCache.txt').exists(),
@@ -120,7 +129,7 @@ class Runner:
             print('Single-run diagnostic: ' + str(self.trace), flush=True)
 
     def run(self, stage, command, env=None, timeout=None):
-        start = time.monotonic()
+        start_ns=time.monotonic_ns();start=start_ns/1e9
         wall_start_ns = time.time_ns()
         test_events = []
         if self.trace:
@@ -147,7 +156,9 @@ class Runner:
             if panel_lines:
                 print('\r' + (f'\033[{panel_lines-1}A' if panel_lines > 1 else '') + '\033[J', end='', flush=True)
                 panel_lines = 0
-        child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        actual,resource_path=(instrument(command,self.trace/'resources'/(str(len(self.stages))+'.txt'))
+                              if self.trace else (command,None))
+        child = subprocess.Popen(actual, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  env=env, start_new_session=True)
         previous = {}
         def stop(signum, frame):
@@ -260,9 +271,12 @@ class Runner:
                 signal.signal(signum, handler)
             if self.tty:
                 clear_display()
-        end = time.monotonic()
+        end_ns=time.monotonic_ns();end=end_ns/1e9
         self.timings[stage] = round(end - start, 3)
-        self.stages.append(dict(name=stage, start=start, end=end, status=status, command=list(map(str,command))))
+        row=dict(name=stage,start=start,end=end,start_ns=start_ns,end_ns=end_ns,
+                 elapsed_ns=end_ns-start_ns,status=status,command=list(map(str,command)))
+        if self.trace:row['resources']=read_resources(resource_path)
+        self.stages.append(row)
         if stage == 'Native build' and not status:
             components = native_component_timings(self.logs.parent, wall_start_ns)
             (self.logs / 'native-components.json').write_text(json.dumps(dict(
@@ -348,6 +362,9 @@ def main():
     if runner.trace:
         native_env = dict(os.environ, HEARTGOLD_COMMAND_TRACE=str(runner.trace/'rules'))
     runner.run('Native build', ['cmake', '--build', str(build), '--parallel', '8'], env=native_env)
+    if runner.trace:
+        from build_trace.inventory import snapshot
+        snapshot(build,runner.trace)
     runner.run('Symbol closure', [sys.executable, '-B', str(root / 'cmake/native_dynamic_closure.py'),
         str(build / 'heartgold'), '--report', str(build / 'native-overlays/dynamic-closure.json')])
     closure = json.loads((build / 'native-overlays/dynamic-closure.json').read_text())
@@ -384,6 +401,9 @@ def main():
         print(f'  {stage}: {seconds:.1f}s', flush=True)
     print(f"Executable: {build / 'heartgold'}\nTotal: {time.monotonic()-start+bootstrap:.1f}s\nLogs: {runner.logs}", flush=True)
     if runner.trace:
+        from build_trace.inventory import generate
+        generate(runner.trace,bootstrap)
+        print('Complete work inventory: ' + str(runner.trace/'inventory.md'), flush=True)
         print('Diagnostic report: ' + str(runner.trace/'summary.txt'), flush=True)
 
 

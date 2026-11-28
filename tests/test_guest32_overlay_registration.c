@@ -1,5 +1,5 @@
 
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include "os/overlay_native.h"
 #include <assert.h>
 #include <errno.h>

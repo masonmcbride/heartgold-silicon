@@ -4,7 +4,24 @@ No implicit pointer widening, synthetic addresses or zero-filled unknown fields.
 The caller supplies source-pinned type/owner contracts, not a symbol inventory.
 """
 from dataclasses import dataclass
+from pathlib import Path
 from native_data_ir import parse, raw_layout
+
+
+@dataclass(frozen=True)
+class SourceLayout:
+    """One operation's parsed source; shared across its independent regions."""
+    source: Path
+    blocks: tuple
+    raw: dict
+    labels: dict
+    references: dict
+
+    @classmethod
+    def read(cls, source):
+        source = Path(source)
+        blocks = tuple(parse(source))
+        return cls(source, blocks, *raw_layout(blocks))
 
 
 @dataclass(frozen=True)
@@ -30,8 +47,9 @@ def compile_region(source, section, start, end, records=(), *, owner,
                    requested_owner, exports=None, function_targets=()):
     if requested_owner != owner:
         raise ValueError('Cross-owner storage admission: '+owner+' -> '+requested_owner)
-    blocks = parse(source)
-    raw, labels, references = raw_layout(blocks)
+    layout = source if isinstance(source, SourceLayout) else SourceLayout.read(source)
+    source, blocks = layout.source, layout.blocks
+    raw, labels, references = layout.raw, layout.labels, layout.references
     if not 0 <= start < end <= len(raw[section]):
         raise ValueError('Invalid complete storage region')
     records = sorted(records, key=lambda r: r.start)

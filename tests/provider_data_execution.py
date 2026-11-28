@@ -28,7 +28,7 @@ def main():
  for n in ('__lower_mapC','__upper_mapC','__msl_digit','errno','gSoclHostAddress'):
   declarations.append('extern const unsigned guest32_address_'+n+';');checks.append('assert(guest32_address_'+n+'=='+str(globals_[n]['offset'])+');')
  declarations += ['extern int guest32_strnicmp(void*,unsigned,unsigned);']+['extern void '+n+'(void*);' for n in catalog['loaders']]
- host=out/'data-host.c';host.write_text('#include "guest32.h"\n#include <stdint.h>\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+'\nint main(void){void *ram=g32_create_ds('+str(catalog['static_end'])+');assert(ram);'+''.join(n+'(ram);' for n in catalog['loaders'])+''.join(checks)+'''
+ host=out/'data-host.c';host.write_text('#include "guest32/guest32.h"\n#include <stdint.h>\n#include <assert.h>\n#include <string.h>\n'+'\n'.join(declarations)+'\nint main(void){void *ram=g32_create_ds('+str(catalog['static_end'])+');assert(ram);'+''.join(n+'(ram);' for n in catalog['loaders'])+''.join(checks)+'''
 unsigned char *lo=g32_resolve(ram,guest32_address___lower_mapC,128,0),*hi=g32_resolve(ram,guest32_address___upper_mapC,128,0);
 assert((uintptr_t)lo>UINT32_MAX);
 for(unsigned i=0;i<128;i++){assert(lo[i]==((i>='A' && i<='Z')?i+32:i));assert(hi[i]==((i>='a' && i<='z')?i-32:i));}

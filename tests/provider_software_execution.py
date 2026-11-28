@@ -128,7 +128,7 @@ def main():
         loads.append('void load_original_data(void *ram){')
         loads.extend('memcpy(g32_resolve(ram,'+str(base)+','+str(len(raw))+',0),data'+str(i)+','+str(len(raw))+');' for i,(base,raw) in enumerate(data))
         loads.append('}')
-        source=directory/'data.c';source.write_text('#include "guest32.h"\n#include <string.h>\n'+'\n'.join(loads))
+        source=directory/'data.c';source.write_text('#include "guest32/guest32.h"\n#include <string.h>\n'+'\n'.join(loads))
         return directory,catalog,cursor,source
     heap=[original('lib/NitroSystem/src/'+n+'.c') for n in ('fnd_expheap','fnd_heapcommon','fnd_list')]
     heap.append(describe(ROOT/'tests/provider_heap_guest.c',out/'heap-fixture'))
@@ -156,7 +156,7 @@ def main():
                 tag='O'+opt+('.asan' if sanitized else '');san=['-fsanitize=address,undefined','-fno-sanitize-recover=all'] if sanitized else []
                 if tag not in runtime_objects:
                     runtime_objects[tag]=out/('runtime.'+tag+'.o')
-                    run([llvm/'clang','-O'+opt,*san,'-c',ROOT/'hardware_drivers/guest32.c',
+                    run([llvm/'clang','-O'+opt,*san,'-c',ROOT/'hardware_drivers/guest32/guest32.c',
                          '-o',runtime_objects[tag]])
                 objects=[];initializers=[]
                 for index,(work,desc,entries) in enumerate(units):
@@ -187,7 +187,7 @@ def main():
                 else:
                     declarations+='\nextern void guest32_srand(void*,unsigned),guest32_SOC_U32to4U8(void*,unsigned,unsigned);extern int guest32_rand(void*);'
                     body+='guest32_srand(ram,1);assert(guest32_rand(ram)==16838);assert(guest32_rand(ram)==5758);assert(guest32_rand(ram)==10113);unsigned char *p=g32_allocate(ram,4,4);unsigned addr=g32_encode(ram,p,4,0);guest32_SOC_U32to4U8(ram,0x12345678,addr);assert(p[0]==0x12 && p[1]==0x34 && p[2]==0x56 && p[3]==0x78);'
-                host.write_text('#include "guest32.h"\n#include <assert.h>\n#include <stdio.h>\n#include <stdint.h>\n#include <string.h>\nextern void load_original_data(void*);\n'+declarations+'\nvoid guest32_ProbeTrace(void *ram,unsigned stage){fprintf(stderr,"stage %u\\n",stage); }\nint main(int argc,char **argv){void *ram=g32_create_ds('+str(cursor)+');assert(ram);load_original_data(ram);'+body+'g32_destroy(ram);return 0;}\n')
+                host.write_text('#include "guest32/guest32.h"\n#include <assert.h>\n#include <stdio.h>\n#include <stdint.h>\n#include <string.h>\nextern void load_original_data(void*);\n'+declarations+'\nvoid guest32_ProbeTrace(void *ram,unsigned stage){fprintf(stderr,"stage %u\\n",stage); }\nint main(int argc,char **argv){void *ram=g32_create_ds('+str(cursor)+');assert(ram);load_original_data(ram);'+body+'g32_destroy(ram);return 0;}\n')
                 exe=directory/('test.'+tag)
                 extra=[b/'libheartgold_guest32_mi.a'] if name in ('heap-execution','sound-heap-execution') else []
                 if name=='sound-execution':

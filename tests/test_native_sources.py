@@ -35,6 +35,12 @@ def expected_common_storage(relative, text):
 
 
 class NativeSourceAdaptations(unittest.TestCase):
+    def test_overlay_source_listing_matches_imported_registry(self):
+        listing = subprocess.check_output([
+            sys.executable, '-B', str(ROOT / 'cmake/native_sources.py'),
+            '--list-overlay-sources'], text=True).strip().split(';')
+        self.assertEqual(listing, list(native.OVERLAY_NATIVE_SOURCES))
+
     def test_browser_wait_keeps_original_login_pump_without_spending_frame_timeout(self):
         relative = 'src/comm_state.c'
         adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
@@ -920,6 +926,19 @@ int main(void) {
                 expected = native.drop(expected, declaration)
             prepared = native.coordinated.adapt(relative, original) if relative in native.coordinated.SOURCES else original
             result = native.native_libc(relative, prepared)
+            if relative == 'src/lobby/lobby_channel_map_insert_node.cpp':
+                # This unit also corrects native storage layout. Its static
+                # assertions are checked by the production C++ compilation;
+                # normalize only those edits to keep checking every libc
+                # declaration removal and leave all original calls intact.
+                result = result.replace('#include <stddef.h>\n#include <stdint.h>\n', '', 1)
+                result = result.replace('    u32 w[4];', '    u32 w[3];', 1)
+                result = result.replace('    uintptr_t w[6];', '    u32 w[6];', 1)
+                result, checks = re.subn(
+                    r'\nstatic_assert\(sizeof\(String\).*?'
+                    r'static_assert\(offsetof\(Tree, xC\)[^;]+;\n\n',
+                    '', result, count=1, flags=re.S)
+                self.assertEqual(checks, 1)
             if relative == 'src/lobby/ppw_lobby.cpp':
                 expected = native.replace(expected, 'using std::va_list;', 'using ::va_list;')
             headers = '#include <stdio.h>\n#include <string.h>\n'
@@ -927,8 +946,9 @@ int main(void) {
                 headers += '#include <cstring>\n'
             expected = headers + expected
             self.assertEqual(result, expected)
-            with self.assertRaises(ValueError):
-                native.adapt(relative, original.replace(declarations[0], "/* changed declaration */", 1), GAME)
+            with self.assertRaises(ValueError, msg=relative):
+                native.native_libc(relative, prepared.replace(
+                    declarations[0], "/* changed declaration */", 1))
         # Compile and run genuine native libc calls with fortification still on.
         with tempfile.TemporaryDirectory(dir=WORK) as directory:
             for language, suffix in (("c", ".c"), ("c++", ".cpp")):

@@ -40,8 +40,19 @@ static LobbyRequestMapNode node;
 static u32 get_id(LobbyRequest *r) { return r->id; }
 static u32 get_param(LobbyRequest *r) { return r->param; }
 extern "C" LobbyRequestVtable gLobbyRequestVtable = {nullptr, nullptr, get_id, get_param};
-extern "C" LobbyRequestMapIterator LobbyRequestMap_Find(LobbyRequestMap *, LobbyRequest *const &key) {
-    assert(node.request && key->id == node.request->id); return LobbyRequestMapIterator(&node);
+extern "C" void HG_RequestMap_Find_C(
+    void *out, void *map, const void *key
+) __asm__("_LobbyRequestMap_Find");
+
+extern "C" void HG_RequestMap_Find_C(
+    void *out, void *, const void *key
+) {
+    LobbyRequest *request = *static_cast<LobbyRequest *const *>(key);
+    assert(node.request && request->id == node.request->id);
+    LobbyRequestMapNode *found = &node;
+    static_assert(sizeof(LobbyRequestMapIterator) == sizeof(found),
+                  "request iterator ABI");
+    memcpy(out, &found, sizeof(found));
 }
 '''
 code += 'extern "C" {\n' + block((game / 'src/lobby/lobby_requests.c').read_text(), 'LobbyRequest *LobbyRequest_Delete(') + '}\n'

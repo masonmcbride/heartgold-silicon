@@ -192,6 +192,7 @@ class PeerChatHandler(socketserver.BaseRequestHandler):
         try:
             self.negotiate()
             self.register()
+            self.request.settimeout(None)
 
             while True:
                 line = self.read_line()

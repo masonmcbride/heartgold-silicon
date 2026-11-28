@@ -1,5 +1,5 @@
 /* Exercise original Nintendo string semantics in shared DS RAM. MIT */
-#include "guest32.h"
+#include "guest32/guest32.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

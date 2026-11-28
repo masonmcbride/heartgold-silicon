@@ -327,15 +327,33 @@ def native_blocks(source, layouts=None, text=None, constants=None, *, records=No
     unknown = layouts.keys() - {r.symbol for r in records}
     if unknown: raise ValueError(f'{source}: layout has unknown labels: {sorted(unknown)}')
     sections, labels, refs = raw_layout(records)
+    # Labels in each section follow emission order. Compute extents backwards,
+    # then consume relocations forwards, rather than rescanning every suffix
+    # and the complete relocation table for every record.
+    ends=[0]*len(records)
+    next_offset={section:len(data) for section,data in sections.items()}
+    for index in range(len(records)-1,-1,-1):
+        section,start=labels[records[index].symbol]
+        ends[index]=next_offset[section]
+        next_offset[section]=start
+    section_refs={section:[] for section in sections}
+    for (section,offset),value in refs.items():
+        section_refs[section].append((offset,value))
+    positions={section:0 for section in sections}
     result = []
     for index, record in enumerate(records):
         section, start = labels[record.symbol]
-        end = next((labels[r.symbol][1] for r in records[index+1:] if r.section==section),len(sections[section]))
+        end=ends[index]
+        entries=section_refs[section];position=positions[section]
+        relocations={}
+        while position<len(entries) and entries[position][0]<end:
+            offset,value=entries[position]
+            if offset>=start:relocations[offset-start]=value
+            position+=1
+        positions[section]=position
         data = bytes(sections[section][start:end])
         if section == '.bss' and any(data):
             raise ValueError('Nonzero initializer in BSS: '+record.symbol)
-        relocations = {offset-start:(value,width) for (sec,offset),(value,width) in refs.items()
-                       if sec==section and start<=offset<end}
         layout = resolve_policy(layouts.get(record.symbol,{}), data, relocations)
         unknown = layout.keys()-{'source_size','pointers','member_pointers','pointer_addends','padding','native_size','alignment','edits','public','section','label_alignment','segment'}
         align = layout.get('alignment',record.before_alignment)
@@ -375,8 +393,6 @@ def native_blocks(source, layouts=None, text=None, constants=None, *, records=No
                 any(type(v) is not int or not 0<=v<=255 for v in expected+replacement)):
                 raise ValueError(context+'overlapping or invalid ABI edits')
             previous=max(begin,begin+len(expected)-1)
-        relocations = {offset-start:(value,width) for (sec,offset),(value,width) in refs.items()
-                       if sec==section and start<=offset<end}
         if not addends.keys() <= relocations.keys():
             raise ValueError(context+'pointer addend lacks relocation')
         if any(width!=4 or offset not in pointers for offset,(value,width) in relocations.items()):

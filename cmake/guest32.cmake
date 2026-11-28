@@ -26,9 +26,9 @@ add_custom_command(OUTPUT "${guest32_ir}"
 add_custom_command(OUTPUT "${guest32_native_ir}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${guest32_dir}"
     COMMAND "${guest32_tools}/clang" -O0 -S -emit-llvm
-        "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_dwc.c" -o "${guest32_native_ir}"
+        "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_dwc.c" -o "${guest32_native_ir}"
         -MD -MF "${guest32_native_ir}.d" -MT "${guest32_native_ir}"
-    DEPENDS "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_dwc.c"
+    DEPENDS "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_dwc.c"
     DEPFILE "${guest32_native_ir}.d" VERBATIM)
 add_custom_target(heartgold_guest32_ovy0_ir DEPENDS "${guest32_ir}" "${guest32_native_ir}")
 add_custom_command(OUTPUT "${guest32_dir}/match_browse.native.ll"
@@ -43,13 +43,18 @@ add_custom_command(OUTPUT "${guest32_dir}/match_browse.o"
 set(guest32_image_inputs ${hg_original_image_OVY_0_inputs})
 file(GLOB_RECURSE guest32_headers CONFIGURE_DEPENDS
     "${game_source}/include/*.h" "${game_source}/lib/include/*.h")
+string(JOIN "\n" guest32_header_lines ${guest32_headers})
+file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/guest32-header-inputs.txt"
+    CONTENT "${guest32_header_lines}\n" @ONLY)
+list(APPEND guest32_image_inputs "${PROJECT_BINARY_DIR}/guest32-header-inputs.txt")
 set(guest32_image_dir "${PROJECT_BINARY_DIR}/guest32-ovy0-image")
 set(guest32_driver "${PROJECT_SOURCE_DIR}/compiler/guest32/image.py")
 set(guest32_frontend_inputs
+    "${PROJECT_SOURCE_DIR}/compiler/guest32/abi_buffers.py"
     "${PROJECT_SOURCE_DIR}/compiler/guest32/frontend.py"
     "${PROJECT_SOURCE_DIR}/compiler/guest32/frontend_cache.py"
     "${PROJECT_SOURCE_DIR}/cmake/native_sources.py"
-    "${PROJECT_SOURCE_DIR}/cmake/native_pristine_compat.json")
+    "${PROJECT_SOURCE_DIR}/cmake/data/native_pristine_compat.json")
 add_custom_command(OUTPUT "${guest32_image_dir}/complete.stamp"
     BYPRODUCTS "${guest32_image_dir}/frontend-coverage.json" "${guest32_image_dir}/inline-identities.json" "${guest32_image_dir}/ownership-conflicts.json"
         "${guest32_image_dir}/compiler-catalog.json" "${guest32_image_dir}/compile-profile.json"
@@ -107,14 +112,14 @@ add_test(NAME guest32_ovy0_pipeline COMMAND "${Python3_EXECUTABLE}" -B
 # Host-side support for guest-addressed native ARM64 execution.
 # Separate from original-image membership.
 add_library(heartgold_guest32_runtime STATIC
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32.c"
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_overlay.c")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_overlay.c")
 enable_language(ASM)
 add_library(heartgold_guest32_context STATIC
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_context.c"
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_context.S")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_context.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_context.S")
 add_library(heartgold_guest32_cache STATIC
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_cache.c")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_cache.c")
 target_link_libraries(heartgold_guest32_cache PUBLIC ntr_os)
 set_target_properties(heartgold_guest32_runtime PROPERTIES
     C_STANDARD 11
@@ -299,7 +304,7 @@ add_custom_command(OUTPUT "${guest32_shared_dir}/complete.stamp"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/ovy0_registers.json"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/ovy38_registers.json"
         "${PROJECT_SOURCE_DIR}/cmake/native_data_layouts.py"
-        "${PROJECT_SOURCE_DIR}/cmake/native_data_layouts.json"
+        "${PROJECT_SOURCE_DIR}/cmake/data/native_data_layouts.json"
     DEPFILE "${guest32_shared_dir}/shared.d"
     VERBATIM)
 add_custom_target(heartgold_guest32_shared DEPENDS "${guest32_shared_dir}/complete.stamp")
@@ -370,7 +375,7 @@ file(GLOB_RECURSE guest32_closure_tool_inputs
     "${PROJECT_SOURCE_DIR}/compiler/guest32/*.py")
 list(APPEND guest32_closure_tool_inputs
     "${PROJECT_SOURCE_DIR}/cmake/native_sources.py"
-    "${PROJECT_SOURCE_DIR}/cmake/native_pristine_compat.json"
+    "${PROJECT_SOURCE_DIR}/cmake/data/native_pristine_compat.json"
     "${PROJECT_SOURCE_DIR}/cmake/guest32_closure.py")
 list(APPEND guest32_closure_tool_inputs
     "${PROJECT_SOURCE_DIR}/cmake/native_overlay_link.py"
@@ -387,21 +392,23 @@ add_test(NAME guest32_provider_batch COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_provider_batch.py"
     --build "${PROJECT_BINARY_DIR}" --clang "${guest32_tools}/clang"
     --lowerer $<TARGET_FILE:guest32-lower> --codegen $<TARGET_FILE:guest32-codegen>)
+add_test(NAME guest32_frontend_prefix COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_frontend_prefix.py"
+    --build "${PROJECT_BINARY_DIR}" --clang "${guest32_tools}/clang")
+add_test(NAME guest32_frontend_batch COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_frontend_batch.py"
+    --build "${PROJECT_BINARY_DIR}" --clang "${guest32_tools}/clang"
+    --codegen $<TARGET_FILE:guest32-codegen>)
 add_test(NAME guest32_provider_plan COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_provider_plan.py" --build "${PROJECT_BINARY_DIR}")
 add_test(NAME guest32_provider_abi COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_provider_abi.py" --build "${PROJECT_BINARY_DIR}"
     --clang "${guest32_tools}/clang")
 
-add_custom_command(OUTPUT "${guest32_provider_dir}/complete.stamp"
-    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/compiler/guest32/finish.py"
-        --game "${game_source}" --build "${PROJECT_BINARY_DIR}" --out "${guest32_provider_dir}"
-        --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
-        --codegen $<TARGET_FILE:guest32-codegen>
-        --image-root "${guest32_shared_dir}" --compiler "${CMAKE_C_COMPILER}"
-        --root-symbol NitroMain --root-symbol CodeEntryArgs_New --root-symbol ListMenuInit
-        --provider-plan "${PROJECT_SOURCE_DIR}/compiler/guest32/main_provider_plan.json"
-    BYPRODUCTS ${guest32_provider_outputs}
+set(guest32_provider_completion_outputs
+    "${guest32_provider_dir}/data/provider.a"
+    "${guest32_provider_dir}/data/providers.json"
+    "${guest32_provider_dir}/data/data.json"
         "${guest32_provider_dir}/discovery.json" "${guest32_provider_dir}/closure.json"
         "${guest32_provider_dir}/execution-plan.json"
         "${guest32_provider_dir}/provider-artifacts/symbol-inputs.json"
@@ -413,13 +420,30 @@ add_custom_command(OUTPUT "${guest32_provider_dir}/complete.stamp"
         "${guest32_provider_dir}/direct-catalog.json"
         "${guest32_provider_dir}/provider-profile.json" "${guest32_provider_dir}/finish-profile.json"
         "${guest32_provider_dir}/backend-profile.json"
+        "${guest32_provider_dir}/frontend-profile.json"
         "${guest32_provider_dir}/thread-entry.o" "${guest32_provider_dir}/thread-entry.a"
         "${guest32_provider_dir}/frontend/lib/NitroSDK/src/os/os_alarm_before_handler.c"
         "${guest32_provider_dir}/frontend/lib/NitroSDK/src/os/os_alarm_after_handler.c"
         "${guest32_provider_dir}/links/symbol-inputs.json" "${guest32_provider_dir}/links/symbols.json"
         "${guest32_provider_dir}/links/OVY_0-global.dylib"
         "${guest32_provider_dir}/links/OVY_38-global.dylib"
+)
+add_custom_command(OUTPUT "${guest32_provider_dir}/complete.stamp"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/compiler/guest32/finish.py"
+        --game "${game_source}" --build "${PROJECT_BINARY_DIR}" --out "${guest32_provider_dir}"
+        --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
+        --codegen $<TARGET_FILE:guest32-codegen>
+        --image-root "${guest32_shared_dir}" --compiler "${CMAKE_C_COMPILER}"
+        --root-symbol NitroMain --root-symbol CodeEntryArgs_New --root-symbol ListMenuInit
+        --provider-plan "${PROJECT_SOURCE_DIR}/compiler/guest32/main_provider_plan.json"
+    BYPRODUCTS ${guest32_provider_outputs} ${guest32_provider_completion_outputs}
     DEPENDS ${guest32_closure_source_inputs}
+        "${PROJECT_BINARY_DIR}/native-graph/source-records.json"
+        "${PROJECT_BINARY_DIR}/guest32-publication-outputs.txt"
+        "${PROJECT_BINARY_DIR}/guest32-runtime-inputs.txt"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/publication_extra_outputs.txt"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/original_data_layouts.json"
+        "${PROJECT_SOURCE_DIR}/cmake/native_data_ir.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/main_provider_plan.json"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/main_provider_abi.json.gz"
         ${guest32_closure_tool_inputs}
@@ -449,27 +473,6 @@ add_test(NAME guest32_varargs_execution COMMAND "${Python3_EXECUTABLE}" -B
 add_test(NAME guest32_original_execution COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_guest32_execution170.py" --build "${PROJECT_BINARY_DIR}"
     --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
-set(guest32_execution_data_members
-    lib/MSL_C/asm/MSL_Common_ctype.o lib/MSL_C/asm/MSL_Common_errno.o
-    lib/asm/wifi_data.o lib/asm/wifi_bss.o)
-set(guest32_execution_data_args)
-set(guest32_execution_data_sources)
-foreach(member IN LISTS guest32_execution_data_members)
-    list(APPEND guest32_execution_data_args --member "${member}")
-    string(REGEX REPLACE "\\.o$" ".s" relative "${member}")
-    list(APPEND guest32_execution_data_sources "${game_source}/${relative}")
-endforeach()
-add_custom_command(OUTPUT "${guest32_provider_dir}/data/provider.a"
-    "${guest32_provider_dir}/data/providers.json" "${guest32_provider_dir}/data/data.json"
-    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/compiler/guest32/data.py"
-        --game "${game_source}" --out "${guest32_provider_dir}/data" --llvm-bin "${guest32_tools}"
-        --owner main ${guest32_execution_data_args}
-    DEPENDS ${guest32_execution_data_sources} "${game_source}/main.lsf"
-        "${PROJECT_SOURCE_DIR}/compiler/guest32/data.py"
-        "${PROJECT_SOURCE_DIR}/compiler/guest32/original_layout.py"
-        "${PROJECT_SOURCE_DIR}/compiler/guest32/original_data_layouts.json"
-        "${PROJECT_SOURCE_DIR}/cmake/native_data_ir.py"
-    VERBATIM)
 add_custom_target(heartgold_guest32_execution_data DEPENDS "${guest32_provider_dir}/data/provider.a")
 heartgold_test_fixture(guest32_execution_data heartgold_guest32_execution_data)
 set_tests_properties(guest32_original_execution PROPERTIES FIXTURES_REQUIRED guest32_execution_data)
@@ -503,7 +506,7 @@ set_source_files_properties(
 add_library(heartgold_guest32_main_state STATIC
     "${hg_execution_dir}/state/bindings.c"
     "${hg_execution_dir}/state/typed-bindings.c"
-    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32_main_state.c")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/guest32/guest32_main_state.c")
 target_include_directories(heartgold_guest32_main_state PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers")
 add_dependencies(heartgold_guest32_main_state heartgold_guest32_state_proof)
 target_link_libraries(heartgold PRIVATE heartgold_guest32_main_state heartgold_guest32_runtime)
@@ -517,3 +520,24 @@ set_tests_properties(guest32_execution_boundary PROPERTIES FIXTURES_REQUIRED exe
 # Private address-identity hooks on the source-faithful u32 save marker.
 set_property(SOURCE "${native_root}/src/system.c" APPEND PROPERTY
     INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/hardware_drivers")
+
+# Provider admission consumes these exact runtime archives. Publish selection
+# once instead of rediscovering matching files in the build directory.
+set(guest32_runtime_input_lines "")
+foreach(name IN ITEMS runtime context cache scalar_bridges libc_memory mi)
+    string(APPEND guest32_runtime_input_lines "$<TARGET_FILE:heartgold_guest32_${name}>\n")
+endforeach()
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/guest32-runtime-inputs.txt"
+    CONTENT "${guest32_runtime_input_lines}")
+
+set(guest32_extra_output_file "${PROJECT_SOURCE_DIR}/compiler/guest32/publication_extra_outputs.txt")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${guest32_extra_output_file}")
+file(STRINGS "${guest32_extra_output_file}" guest32_extra_output_names)
+set(guest32_publication_outputs ${guest32_provider_outputs} ${guest32_provider_completion_outputs} "${guest32_provider_dir}/complete.stamp")
+foreach(name IN LISTS guest32_extra_output_names)
+    list(APPEND guest32_publication_outputs "${guest32_provider_dir}/${name}")
+endforeach()
+list(REMOVE_DUPLICATES guest32_publication_outputs)
+string(JOIN "\n" guest32_publication_output_lines ${guest32_publication_outputs})
+file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/guest32-publication-outputs.txt"
+    CONTENT "${guest32_publication_output_lines}\n" @ONLY)

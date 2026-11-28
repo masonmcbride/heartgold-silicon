@@ -35,8 +35,21 @@ target_compile_definitions(guest32-codegen PRIVATE HG_CLANG_EXECUTABLE="${LLVM_T
 target_link_libraries(guest32-codegen PRIVATE clang-cpp LLVM)
 # Shared compiler libraries are explicit receipt inputs, not runtime discovery.
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/codegen-inputs.json" CONTENT
-    "{\"version\":1,\"libraries\":[\"$<TARGET_FILE:clang-cpp>\",\"$<TARGET_FILE:LLVM>\"]}\n")
+    "{\"version\":1,\"compiler\":\"${LLVM_TOOLS_BINARY_DIR}/clang\",\"libraries\":[\"$<TARGET_FILE:clang-cpp>\",\"$<TARGET_FILE:LLVM>\"]}\n")
+add_executable(native-object-launcher native_object.cpp)
+target_compile_features(native-object-launcher PRIVATE cxx_std_17)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    target_compile_options(native-object-launcher PRIVATE -O2)
+endif()
+target_include_directories(native-object-launcher SYSTEM PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../upstream/pokeheartgold/tools/jsonproc")
 enable_testing()
+add_test(NAME native_object_launcher COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/test_native_object_launcher.py"
+    --build "${CMAKE_BINARY_DIR}" --tool "$<TARGET_FILE:native-object-launcher>")
+add_test(NAME compiler_artifact_io COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/test_artifact_io.py")
+
 add_test(NAME guest32_stable_ids COMMAND "${Python3_EXECUTABLE}" -B
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/test_guest32_stable_ids.py")
 add_test(NAME guest32_rule_model COMMAND "${Python3_EXECUTABLE}" -B

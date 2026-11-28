@@ -183,12 +183,26 @@ list(APPEND heartgold_compile_asset_targets heartgold_scr_seq_assets_index
 
 # Recover the proven native CARD image from original resource names and the
 # declared asset outputs. No checkpoint manifest or compiled input participates.
+set(HEARTGOLD_ARM9_OVERLAY_SPEC "" CACHE FILEPATH
+    "Validated original ARM9 overlay table specification")
+set(hg_cartridge_overlay_args)
+if(HEARTGOLD_ARM9_OVERLAY_SPEC)
+    if(NOT EXISTS "${HEARTGOLD_ARM9_OVERLAY_SPEC}")
+        message(FATAL_ERROR
+            "ARM9 overlay specification does not exist: ${HEARTGOLD_ARM9_OVERLAY_SPEC}")
+    endif()
+    list(APPEND hg_cartridge_overlay_args
+        --arm9-overlay-spec "${HEARTGOLD_ARM9_OVERLAY_SPEC}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${HEARTGOLD_ARM9_OVERLAY_SPEC}")
+endif()
 set(hg_cartridge_script "${PROJECT_SOURCE_DIR}/cmake/source_cartridge.py")
 set(hg_cartridge "${PROJECT_BINARY_DIR}/cartridge/heartgold-source-cartridge.nds")
 set(hg_cartridge_manifest "${PROJECT_BINARY_DIR}/cartridge/cartridge-manifest.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${hg_cartridge_script}" "${game_source}/filesystem.mk")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${hg_cartridge_script}"
+    ${hg_cartridge_overlay_args}
     --game "${game_source}" --generated "${PROJECT_BINARY_DIR}/generated/files"
     --output "${hg_cartridge}" --manifest "${hg_cartridge_manifest}" --plan
     OUTPUT_VARIABLE hg_cartridge_plan COMMAND_ERROR_IS_FATAL ANY)

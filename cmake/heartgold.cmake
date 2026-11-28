@@ -43,7 +43,7 @@ function(native_finalize)
     set(records "[${records}]")
     # Recipe files are source inputs, never generated objects. New helpers
     # invalidate the manifest; unchanged configuration preserves its timestamp.
-    file(GLOB recipes CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/cmake/*.py"
+    file(GLOB_RECURSE recipes CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/cmake/*.py"
         "${PROJECT_SOURCE_DIR}/cmake/*.json")
     list(APPEND recipes "${PROJECT_SOURCE_DIR}/compiler/guest32/sdk_asm_adaptations.json")
     set(recipe_json "[]")
@@ -256,8 +256,8 @@ add_test(NAME svc_crc16 COMMAND test_svc_crc16)
 # Original resident MSL assertion and middleware version providers.
 target_sources(heartgold_runtime PRIVATE
     "${game_source}/lib/MSL_C/src/msl_assert.c"
-    "${PROJECT_SOURCE_DIR}/cmake/native_msl_assert_data.S"
-    "${PROJECT_SOURCE_DIR}/cmake/native_middleware_version.S")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/os/msl_assert_data.S"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/os/middleware_version.S")
 
 target_include_directories(heartgold_runtime PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/os")
 
@@ -309,6 +309,7 @@ add_dependencies(test_coordinated fx_constants heartgold_native_headers heartgol
 add_test(NAME coordinated_native COMMAND test_coordinated)
 add_executable(test_native_vblank_loading
     "${PROJECT_SOURCE_DIR}/tests/test_native_vblank_loading.cpp"
+    "${native_root}/src/sys_task_api.c"
     "${game_source}/src/sys_task.c")
 target_link_libraries(test_native_vblank_loading PRIVATE nitro_sdk)
 target_compile_definitions(test_native_vblank_loading PRIVATE PM_KEEP_ASSERTS)
@@ -349,10 +350,38 @@ add_test(NAME native_peerchat_recv COMMAND "${Python3_EXECUTABLE}" -B
 add_test(NAME coordinated_sources COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_coordinated_sources.py")
 
+# HG_NATIVE_POKE_OVERLAY_UNLOAD_BEGIN
+# Preserve the original game source and use the existing guarded
+# native-source batch to adapt only its unload lookup.
+set(hg_poke_overlay_original "${game_source}/src/poke_overlay.c")
+set(hg_poke_overlay_native "${native_root}/src/poke_overlay.c")
+
+list(FIND game_sources "${hg_poke_overlay_original}" hg_poke_overlay_index)
+list(FIND game_sources "${hg_poke_overlay_native}" hg_poke_overlay_native_index)
+
+if(hg_poke_overlay_index EQUAL -1 OR
+   NOT hg_poke_overlay_native_index EQUAL -1)
+    message(FATAL_ERROR
+        "Expected exactly one original poke_overlay.c source in heartgold_main")
+endif()
+
+native_generate(native
+    "${hg_poke_overlay_original}"
+    "${hg_poke_overlay_native}")
+
+list(REMOVE_AT game_sources ${hg_poke_overlay_index})
+list(INSERT game_sources ${hg_poke_overlay_index}
+    "${hg_poke_overlay_native}")
+
+# Quoted includes continue resolving relative to the original directory.
+set_property(SOURCE "${hg_poke_overlay_native}" APPEND PROPERTY
+    COMPILE_OPTIONS "-iquote${game_source}/src")
+# HG_NATIVE_POKE_OVERLAY_UNLOAD_END
+
 add_library(heartgold_main STATIC ${game_sources})
 # Resident Wi-Fi storage; original cartridge state is owned by OVY_74.
 target_sources(heartgold_main PRIVATE
-    "${PROJECT_SOURCE_DIR}/cmake/native_gba_wifi_typed_state.s")
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/gba_wifi_state.s")
 
 include("${CMAKE_CURRENT_LIST_DIR}/wifi_constants.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/wifi_bss_safe.cmake")

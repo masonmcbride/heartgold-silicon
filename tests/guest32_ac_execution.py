@@ -43,7 +43,7 @@ def build_ac(game,build,out,llvm,run,flags):
     _,data,dlabels,_=view(game,DATA);target='sStr_NINTENDO_DS';ts,lo=dlabels[target];hi=min(p for s,p in dlabels.values() if s==ts and p>lo);ssid=bytes(data[ts][lo:hi])
     address=catalog['globals']['DWCi_AC_SocketConfigTemplate']['offset']
     code={f['name']:f['address'] for f in catalog['codes'] if f['definition'] and not f['local']}
-    c='''#include "guest32.h"
+    c='''#include "guest32/guest32.h"
 #include "os/overlay_native.h"
 #include <assert.h>
 #include <stdint.h>

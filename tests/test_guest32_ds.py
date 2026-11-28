@@ -115,7 +115,7 @@ def main():
                 obj=out/(stem+'.'+tag+'.o');run([clang,'-O'+opt,*san,'-c',dest,'-o',obj]);objects.append(obj)
             exe=out/('test.'+tag)
             run([clang,'-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),'-I'+str(out),ROOT/'tests/guest32_ds_host.c',
-                 ROOT/'hardware_drivers/guest32.c',*objects,'-Wl,-dead_strip','-o',exe])
+                 ROOT/'hardware_drivers/guest32/guest32.c',*objects,'-Wl,-dead_strip','-o',exe])
             results.append(run([exe]).strip())
             for mode in ['below','above','overflow','foreign','null','freed','frame']:
                 diagnostic=run([exe,mode],ok=False);assert 'guest32 memory:' in diagnostic,diagnostic

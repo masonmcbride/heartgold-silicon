@@ -1,30 +1,38 @@
 # HeartGold-Silicon
 
-Native Apple Silicon execution of the original Pokémon HeartGold engine,
-retaining original C/ARM algorithms and explicit native compatibility layers
-for guest32, Nintendo DS hardware, and graphics.
+Pokémon HeartGold, rebuilt for Apple Silicon. Original game logic, native ARM64
+execution, explicit models of the DS hardware and its 32-bit address space.
 
-**Development build — incomplete gameplay.** Runtime progress, observed defects
-and verified fixes are recorded in [the runtime ledger](docs/NATIVE_RUNTIME_PATTERNS.md).
-
-## Source and build
-
-- Original engine: pinned upstream `pokeheartgold` revision.
-- Native SDK: pinned `masonmcbride/libntr` fork revision.
-- Host adaptations: `hardware_drivers/`, `compiler/`.
-- Build rules and original image graph: `CMakeLists.txt`, `cmake/`.
-
-Requirements include an Apple Silicon Mac, native Apple Clang, CMake 3.30+,
-Git, Python 3.9+, LLVM tools, PNG and ZLIB. See [building](docs/BUILD.md).
+The interesting boundary is the machine: serialized DS data stays serialized;
+native pointers stay native. The compiler and runtime make that boundary explicit.
 
 ```sh
 ./build.sh
 ```
 
-The supported entrypoint selects the complete production graph, Apple Clang,
-LLVM 23 and Ninja, verifies application bindings, and runs the maintained
-tests. The executable is `build/game/heartgold`; logs are in `build/game/logs/`.
-Partial game builds are rejected. See [the build contract](docs/BUILD_GRAPH.md).
+Apple Silicon macOS, Homebrew, Git and Xcode Command Line Tools are required.
+The script selects the toolchain, builds the complete game and runs the maintained
+tests. One build directory: `build/game`. One executable: `build/game/heartgold`.
 
-The project does not claim complete original gameplay, a fully functional
-Metal backend, or correct native CARD/thread synchronization.
+**Development build. Gameplay and graphics still have known defects.** Build
+success does not establish gameplay correctness. See the
+[runtime ledger](docs/NATIVE_RUNTIME_PATTERNS.md).
+
+| Follow the code | Responsibility |
+| --- | --- |
+| `upstream/pokeheartgold/` | Original engine, pinned upstream revision |
+| `upstream/libntr/` | Native SDK from our fork, currently pinned |
+| `compiler/` | Guest ABI, lowering, native images and assets |
+| `hardware_drivers/` | Desktop hardware, graphics, audio and runtime adapters |
+| `cmake/` | Source selection, dependencies and build orchestration |
+
+[Build and run](docs/BUILD.md) ·
+[Build optimization](docs/BUILD_CONTROLLABLE_WORK.md) ·
+[Local network support](docs/GLOBAL_TERMINAL_NATIVE.md)
+
+The optimization direction: prepare shared data once, give it compact identities,
+and pass it through the build without rediscovering or reconstructing it.
+
+Cartridge, saves and firmware live in `local-runtime/`, outside disposable build
+outputs. Historical investigations are compressed in the
+[data silo](<data silo/README.md>); active test inputs live in `tests/fixtures/`.

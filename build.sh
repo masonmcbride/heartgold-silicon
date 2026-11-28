@@ -26,7 +26,7 @@ export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
 # CTest uses CMake's REAL_PATH SDK identity. Use that same path before
 # compiling, so an SDK symlink spelling cannot invalidate every IR receipt.
 export SDKROOT=$(cd -- "$SDKROOT" && pwd -P)
-echo "Toolchain: $("$cc" --version | head -1)"
+echo "Platform tools: $("$cc" --version | head -1)"
 mkdir -p "$binary_dir"
 binary_dir=$(cd -- "$binary_dir" && pwd)
 export UV_CACHE_DIR="$binary_dir/bootstrap/cache"
@@ -79,14 +79,17 @@ if [ "${#missing[@]}" -gt 0 ]; then run 'Native tools' brew install "${missing[@
 compatible cmake 3 30 || fail 'CMake >=3.30 must be on PATH.'
 command -v ninja >/dev/null || fail 'Ninja is required.'
 echo "Tools: $(cmake --version | head -1), Ninja $(ninja --version)"
-# LLVM 23 supplies the required guest compiler libraries and asset utilities.
-# Apple Clang remains the native host compiler.
+# One matching LLVM supplies both source frontends and the compiler libraries.
+# Objective-C++ and Metal retain Apple's platform tools.
 llvm_prefix=$(brew --prefix llvm 2>/dev/null || :)
 if [ ! -x "$llvm_prefix/bin/llvm-config" ]; then
     run 'LLVM compiler and asset tools' brew install llvm
     llvm_prefix=$(brew --prefix llvm)
 fi
 [ "$("$llvm_prefix/bin/llvm-config" --version | cut -d. -f1)" = 23 ] || fail 'The production game requires LLVM 23.'
+cc="$llvm_prefix/bin/clang"
+cxx="$llvm_prefix/bin/clang++"
+echo "Source compiler: $("$cc" --version | head -1)"
 export PATH="$llvm_prefix/bin:$PATH"
 png_prefix=$(brew --prefix libpng 2>/dev/null || :)
 if [ ! -f "$png_prefix/include/png.h" ]; then run 'PNG asset tools' brew install libpng; fi
@@ -104,4 +107,6 @@ python=$("$uv_tool" python find --managed-python 3.12.12)
 echo "Python: $python"
 trap - INT TERM
 export HEARTGOLD_BOOTSTRAP_SECONDS=$SECONDS
-exec "$python" -B "$source_dir/cmake/profile_build.py" --build "$binary_dir" --compiler "$cc" --cxx "$cxx" --verbose "$verbose"
+"$python" -B "$source_dir/cmake/profile_build.py" --build "$binary_dir" --compiler "$cc" --cxx "$cxx" --verbose "$verbose"
+# HeartGold Finder icon
+/usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(a) { $.NSWorkspace.sharedWorkspace.setIconForFileOptions($.NSImage.alloc.initWithContentsOfFile(a[0]), a[1], 0); }' "$source_dir/hardware_drivers/os/assets/icon.jpg" "$binary_dir/heartgold" || :

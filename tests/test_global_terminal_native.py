@@ -51,7 +51,7 @@ for name in ['global_terminal_data','global_terminal_socket_data']:
     assert emitted==expected
     assert assembly.emit(game,original_object)==assembly.emit(game,original_object)
     for dep in assembly.recipe_dependencies(original_object):assert (game/dep).is_file()
-    assert str(root/'cmake/native_data_layouts.json') in assembly.recipe_script_dependencies(original_object)
+    assert str(root/'cmake/data/native_data_layouts.json') in assembly.recipe_script_dependencies(original_object)
     assert not any('global_terminal' in p for p in assembly.recipe_script_dependencies(original_object))
     # The shared validator must agree with the independent source-specific oracle.
     assert assembly.validate_object(obj, assembly.recipe(game, original_object))['validated']

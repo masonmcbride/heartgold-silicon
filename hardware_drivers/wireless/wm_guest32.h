@@ -1,7 +1,7 @@
 /* WM's fixed ARM32 data boundary. SPDX-License-Identifier: MIT */
 #ifndef HG_WM_GUEST32_H
 #define HG_WM_GUEST32_H
-#include "../guest32.h"
+#include "../guest32/guest32.h"
 #include "wm_guest32_layout.h"
 
 /* Only data addresses cross this boundary. Callback words remain guest code

@@ -9,6 +9,9 @@
 #include <cstdint>
 extern "C" {
 #include "sys_task.h"
+#include "sys_task_api.h"
+#include "system.h"
+struct System gSystem;
 void GF_AssertFail(void) { std::abort(); }
 }
 
@@ -93,6 +96,13 @@ int main() {
     unsigned before_wait=irq_count;
     OS_WaitIrq(TRUE,OS_IE_V_BLANK);
     assert(irq_count==before_wait+1 && !OS_GetCpsrIrq() && !irq_depth && !queue->activeCount);
+    // A fast native map load can outpace the hardware-era 32-slot pool.
+    // No clock polling or artificial delay between these real API calls.
+    gSystem.vblankTaskQueue = queue;
+    for (unsigned i = 0; i < 65; ++i)
+        assert(SysTask_CreateOnVBlankQueue(upload, nullptr, i));
+    OS_WaitIrq(TRUE, OS_IE_V_BLANK);
+    assert(completed == 141 && !irq_depth && !queue->activeCount);
     std::free(backing);
-    std::puts("Native loading VBlank: 76 tasks, clock-mask preservation, worker exclusion, recursion and single wait dispatch passed");
+    std::puts("Native loading VBlank: 141 tasks, burst backpressure, clock-mask preservation, worker exclusion and recursion passed");
 }

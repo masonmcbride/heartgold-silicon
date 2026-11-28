@@ -9,7 +9,116 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compiler/guest32')
 from incremental import run
 
 
+def unpack_abi_request(data):
+    import json
+    magic, length, rest = data.split(b'\n', 2)
+    assert magic == b'HGABI1'
+    size = int(length); header = json.loads(rest[:size]); rest = rest[size:]
+    buffers = []
+    for length in header.pop('abi_lengths'):
+        buffers.append(rest[:length].decode('utf-8')); rest = rest[length:]
+    assert not rest
+    return header, buffers
+
+
 class IncrementalTests(unittest.TestCase):
+    def test_shared_abi_buffers_preserve_member_overrides(self):
+        import json
+        from abi_buffers import ABIBuffers, lower_request
+        from types import SimpleNamespace
+        placements={'shared':dict(offset=4096,size=4),'local':dict(offset=4100,size=8)}
+        pool=ABIBuffers(placements,{'constant':7},{'private':dict(offset=8192,size=8)})
+        first=pool.render([])
+        self.assertIs(first,pool.render([]))
+        changed=pool.render([dict(name='local',key='private')])
+        self.assertEqual(json.loads(changed)['globals'],dict(placements,local=dict(offset=8192,size=8)))
+        self.assertEqual(json.loads(first)['globals'],placements)
+        pending=[(dict(abi=Path(name),abi_text=text),SimpleNamespace(command=['lower',name,name+'.ll']))
+                 for name,text in [('a',first),('b',first),('c',changed)]]
+        request,buffers=unpack_abi_request(lower_request(2,pending))
+        self.assertEqual(len(buffers),2)
+        self.assertEqual(request['abi_paths'],{'a':0,'b':0,'c':1})
+
+    def test_shared_abi_batch_matches_standalone_and_validates_native(self):
+        import json
+        from abi_buffers import lower_request, pack_request
+        from types import SimpleNamespace
+        root=Path(__file__).resolve().parents[1]
+        build=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game'))
+        lowerer=build/'guest32-compiler/guest32-lower'
+        with tempfile.TemporaryDirectory(dir=build,prefix='shared ABI ') as name:
+            work=Path(name);source=work/'source.ll';native=work/'native.ll'
+            source.write_text('target datalayout = "e-p:32:32"\n@value = global i32 3\ndefine i32 @f() { %v = load i32, ptr @value\nret i32 %v }\n')
+            native.write_text('target datalayout = "e-p:64:64"\n')
+            pending=[]
+            for i in range(3):
+                abi=work/(str(i)+'.json')
+                text=json.dumps(dict(version=1,globals={'value':dict(offset=4096+(4 if i==2 else 0),size=4)}))
+                abi.write_text(text)
+                args=list(map(str,[lowerer,source,work/(str(i)+'.ll'),'--abi',abi,'--native-ir',native,'--guest-externals']))
+                pending.append((dict(abi=abi,abi_text=text),SimpleNamespace(command=args)))
+                reference=args.copy();reference[2]=str(work/(str(i)+'.reference.ll'))
+                result=subprocess.run(reference,capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+            request=work/'batch.json';report=work/'report.json'
+            request.write_bytes(lower_request(2,pending))
+            result=subprocess.run([str(lowerer),'--lower-batch',str(request),str(report)],capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(report.read_text())['abi_loads'],2)
+            for i in range(3):
+                self.assertEqual((work/(str(i)+'.ll')).read_bytes(),(work/(str(i)+'.reference.ll')).read_bytes())
+            valid=request.read_bytes()
+            for malformed in (valid[:-1],valid+b'garbage',b'HGABI1\n999999999\n{}'):
+                report.unlink(missing_ok=True)
+                request.write_bytes(malformed)
+                result=subprocess.run([str(lowerer),'--lower-batch',str(request),str(report)],capture_output=True,text=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(report.exists())
+            request.write_bytes(valid)
+            data,buffers=unpack_abi_request(request.read_bytes())
+            bad=json.loads(buffers[0])
+            bad['calls']={'missing':dict(native='missing',args=[],result=dict(type='void'))}
+            buffers[0]=json.dumps(bad)
+            request.write_bytes(pack_request(data,buffers))
+            result=subprocess.run([str(lowerer),'--lower-batch',str(request),str(report)],capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn('native ABI signature',result.stderr)
+            self.assertFalse(report.exists())
+
+    def test_epoch_refuses_changed_inputs_before_batch_acceptance(self):
+        from incremental import InputEpoch, verify_tools
+        compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
+            work=Path(name);source=work/'source.c';header=work/'value.h';obj=work/'source.o';dep=work/'source.d'
+            source.write_text('#include "value.h"\nint value(void){return VALUE;}\n')
+            header.write_text('#define VALUE 3\n')
+            command=[compiler,'-c',str(source),'-o',str(obj),'-MD','-MF',str(dep)]
+            epoch=InputEpoch()
+            self.assertEqual(run(command,[obj],[source],dep,input_snapshot=epoch).returncode,0)
+            verify_tools(epoch,kind='input')
+            self.assertTrue(run(command,[obj],[source],dep,input_snapshot=epoch).cache_hit)
+            header.write_text('#define VALUE 9\n')
+            # An epoch defers its shared checks to the transaction boundary.
+            # Even identical cached receipts cannot authorize publication now.
+            with self.assertRaisesRegex(ValueError,'input changed'):
+                verify_tools(epoch,kind='input')
+            fresh=InputEpoch()
+            self.assertFalse(run(command,[obj],[source],dep,input_snapshot=fresh).cache_hit)
+            verify_tools(fresh,kind='input')
+
+    def test_epoch_rejects_symlink_retarget_even_with_identical_file_identity(self):
+        from incremental import InputEpoch, file_identity, verify_tools
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
+            work=Path(name);first=work/'first.h';second=work/'second.h';alias=work/'alias.h'
+            first.write_text('#define VALUE 3\n');second.hardlink_to(first);alias.symlink_to(first)
+            epoch=InputEpoch();self.assertEqual(epoch.resolve(alias),first)
+            before=file_identity(alias);alias.unlink();alias.symlink_to(second)
+            self.assertEqual(file_identity(alias),before)
+            with self.assertRaisesRegex(ValueError,'input path changed'):
+                verify_tools(epoch,kind='input')
+
     def test_shared_frontend_reuses_only_identical_validated_inputs(self):
         import json
         from concurrent.futures import ThreadPoolExecutor

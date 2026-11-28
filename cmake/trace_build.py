@@ -1,4 +1,4 @@
-"""Opt-in Make rule timing; intervals are wall time, never CPU samples. MIT."""
+"""Opt-in rule timing and OS counters; intervals are wall time. MIT."""
 import json
 import os
 from pathlib import Path
@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from build_trace.resources import instrument, read as read_resources
 
 
 def group(kind, command):
@@ -48,17 +49,18 @@ def launch(kind, command):
     directory = os.environ.get('HEARTGOLD_COMMAND_TRACE')
     if not directory:
         os.execvp(command[0], command)
-    start = time.monotonic()
+    path = Path(directory);path.mkdir(parents=True,exist_ok=True)
+    actual,resources=instrument(command,path/(str(os.getpid())+'.resources.txt'))
+    start_ns = time.monotonic_ns();start=start_ns/1e9
     status = 127
     try:
-        status = subprocess.call(command)
+        status = subprocess.call(actual)
         return status if status >= 0 else 128 - status
     finally:
-        end = time.monotonic()
-        path = Path(directory)
-        path.mkdir(parents=True, exist_ok=True)
+        end_ns = time.monotonic_ns();end=end_ns/1e9
         (path / (str(os.getpid()) + '.json')).write_text(json.dumps(dict(
-            start=start, end=end, group=group(kind, command), kind=kind,
+            start=start, end=end,start_ns=start_ns,end_ns=end_ns,elapsed_ns=end_ns-start_ns,
+            resources=read_resources(resources),group=group(kind, command), kind=kind,
             command=command, directory=os.getcwd(), status=status)) + '\n')
 
 
@@ -98,7 +100,7 @@ def report(directory, start, end):
     summary = dict(wall_seconds=end-start,
         wall_partition=distribution(records, start, end),
         overlapping_command_seconds=process, commands=len(records),
-        caveat='Opt-in Python rule launchers add overhead; gaps include their startup and Make internals. '
+        caveat='Opt-in Python/time launchers add overhead; nanosecond timestamps do not imply nanosecond measurement accuracy; gaps include launcher startup and scheduler internals. '
                'Provider/ABI nested phases remain in their dedicated profiles.')
     (directory / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     return summary

@@ -38,7 +38,7 @@ def main():
    tag='O'+opt+('.asan' if sanitized else '');san=['-fsanitize=address,undefined','-fno-sanitize-recover=all'] if sanitized else []
    ir=out/(tag+'.ll');run([a.lowerer,source/'guest.ll',ir,'--abi',source/'abi.json','--native-ir',source/'native-abi.ll','--guest-externals','--prefix','guest32_',*(['--asan'] if sanitized else [])])
    obj=out/(tag+'.o');run([llvm/'clang','-O'+opt,*san,'-c',ir,'-o',obj]);exe=out/('test.'+tag)
-   run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_std_host.c',ROOT/'hardware_drivers/guest32.c',obj,'-o',exe])
+   run([llvm/'clang','-O'+opt,*san,'-I'+str(ROOT/'hardware_drivers'),ROOT/'tests/guest32_std_host.c',ROOT/'hardware_drivers/guest32/guest32.c',obj,'-o',exe])
    results.append(run([exe]).strip())
  (out/'results.json').write_text(json.dumps(dict(results=results),indent=2)+'\n');print('\n'.join(results))
 

@@ -38,17 +38,23 @@ def run(manifest, depfile=None, stamp=None):
     root, binary = Path(spec['root']).resolve(), Path(spec['binary']).resolve()
     receipt = binary / 'native-source-batch/receipt.json'
     jobs = spec['jobs']
-    outputs = [Path(j['output']).resolve() for j in jobs]
+    resolved={}
+    def resolve(path):
+        key=str(path)
+        if key not in resolved:resolved[key]=Path(path).resolve()
+        return resolved[key]
+    sources=[resolve(j['input']) for j in jobs]
+    outputs = [resolve(j['output']) for j in jobs]
     if len(set(outputs)) != len(outputs):
         raise ValueError('Native source outputs must have exactly one owner')
-    for job, output in zip(jobs, outputs):
-        Path(job['input']).resolve().relative_to(root)
+    for source, output in zip(sources, outputs):
+        source.relative_to(root)
         if output.is_relative_to(root) or not output.is_relative_to(binary):
             raise ValueError('Native source output must belong to the binary directory')
-    declared = {manifest, *(Path(p).resolve() for p in spec['recipes'])}
-    for job in jobs:
-        declared.add(Path(job['input']).resolve())
-        declared.update(Path(p).resolve() for p in job.get('dependencies', []))
+    declared = {manifest, *(resolve(p) for p in spec['recipes'])}
+    for job,source in zip(jobs,sources):
+        declared.add(source)
+        declared.update(resolve(p) for p in job.get('dependencies', []))
     previous = json.loads(receipt.read_text()) if receipt.exists() else None
     if (previous and set(previous['outputs']) == {str(p) for p in outputs}
             and declared <= {Path(p) for p in previous['inputs']}
@@ -74,11 +80,16 @@ def run(manifest, depfile=None, stamp=None):
                 reads.add(path)
     sys.addaudithook(observe)
     import native_sources
-    rendered = [native_sources.render(root, Path(j['input']), j['kind']) for j in jobs]
+    render_started=time.perf_counter()
+    rendered = [native_sources.render_resolved(root, source, j['kind']) for j,source in zip(jobs,sources)]
+    render_seconds=time.perf_counter()-render_started
     active = False
     # Validate the whole batch before publishing anything. Unchanged bytes keep
     # their timestamps, so a recipe edit does not recompile unrelated objects.
+    hash_started=time.perf_counter()
     inputs = {str(p): digest(p) for p in sorted(reads)}
+    hash_seconds=time.perf_counter()-hash_started
+    publish_started=time.perf_counter()
     for output, text in zip(outputs, rendered):
         native_sources.write_if_changed(output, text)
     record = {'inputs': inputs, 'outputs': {str(p): digest(p) for p in outputs}}
@@ -87,6 +98,9 @@ def run(manifest, depfile=None, stamp=None):
     temporary.write_text(json.dumps(record, sort_keys=True) + '\n')
     temporary.replace(receipt)
     publish_dependencies(depfile, stamp, inputs)
+    (receipt.parent/'profile.json').write_text(json.dumps(dict(render_seconds=render_seconds,
+        input_hash_seconds=hash_seconds,publication_seconds=time.perf_counter()-publish_started,
+        total_seconds=time.monotonic()-started,jobs=len(jobs),unique_canonical_paths=len(resolved)))+'\n')
     print(f'Native source preparation: {len(jobs)} guarded transformations '
           f'({time.monotonic()-started:.3f}s)')
 

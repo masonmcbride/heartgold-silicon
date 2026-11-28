@@ -19,7 +19,7 @@ from original_layout import annotated_sections, verified_sections, MAIN_BASE, MA
 from image import argument_liveness, compiler_catalog
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_image_graph import parse_manifest,source_record
+from native_image_graph import parse_manifest,source_record,source_records
 from native_data_ir import parse,raw_layout,integer
 from native_overlay_link import symbols as emitted_symbols
 
@@ -128,10 +128,13 @@ def build_in_workspace(a,workspace):
             cache_hit=result.cache_hit,wall_seconds=result.wall_seconds,
             execution_seconds=result.execution_seconds,
             validation_seconds=result.validation_seconds,
-            receipt_seconds=max(0,result.wall_seconds-result.execution_seconds-result.validation_seconds)))
+            prefix_preparation_seconds=getattr(result,'prefix_preparation_seconds',0.0),
+            receipt_seconds=max(0,result.wall_seconds-result.execution_seconds-result.validation_seconds-
+                                getattr(result,'prefix_preparation_seconds',0.0))))
     a.out.mkdir(parents=True,exist_ok=True)
     manifest=parse_manifest(a.game/'main.lsf');original=manifest['main']['objects']
-    records=[source_record(a.game,m) for m in original]
+    records=source_records(a.game,original,a.build/'native-graph/source-records.json')
+    records_by_member={row['object']:row for row in records}
     from provider_plan import load as load_provider_plan, DEFAULT_PLAN
     declared_plan,selected=load_provider_plan(getattr(a,'provider_plan',DEFAULT_PLAN),
         a.game,records,a.root_symbol,ROOT/'CMakeLists.txt')
@@ -186,12 +189,12 @@ def build_in_workspace(a,workspace):
             'use-external-name':False,
         })
     overlay=a.out/'frontend.json';write_if_changed(overlay,json.dumps(dict(version=0,roots=adapted)))
-    from discovery import stable_overlay, discover as discover_cached, compile_frontend, compile_backends
-    from incremental import snapshot_tools, verify_tools
+    from discovery import stable_overlay, discover as discover_cached, compile_frontend, compile_frontends, compile_backends
+    from incremental import InputEpoch, snapshot_tools, verify_tools
     discovery_root=a.build/'provider-discovery'
     overlay,virtual_files=stable_overlay(discovery_root,adapted)
     discovery_tools=snapshot_tools([a.llvm_bin/'clang',a.lowerer])
-    discovery_inputs={}
+    discovery_inputs=InputEpoch()
     discovery_paths={}
     from frontend import flags as frontend_flags
     flags=frontend_flags(a.game,a.build)+['-ivfsoverlay',str(overlay)]
@@ -338,18 +341,20 @@ def build_in_workspace(a,workspace):
         available.update(overlay_definitions)
         for key,f in functions.items():f['executable']=not f['definition'] or key in available
     execution_domain(expected_compiled)
-    catalog=a.out/'catalog.json';catalog.write_text(json.dumps(dict(codes=list(functions.values()),globals=placements,c_globals=c_globals,images=shared['images'],static_end=cursor,register_edges=shared.get('register_edges',[])),indent=2)+'\n')
-    compiler_image=a.out/'compiler-catalog.json'
-    compiler_image.write_text(compiler_catalog(json.loads(catalog.read_text())))
-    direct_image=a.out/'direct-catalog.json'
-    direct_image.write_text(compiler_catalog(json.loads(catalog.read_text()),direct_calls_only=True))
-    native=a.out/'native-abi.ll';native.write_text('target datalayout = "e-p:64:64"\n')
+    catalog_data=dict(codes=list(functions.values()),globals=placements,c_globals=c_globals,
+        images=shared['images'],static_end=cursor,register_edges=shared.get('register_edges',[]))
+    catalog=a.out/'catalog.json';catalog.write_text(json.dumps(catalog_data,indent=2)+'\n')
+    compiler_image=a.out/'compiler-catalog.json';compiler_text=compiler_catalog(catalog_data)
+    direct_image=a.out/'direct-catalog.json';direct_text=compiler_catalog(catalog_data,direct_calls_only=True)
+    native=a.out/'native-abi.ll';native_text='target datalayout = "e-p:64:64"\n'
+    for path,text in ((compiler_image,compiler_text),(direct_image,direct_text),(native,native_text)):
+        path.write_text(text)
     # Stable command/input paths retain content-validated compilation receipts.
     # Published artifacts remain independent files in the transaction directory.
     backend_files=[]
-    for source in (compiler_image,direct_image,native):
+    for source,text in ((compiler_image,compiler_text),(direct_image,direct_text),(native,native_text)):
         target=workspace/source.name
-        write_if_changed(target,source.read_text())
+        write_if_changed(target,text)
         backend_files.append(target)
     backend_image,backend_direct,backend_native=backend_files
     conflict_keys={r['key'] for r in conflicts}
@@ -362,7 +367,7 @@ def build_in_workspace(a,workspace):
     def admit_hardware(member):
         import re
         family,names=hardware_members[member]
-        source=a.game/source_record(a.game,member)['source']
+        source=a.game/records_by_member[member]['source']
         original=set(re.findall(r'(?m)^asm\s+\w+\s+(\w+)\s*\(',source.read_text()))
         if original!=set(names):
             raise ValueError('hardware source contract changed: '+member)
@@ -381,11 +386,33 @@ def build_in_workspace(a,workspace):
                     source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                     archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                     verified_exports=['_guest32_'+n for n in names])
+    from frontend_prefix import PrefixSession, compiler_workers
+    workers = compiler_workers()
+    prefixes = PrefixSession(a.build/'compiler-prefixes/guest',
+        [([str(a.llvm_bin/'clang'), *flags], str(a.game/discovered[member]['source']), str(Path.cwd()))
+         for member in sorted(expected_compiled | set(declared_plan['proof_ir_members']))],
+        virtual_files=virtual_files,input_epoch=discovery_inputs)
     checkpoint("closure_and_catalog_planning")
     if getattr(a,'plan_only',False):
         (a.out/'plan-profile.json').write_text(json.dumps(dict(
             total_seconds=time.perf_counter()-started,phases=phases,operations=operations),indent=2)+'\n')
         return
+    # Freeze effective compiler-owned VFS inputs before any persistent reader
+    # can cache their metadata. Publication also checks the complete input tree.
+    for path,snapshot in snapshot_tools(virtual_files.values()).items():
+        if discovery_inputs.setdefault(path,snapshot)!=snapshot:
+            raise ValueError('Effective frontend input changed: '+path)
+    frontends=compile_frontends([
+        dict(member=member,source=a.game/discovered[member]['source'],
+             cache=discovery_root/'members'/member,destination=a.out/member)
+        for member in sorted(expected_compiled)],workspace,a.llvm_bin/'clang',flags,
+        virtual_files,discovery_tools,discovery_inputs,observe,prefixes,
+        codegen=a.codegen,workers=workers,resolved_paths=discovery_paths)
+    shutil.copyfile(workspace/'frontend-profile.json',a.out/'frontend-profile.json')
+    from abi_buffers import ABIBuffers
+    abi_pool=ABIBuffers(placements,absolute_symbols,c_globals)
+    abi_texts={member:abi_pool.render(descriptions[member]['globals'])
+               for member in sorted(selected) if member in descriptions and member not in hardware_members}
     def compile_member(member):
         if member in hardware_members:
             return admit_hardware(member)
@@ -396,24 +423,20 @@ def build_in_workspace(a,workspace):
         if any(f['definition'] and f['key'] in conflict_keys for f in desc['functions']):return dict(member=member,compiled=False,reason='unresolved canonical original code ownership')
         work=a.out/member;work.mkdir(parents=True,exist_ok=True)
         source=a.game/discovered[member]['source']
-        frontend=compile_frontend(source,discovery_root/'members'/member,work,
-            a.llvm_bin/'clang',flags,virtual_files,discovery_tools,discovery_inputs,discovery_paths)
-        observe(member,'frontend',frontend)
+        frontend=frontends[member]
         if frontend.returncode:
             return dict(member=member,compiled=False,reason=frontend.stderr)
         backend=workspace/member;backend.mkdir(parents=True,exist_ok=True)
-        abi=backend/'abi.json';globals_=dict(placements)
-        for g in desc['globals']:
-            if g['key'] in c_globals:globals_[g['name']]=c_globals[g['key']]
-        write_if_changed(abi,json.dumps(dict(version=1,calls={},exports={},globals=globals_,absolute_symbols=absolute_symbols)))
+        abi=backend/'abi.json';abi_text=abi_texts[member]
+        write_if_changed(abi,abi_text)
         image=backend_image if any(not call['target'] for call in desc['calls']) else backend_direct
         source_ir=discovery_root/'members'/member/'guest.ll'
         return dict(member=member,source_ir=source_ir,cache=backend,destination=work,
-            abi=abi,image=image,native=backend_native)
-    with ThreadPoolExecutor(max_workers=4) as pool:prepared=list(pool.map(compile_member,sorted(selected)))
+            abi=abi,abi_text=abi_text,image=image,native=backend_native)
+    with ThreadPoolExecutor(max_workers=workers) as pool:prepared=list(pool.map(compile_member,sorted(selected)))
     jobs=[r for r in prepared if 'source_ir' in r]
     emitted=compile_backends(jobs,workspace,a.lowerer,a.llvm_bin/'clang',
-        discovery_tools,discovery_inputs,observe,codegen=a.codegen)
+        discovery_tools,discovery_inputs,observe,codegen=a.codegen,workers=workers)
     shutil.copyfile(workspace/'backend-profile.json',a.out/'backend-profile.json')
     by_member={r['member']:r for r in emitted}
     results=[by_member[r['member']] if 'source_ir' in r else r for r in prepared]
@@ -426,12 +449,14 @@ def build_in_workspace(a,workspace):
     for member in sorted(set(declared_plan['proof_ir_members'])-expected_compiled):
         source=a.game/discovered[member]['source']
         result=compile_frontend(source,discovery_root/'members'/member,a.out/member,
-            a.llvm_bin/'clang',flags,virtual_files,discovery_tools,discovery_inputs,discovery_paths)
+            a.llvm_bin/'clang',flags,virtual_files,discovery_tools,discovery_inputs,discovery_paths,prefixes)
         observe(member,'proof_frontend',result)
         if result.returncode:
             raise ValueError('Declared storage proof IR failed: '+member+'\n'+result.stderr)
     verify_tools(discovery_tools)
     verify_tools(discovery_inputs,kind='proof input')
+    prefixes.verify()
+    prefixes.report(a.out/'prefix-profile.json')
     checkpoint('declared_storage_proof_ir')
     from publication import require_successful_compilations
     # Persist actual compilation results before the publication guard can reject the
@@ -499,7 +524,7 @@ def build_in_workspace(a,workspace):
     checkpoint('archives_dispatch_and_provider_manifests')
     profile=dict(total_seconds=time.perf_counter()-started,phases=phases,
         operations=sorted(operations,key=lambda r:r['wall_seconds'],reverse=True),
-        counts=report['counts'],workers=4)
+        counts=report['counts'],workers=workers)
     (a.out/'provider-profile.json').write_text(json.dumps(profile,indent=2)+'\n')
     print('Provider profile: '+json.dumps(phases),flush=True)
 

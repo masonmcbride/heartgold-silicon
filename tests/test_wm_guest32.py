@@ -76,7 +76,7 @@ void WMTest_Deliver(CB callback, void *arg) { callback(arg); }
         exe = out/('test-O'+opt)
         run([llvm/'clang', '-O'+opt, '-g', '-UNDEBUG', '-fsanitize=address,undefined',
              '-fno-sanitize-recover=all', '-I'+str(ROOT/'hardware_drivers'), '-I'+str(audit),
-             ROOT/'tests/test_wm_guest32.c', ROOT/'hardware_drivers/guest32.c',
+             ROOT/'tests/test_wm_guest32.c', ROOT/'hardware_drivers/guest32/guest32.c',
              out/'callback.native.ll', original, '-o', exe])
         print(run([exe]).strip())
         for case in ('foreign', 'invalid', 'freed', 'null', 'wrong-arena', 'overflow', 'bad-callback'):
