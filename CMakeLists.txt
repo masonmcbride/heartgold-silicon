@@ -22,7 +22,7 @@ endforeach()
 set(HEARTGOLD_URL https://github.com/ctrl-cheeb-del/pokeheartgold.git)
 set(HEARTGOLD_COMMIT 6d2947303134256e90144b6aaedc5c3cf6a593d2)
 set(LIBNTR_URL https://github.com/masonmcbride/libntr.git)
-set(LIBNTR_COMMIT 7660df9f51ad72ec80e6512d2a7bb5ac6ed96c88)
+set(LIBNTR_COMMIT 1dbf1a30072ae5f8d1f262bfed5f723e8d2517b3)
 
 # --- 2. Native platform and source compiler -----------------------------------
 if(NOT APPLE OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
@@ -175,11 +175,12 @@ target_link_libraries(native_host PUBLIC "${HG_FOUNDATION_FRAMEWORK}" "${HG_SECU
 find_library(HG_APPKIT_FRAMEWORK AppKit REQUIRED)
 find_library(HG_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
 find_library(HG_AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
+find_library(HG_GAMECONTROLLER_FRAMEWORK GameController REQUIRED)
 add_library(hg_desktop STATIC hardware_drivers/os/desktop.mm)
 target_compile_options(hg_desktop PRIVATE -fobjc-arc)
 target_compile_features(hg_desktop PRIVATE cxx_std_17)
 target_include_directories(hg_desktop PUBLIC "${ntr_source}/include")
-target_link_libraries(hg_desktop PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_AUDIOTOOLBOX_FRAMEWORK}" "${HG_METAL_FRAMEWORK}" "${HG_QUARTZCORE_FRAMEWORK}")
+target_link_libraries(hg_desktop PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_AUDIOTOOLBOX_FRAMEWORK}" "${HG_METAL_FRAMEWORK}" "${HG_QUARTZCORE_FRAMEWORK}" "${HG_GAMECONTROLLER_FRAMEWORK}")
 add_library(hg_metal_raster STATIC hardware_drivers/metal/metal_raster.mm)
 target_include_directories(hg_metal_raster PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/metal")
 target_compile_options(hg_metal_raster PRIVATE -fobjc-arc)
@@ -192,7 +193,19 @@ file(READ "${HG_METAL_SHADER_INPUT}" HG_METAL_SHADER_SOURCE)
 file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/native")
 configure_file("${PROJECT_SOURCE_DIR}/hardware_drivers/metal/shader.h.in"
     "${PROJECT_BINARY_DIR}/native/hg_ds_graphics_shader.h" @ONLY)
-add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm)
+set(HG_METAL_LIBRARY "${PROJECT_BINARY_DIR}/native/ds_graphics.metallib")
+set(HG_METAL_LIBRARY_HEADER "${PROJECT_BINARY_DIR}/native/hg_ds_graphics_library.h")
+add_custom_command(OUTPUT "${HG_METAL_LIBRARY}" "${HG_METAL_LIBRARY_HEADER}"
+    COMMAND xcrun -sdk macosx metal -std=metal3.1 -fno-fast-math
+        -c "${HG_METAL_SHADER_INPUT}" -o "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
+    COMMAND xcrun -sdk macosx metallib "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
+        -o "${HG_METAL_LIBRARY}"
+    COMMAND "${CMAKE_COMMAND}" "-DINPUT=${HG_METAL_LIBRARY}" "-DOUTPUT=${HG_METAL_LIBRARY_HEADER}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/embed_metal.cmake"
+    DEPENDS "${HG_METAL_SHADER_INPUT}" "${PROJECT_SOURCE_DIR}/cmake/embed_metal.cmake"
+    BYPRODUCTS "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
+    VERBATIM)
+add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm "${HG_METAL_LIBRARY_HEADER}")
 target_include_directories(hg_g3_metal PRIVATE "${PROJECT_BINARY_DIR}/native")
 target_include_directories(hg_g3_metal PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/os")
 target_include_directories(hg_g3_metal PUBLIC "${ntr_source}/include")
@@ -348,6 +361,53 @@ elseif(NOT HEARTGOLD_AUDIO_RENDERER STREQUAL "original")
 endif()
 message(STATUS "Audio renderer: ${HEARTGOLD_AUDIO_RENDERER}")
 
+
+# HG_NATIVE_BG_EXT_PALETTE
+
+set(hg_bg_palette_adapter
+    "${PROJECT_SOURCE_DIR}/cmake/sdk/bg_palette.py")
+
+set(hg_bg_palette_input
+    "${ntr_source}/libraries/sim/src/sim_g2.cpp")
+
+set(hg_bg_palette_decoder
+    "${PROJECT_BINARY_DIR}/native/hg_sim_g2.cpp")
+
+set(hg_bg_transport_input
+    "${ntr_source}/libraries/gx/src/gx_load2d.c")
+
+set(hg_bg_transport_output
+    "${PROJECT_BINARY_DIR}/native/hg_gx_load2d.c")
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${hg_bg_palette_adapter}"
+    "${hg_bg_palette_input}"
+    "${hg_bg_transport_input}")
+
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+    "${hg_bg_palette_adapter}" decoder
+    "${hg_bg_palette_input}" "${hg_bg_palette_decoder}"
+    "924a892399dab3bb10b7546ae2a23c98e45bc336e0d5efb827da23a71976466f"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+    "${hg_bg_palette_adapter}" transport
+    "${hg_bg_transport_input}" "${hg_bg_transport_output}"
+    "993553ef83d761a3f18eae7ebb1c438dad5f3e41bcac95b053349413669e86f4"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+get_target_property(hg_gx_sources ntr_gx SOURCES)
+
+list(FIND hg_gx_sources "${hg_bg_transport_input}" hg_gx_index)
+
+if(hg_gx_index EQUAL -1)
+    message(FATAL_ERROR "Extended palette transport source ownership changed")
+endif()
+
+list(REMOVE_AT hg_gx_sources ${hg_gx_index})
+list(INSERT hg_gx_sources ${hg_gx_index} "${hg_bg_transport_output}")
+set_property(TARGET ntr_gx PROPERTY SOURCES "${hg_gx_sources}")
+
 set(hg_g2_input "${ntr_source}/libraries/sim/src/native/g2_frame.cpp")
 set(hg_g2_output "${PROJECT_BINARY_DIR}/native/hg_g2_frame.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -382,7 +442,7 @@ ntr_library(ntr_sim_state
     "${ntr_source}/libraries/sim/src/native/g3_commands.cpp"
     "${CMAKE_CURRENT_BINARY_DIR}/native/hg_sim_frame.cpp"
     "${hg_g2_output}"
-    "${ntr_source}/libraries/sim/src/sim_g2.cpp"
+    "${hg_bg_palette_decoder}"
     "${hg_audio_source}"
     "${ntr_source}/libraries/sim/src/blip-buf/blip_buf.c"
     hardware_drivers/audio/native_audio.cpp
@@ -403,7 +463,7 @@ target_sources(ntr_sim_state PRIVATE
     "${PROJECT_SOURCE_DIR}/hardware_drivers/audio/sim_sound_state.cpp")
 # The host compositor must meet the DS frame period; keep ordinary IEEE math.
 set_source_files_properties("${hg_g2_output}"
-    "${ntr_source}/libraries/sim/src/sim_g2.cpp"
+    "${hg_bg_palette_decoder}"
     PROPERTIES COMPILE_OPTIONS "-O2")
 target_compile_features(ntr_sim_state PRIVATE cxx_std_17)
 target_include_directories(ntr_sim_state PRIVATE "${ntr_source}/libraries/sim7/include")
@@ -437,7 +497,7 @@ add_executable(test_native_desktop tests/test_native_desktop.mm)
 target_compile_options(test_native_desktop PRIVATE -fobjc-arc -UNDEBUG)
 target_link_libraries(test_native_desktop PRIVATE nitro_sdk)
 add_test(NAME native_desktop COMMAND test_native_desktop)
-set_tests_properties(native_desktop PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
+set_tests_properties(native_desktop PROPERTIES TIMEOUT 20)
 add_executable(test_native_nvram_compact tests/test_native_nvram_compact.c hardware_drivers/firmware/nvram.c)
 target_compile_definitions(test_native_nvram_compact PRIVATE HG_NVRAM_UNIT_TEST)
 target_include_directories(test_native_nvram_compact PRIVATE "${PROJECT_SOURCE_DIR}/tests" "${PROJECT_SOURCE_DIR}/hardware_drivers/firmware")
@@ -626,6 +686,23 @@ add_test(NAME native_metal_presentation COMMAND test_metal_presentation)
 set_tests_properties(native_metal_presentation PROPERTIES TIMEOUT 30)
 add_test(NAME native_metal_native_scale COMMAND test_metal_presentation native)
 set_tests_properties(native_metal_native_scale PROPERTIES TIMEOUT 30 ENVIRONMENT "HEARTGOLD_RENDER_SCALE=1")
+foreach(scale IN ITEMS 2 3 8 16)
+    add_test(NAME native_metal_scale_${scale} COMMAND test_metal_presentation)
+    set_tests_properties(native_metal_scale_${scale} PROPERTIES TIMEOUT 60 ENVIRONMENT "HEARTGOLD_RENDER_SCALE=${scale}")
+endforeach()
+# Optional dependency is installed explicitly, never fetched by the native build.
+if(EXISTS "${PROJECT_BINARY_DIR}/tinygrad-env/lib/python3.12/site-packages/tinygrad/__init__.py")
+    add_test(NAME native_tinygrad_resolve_oracle COMMAND test_g3_resolve)
+    set_tests_properties(native_tinygrad_resolve_oracle PROPERTIES TIMEOUT 90
+        ENVIRONMENT "HEARTGOLD_GRAPHICS_BACKEND=tinygrad")
+    foreach(scale IN ITEMS 8 16)
+        add_test(NAME native_tinygrad_scale_${scale} COMMAND test_metal_presentation)
+        set_tests_properties(native_tinygrad_scale_${scale} PROPERTIES TIMEOUT 90
+            ENVIRONMENT "HEARTGOLD_GRAPHICS_BACKEND=tinygrad;HEARTGOLD_RENDER_SCALE=${scale}")
+    endforeach()
+endif()
+
+
 
 
 # Native fixtures launch Clang directly; inherit the build's SDK without
@@ -647,9 +724,37 @@ if(APPLE)
         message(FATAL_ERROR "Native tests require the configured macOS SDK: ${hg_test_sdk}")
     endif()
     file(REAL_PATH "${hg_test_sdk}" hg_test_sdk)
-    # Independent Make invocations must not regenerate or mutate this same
-    # production binary directory concurrently. Isolated fixture builds and
-    # read-only checks remain parallel.
+    set(hg_state_tests native_adaptations shared_provider_native dwc_common_native
+        native_abi dwc_backup_native dwc_ac_contract dwc_native_extents spin_trade_native_data
+        coordinated_sources vs_recorder_data native_image_graph multiboot_native
+        semantic_pointer_slots guest32_varargs_execution guest32_provider_catalog guest32_call_results
+        native_follow_data main_menu_storage system_card_native dwc_socket_storage
+        native_link_evidence native_provider_registry native_dynamic_closure lobby_tree_native
+        native_sprite_registration native_data_ir guest32_general_rules
+        guest32_shared_execution guest32_dwc_rule_integration guest32_provider_experiments)
+    file(GLOB hg_state_scripts CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/tests/*.py" "${PROJECT_SOURCE_DIR}/cmake/*.py"
+        "${PROJECT_SOURCE_DIR}/tests/*.c" "${PROJECT_SOURCE_DIR}/tests/*.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/*.h" "${PROJECT_SOURCE_DIR}/tests/*.mm"
+        "${PROJECT_SOURCE_DIR}/cmake/sdk/*.py" "${PROJECT_SOURCE_DIR}/cmake/data/*.json"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/*.py")
+    file(GLOB_RECURSE hg_state_cases CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
+        "${PROJECT_SOURCE_DIR}/tests/fixtures/*")
+    get_property(hg_state_prerequisites GLOBAL PROPERTY HG_TEST_FIXTURE_TARGETS)
+    add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/test-state/ready.json"
+        COMMAND "${CMAKE_COMMAND}" -E env "SDKROOT=${hg_test_sdk}"
+            "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/prepare_test_state.py"
+            --build "${PROJECT_BINARY_DIR}"
+        DEPENDS heartgold ${hg_state_prerequisites} ${hg_state_scripts} ${hg_state_cases}
+            "${PROJECT_BINARY_DIR}/compile_commands.json"
+        DEPFILE "${PROJECT_BINARY_DIR}/test-state/state.d"
+        COMMENT "Preparing shared native test state" VERBATIM)
+    add_custom_target(heartgold_test_state DEPENDS "${PROJECT_BINARY_DIR}/test-state/ready.json")
+    heartgold_test_fixture(shared_native_state heartgold_test_state)
+    set_property(TEST ${hg_state_tests} APPEND PROPERTY FIXTURES_REQUIRED shared_native_state)
+    set_property(TEST ${hg_state_tests} APPEND PROPERTY ENVIRONMENT "HEARTGOLD_TEST_STATE=consume")
+    # Only fixture setup invokes the production build. The dependent checks
+    # read its outputs and write to separate test directories; they may overlap.
     get_property(hg_fixture_names GLOBAL PROPERTY HG_TEST_FIXTURE_NAMES)
     get_property(hg_fixture_targets GLOBAL PROPERTY HG_TEST_FIXTURE_TARGETS)
     list(REMOVE_DUPLICATES hg_fixture_names)
@@ -661,16 +766,13 @@ if(APPLE)
         add_custom_target(heartgold_test_fixtures ALL DEPENDS ${hg_fixture_targets})
         add_test(NAME native_test_fixtures_build COMMAND "${CMAKE_COMMAND}" --build
             "${PROJECT_BINARY_DIR}" --target heartgold_test_fixtures -j8)
-        set_tests_properties(native_test_fixtures_build PROPERTIES FIXTURES_SETUP "${hg_fixture_names}")
+        set_tests_properties(native_test_fixtures_build PROPERTIES
+            FIXTURES_SETUP "${hg_fixture_names}" RESOURCE_LOCK production_binary_tree)
     endif()
-    foreach(hg_build_test IN ITEMS native_test_fixtures_build dwc_typed_data guest32_execution_boundary
-            global_terminal_native_images global_terminal_native_image40)
-        if(TEST ${hg_build_test})
-            set_property(TEST ${hg_build_test} APPEND PROPERTY RESOURCE_LOCK production_binary_tree)
-        endif()
-    endforeach()
     get_property(hg_native_tests DIRECTORY PROPERTY TESTS)
     set_property(TEST ${hg_native_tests} APPEND PROPERTY ENVIRONMENT "SDKROOT=${hg_test_sdk}")
+    set_property(TEST ${hg_native_tests} APPEND PROPERTY ENVIRONMENT
+        "HEARTGOLD_INPUT_SNAPSHOT=${PROJECT_BINARY_DIR}/test-state/inputs.json")
 endif()
 
 
@@ -686,3 +788,13 @@ add_test(NAME overlay_disk_format
 add_test(NAME source_cartridge_overlays
     COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/test_source_cartridge_overlays.py")
+
+add_test(NAME native_pc_storage_resources
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_pc_box_native.py")
+set_tests_properties(native_pc_storage_resources PROPERTIES TIMEOUT 60
+    ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR};SDKROOT=${CMAKE_OSX_SYSROOT}")
+
+add_test(NAME native_transition_timing
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tests/test_transition_timing.py")
+set_tests_properties(native_transition_timing PROPERTIES TIMEOUT 60
+    ENVIRONMENT "SDKROOT=${CMAKE_OSX_SYSROOT}")
