@@ -820,6 +820,7 @@ OVERLAY_NATIVE_SOURCES = tuple(dict.fromkeys(OVERLAY_NATIVE_SOURCES + (
     'src/application/main_menu/main_menu_shared.c',
     'src/application/main_menu/main_menu.c',
     'src/application/main_menu/mystery_gift_app.c',
+    'src/application/main_menu/mystery_gift_beacon.c',
     'src/application/main_menu/agb_cartridge.c',
 )))
 
@@ -1770,10 +1771,6 @@ def native_overlay_lifecycle(text):
             return FALSE;
         }
 
-        fprintf(stderr,
-            "HG_OVERLAY_STARTED id=%u mode=%d generation=%llu\\n",
-            (unsigned)ovyId, (int)loadType,
-            (unsigned long long)HG_OverlayGeneration(image));
         return TRUE;
     }
 #endif
@@ -1796,8 +1793,6 @@ def native_overlay_lifecycle(text):
             return;
         }
 
-        fprintf(stderr, "HG_OVERLAY_UNLOADED id=%u\\n",
-            (unsigned)ovyId);
         return;
     }
 #endif
@@ -2475,6 +2470,70 @@ void ciChannelListUsers(
 
 
 def adapt_original(relative, text, root):
+    if relative == "include/mystery_gift.h":
+        assertions = """
+#include <stddef.h>
+
+#ifdef __cplusplus
+#define HG_GIFT_ABI static_assert
+#else
+#define HG_GIFT_ABI _Static_assert
+#endif
+
+HG_GIFT_ABI(sizeof(MysteryGiftPokemonTag) == 252, "Gift Pokemon ABI");
+HG_GIFT_ABI(offsetof(MysteryGiftPokemonTag, mon) == 4, "Gift Pokemon offset");
+HG_GIFT_ABI(sizeof(MysteryGiftData) == 256, "Gift data ABI");
+HG_GIFT_ABI(offsetof(MysteryGift, data) == 4, "Gift data offset");
+HG_GIFT_ABI(sizeof(MysteryGift) == 260, "Mystery Gift ABI");
+HG_GIFT_ABI(sizeof(WonderCardInfo) == 80, "Wonder Card header ABI");
+HG_GIFT_ABI(sizeof(WonderCard) == 856, "Wonder Card ABI");
+HG_GIFT_ABI(offsetof(WonderCard, info) == 260, "Wonder Card info offset");
+HG_GIFT_ABI(offsetof(WonderCard, data) == 4, "Wonder Card data offset");
+HG_GIFT_ABI(sizeof(MysteryGiftSave) == 5760, "Mystery Gift save ABI");
+
+#undef HG_GIFT_ABI
+"""
+        pos = text.rfind("#endif")
+        assert pos >= 0
+        return text[:pos] + assertions + "\n" + text[pos:]
+
+    if relative == "include/pokemon_types_def.h":
+        text = replace(
+            text,
+            "    /* 0x18 */ u64 ribbonsDS2;",
+            "    /* 0x18 */ HG_PokemonRibbonBits ribbonsDS2;"
+        )
+        text = replace(
+            text,
+            '#include "seal_case.h"',
+            '#include "seal_case.h"\n'
+            'typedef u64 HG_PokemonRibbonBits '
+            '__attribute__((aligned(4)));'
+        )
+
+        assertions = """
+#include <stddef.h>
+
+#ifdef __cplusplus
+#define HG_MON_ABI static_assert
+#else
+#define HG_MON_ABI _Static_assert
+#endif
+
+HG_MON_ABI(sizeof(PokemonDataBlockC) == 32, "Ribbon block ABI");
+HG_MON_ABI(sizeof(PokemonDataBlock) == 32, "Pokemon block ABI");
+HG_MON_ABI(sizeof(BoxPokemon) == 136, "BoxPokemon ABI");
+HG_MON_ABI(sizeof(PartyPokemon) == 100, "PartyPokemon ABI");
+HG_MON_ABI(sizeof(Pokemon) == 236, "Pokemon ABI");
+HG_MON_ABI(offsetof(Pokemon, party) == 136, "Pokemon party offset");
+HG_MON_ABI(sizeof(PartyCore) == 1424, "PartyCore ABI");
+HG_MON_ABI(offsetof(PartyCore, mons) == 8, "Party array offset");
+
+#undef HG_MON_ABI
+"""
+        pos = text.rfind("#endif")
+        assert pos >= 0
+        return text[:pos] + assertions + "\n" + text[pos:]
     if relative in ("src/chat/chat_main.c", "src/chat/chat_channel.c"):
         return hg_native_chat_enum_abi(relative, text)
     if relative == "src/lobby/lobby_chat_add_channel.cpp":
@@ -3061,6 +3120,39 @@ _Static_assert(__builtin_offsetof(MainMenuUtilWork,vblankCallback)==4032,"OVY_74
                            f"HG_PartyMenu_InvokeAction(func, partyMenu, {arg});")
         return ("struct PartyMenu;\nextern void HG_PartyMenu_InvokeAction(unsigned int, struct PartyMenu *, int *);\n"
                 f'#line 1 {json.dumps(str(root / relative), ensure_ascii=False)}\n' + text)
+    if relative == "src/application/main_menu/mystery_gift_beacon.c":
+        text = replace(text,
+            "((u32)memory + 31) & ~31",
+            "((uintptr_t)memory + 31) & ~(uintptr_t)31")
+        # ARM32 compiler layout: fixed work is 0x1180, followed by the
+        # flexible packet bitmap and up to 31 bytes of alignment padding.
+        # Retain the original bitmap capacity when native pointer fields grow.
+        text = replace(text, "return 0x16A0;",
+                       "return sizeof(MysteryGiftBeaconWork) + (0x16A0 - 0x1180);")
+        return '#include <stdint.h>\n' + text
+    if relative == "src/application/main_menu/mystery_gift_app.c":
+        # Menu tables are the authoritative set of actions. Store small IDs in
+        # ListMenu's original u32 field; retain typed, full-width callbacks.
+        tables = re.findall(r'static MysteryGiftMenuItem \w+\[\d+\] = \{(.*?)\n\};', text, re.S)
+        menu_callbacks = list(dict.fromkeys(callback for table in tables for callback in
+            re.findall(r'\{\s*\w+\s*,\s*(MysteryGiftApp_\w+)\s*\}', table)))
+        if len(tables) != 7 or len(menu_callbacks) != 16:
+            raise ValueError('Review changed Mystery Gift menu actions')
+        helper = (
+            '/* Native-only ListMenu action IDs; no native pointer enters its u32 field. */\n'
+            'static const MysteryGiftMenuFunc HG_MysteryGiftActions[] = {\n'
+            '    NULL,\n' + ''.join('    ' + callback + ',\n' for callback in menu_callbacks) + '};\n'
+            'static u32 HG_MysteryGiftActionId(MysteryGiftMenuFunc callback) {\n'
+            '    for (u32 i = 0; i < sizeof(HG_MysteryGiftActions) / sizeof(HG_MysteryGiftActions[0]); ++i)\n'
+            '        if (HG_MysteryGiftActions[i] == callback) return i;\n'
+            '    __builtin_trap();\n}\n'
+            'static MysteryGiftMenuFunc HG_MysteryGiftAction(u32 id) {\n'
+            '    if (id >= sizeof(HG_MysteryGiftActions) / sizeof(HG_MysteryGiftActions[0])) __builtin_trap();\n'
+            '    return HG_MysteryGiftActions[id];\n}\n\n')
+        signature = 'static void MysteryGiftApp_CreateListMenu(OverlayManager *manager, const MysteryGiftMenuItem *items, int count, Window *window, int msgId) {'
+        text = replace(text, signature, helper + signature)
+        text = replace(text, '(int)items[i].func', 'HG_MysteryGiftActionId(items[i].func)')
+        text = replace(text, '(MysteryGiftMenuFunc)input', 'HG_MysteryGiftAction(input)', 2)
     if relative in ("src/application/main_menu/main_menu.c",
                     "src/application/main_menu/mystery_gift_app.c"):
         name, data_type, inactive = (

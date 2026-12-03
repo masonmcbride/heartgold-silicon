@@ -27,6 +27,16 @@ static HG_Semaphore * pxiSemaphore;
 static HG_Semaphore * pxi7to9Semaphore;
 static HG_Semaphore * osThreadSemaphore;
 
+/* Optional original ARM7 hardware execution on the existing PXI owner. */
+static int (*hg_arm7_start)(void);
+static void (*hg_arm7_poll)(void);
+
+void HG_ConfigureArm7Runtime(int (*start)(void), void (*poll)(void))
+{
+    hg_arm7_start = start;
+    hg_arm7_poll = poll;
+}
+
 
 void SIM_pxiInit(void)
 {
@@ -202,9 +212,20 @@ void SIM_procPXI7to9(void)
 
 int SIM_procPxiThread( void * arg )
 {
+    if (hg_arm7_start && hg_arm7_start() != 1) {
+        fputs("Original ARM7 wireless initialization failed\\n", stderr);
+        abort();
+    }
+
 	while(1)
 	{
-		HG_SemWait(pxiSemaphore);
+        if (hg_arm7_poll)
+            HG_SemWaitTimeout(pxiSemaphore, 1);
+        else
+		    HG_SemWait(pxiSemaphore);
+
+        if (hg_arm7_poll)
+            hg_arm7_poll();
 		#ifdef SDK_TRACY_ENABLE
 		TracyCZone(ctx, 1);
 		#endif

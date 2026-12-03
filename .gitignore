@@ -6,7 +6,12 @@ AGENTS.md
 
 # Build outputs
 /build/
-/local-runtime/
+/local-runtime/*
+!/local-runtime/source-cartridge.nds.sav
+!/local-runtime/distributions/
+/local-runtime/distributions/*
+!/local-runtime/distributions/arceus-tru-2009-hgss.pcd
+!/local-runtime/distributions/beacons/
 /build-*/
 /cmake-build-*/
 CMakeFiles/

@@ -32,6 +32,28 @@ class AbiTests(unittest.TestCase):
         self.preserve(self.work/'probe',result)
         return result
 
+    def test_serialized_pokemon_layouts_and_remaining_system_info_gap(self):
+        print(self.run_code('''#include "global.h"
+#include "pokemon_types_def.h"
+#include "mystery_gift.h"
+#include "daycare.h"
+#include "pokewalker.h"
+#include "pokemon_storage_system.h"
+#include "sav_system_info.h"
+#include <stdio.h>
+int main(void) {
+ CHECK(sizeof(BoxPokemon)==136 && sizeof(Pokemon)==236);
+ CHECK(sizeof(PartyCore)==1424 && offsetof(PartyCore,mons)==8);
+ CHECK(sizeof(MysteryGift)==260 && offsetof(MysteryGift,data)==4);
+ CHECK(sizeof(WonderCard)==856 && sizeof(MysteryGiftSave)==5760);
+ CHECK(sizeof(Daycare)==480 && sizeof(POKEWALKER)==308);
+ CHECK(sizeof(PCStorage)==74492);
+ CHECK(sizeof(SysInfo)==104);
+ puts("Pokemon save layouts match DS; BLOCKED SysInfo: native 104 vs ARM32 92");
+ return 0;
+}
+''').strip())
+
     def test_coordinate_consistency_is_not_reference_counting(self):
         field=dict(guest=[4,4],native=[8,8],kind='pointer')
         views=[dict(object='record',consumer='typed producer',stride=[12,24],fields=[field]),

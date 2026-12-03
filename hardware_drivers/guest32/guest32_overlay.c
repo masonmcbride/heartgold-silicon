@@ -1,6 +1,6 @@
 /* Guest callback admission uses the real native overlay lifecycle. MIT */
 #include "guest32.h"
-#include "os/overlay_native.h"
+#include "../os/overlay_native.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <stdint.h>

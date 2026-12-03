@@ -22,7 +22,7 @@ endforeach()
 set(HEARTGOLD_URL https://github.com/ctrl-cheeb-del/pokeheartgold.git)
 set(HEARTGOLD_COMMIT 6d2947303134256e90144b6aaedc5c3cf6a593d2)
 set(LIBNTR_URL https://github.com/masonmcbride/libntr.git)
-set(LIBNTR_COMMIT 1dbf1a30072ae5f8d1f262bfed5f723e8d2517b3)
+set(LIBNTR_COMMIT 3e9746c2ec48929af1657abc610869491d08b1bb)
 
 # --- 2. Native platform and source compiler -----------------------------------
 if(NOT APPLE OR NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")

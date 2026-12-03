@@ -1,5 +1,6 @@
 /* Native arena allocator; offsets never contain native pointer bits. MIT */
 #include "guest32.h"
+#include "guest32_device.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,7 @@ typedef struct Arena {
     uint32_t stack, stack_floor;
     uint32_t cpsr;
     unsigned char cp_state[28];
+    G32_Device device;
     void *context_storage;
     void (*context_cleanup)(void*);
 } Arena;
@@ -58,6 +60,68 @@ static Arena *arena(void *ram) {
     if (!a || a->magic != UINT64_C(0x4755455354333252)) fail("invalid arena");
     return a;
 }
+
+int g32_bind_device(void *ram, const G32_Device *device)
+{
+    Arena *a = arena(ram);
+
+    if (!device || !device->context ||
+        !device->read || !device->write ||
+        !device->span ||
+        device->begin >= device->end || device->low_end>a->base ||
+        a->device.context || a->frame ||
+        a->published) {
+        errno = EINVAL;
+        return 0;
+    }
+
+    if ((uint64_t)device->begin <
+            (uint64_t)a->base + a->capacity &&
+        device->end > a->base) {
+        errno = EINVAL;
+        return 0;
+    }
+
+    a->device = *device;
+    return 1;
+}
+
+void g32_unbind_device(void *ram)
+{
+    Arena *a = arena(ram);
+
+    if (a->frame || a->published)
+        fail("device unbind during execution");
+
+    memset(&a->device, 0, sizeof(a->device));
+}
+
+static int device_contains(
+    Arena *a, uint32_t address, uint32_t width)
+{
+    G32_Device *d = &a->device;
+
+    if (!d->context)
+        return 0;
+
+    uint64_t end = (uint64_t)address + width;
+    if(address<d->low_end){
+        if(end>d->low_end)fail("low device boundary crossing");
+        return 1;
+    }
+
+    if (address >= d->begin && address < d->end) {
+        if (end > d->end)
+            fail("device boundary crossing");
+        return 1;
+    }
+
+    if (address < d->begin && end > d->begin)
+        fail("device boundary crossing");
+
+    return 0;
+}
+
 /* Allocation records use backing offsets; public values use guest coordinates. */
 static uint32_t backing(Arena *a, uint32_t address) {
     if (address < a->base || address - a->base > a->capacity)
@@ -180,8 +244,22 @@ static Allocation *find(Arena *a, uint32_t offset, uint32_t bytes, int dead_ok) 
 }
 void *g32_resolve(void *ram, uint32_t offset, uint32_t bytes, uint32_t nullable) {
     Arena *a = arena(ram);
+    if(a->device.poll)a->device.poll(a->device.context,ram);
     if (!offset) { if (!nullable) fail("null pointer"); return NULL; }
+
+    if (device_contains(a, offset, bytes)) {
+        void *p = a->device.span(
+            a->device.context, offset, bytes
+        );
+
+        if (!p)
+            fail("device does not expose ordinary memory");
+
+        return p;
+    }
+
     /* Original DS system-memory mirror, same physical bytes. */
+
     if(a->base==G32_MAIN_RAM_BASE && offset>=0x027ff000u &&
        (uint64_t)offset+bytes<=UINT64_C(0x02800000))
         offset-=0x00400000u;
@@ -312,6 +390,11 @@ void *g32_frame_enter(void *ram) {
     if (!f) fail("frame metadata allocation");
     *f=(Frame){a->frame,a->stack};a->frame=f;return f;
 }
+static void *stack_bytes(Arena *a,uint32_t offset,uint32_t bytes){
+    if((uint64_t)offset+bytes<=a->capacity)return a->data+offset;
+    if(a->device.span){void *p=a->device.span(a->device.context,coordinate(a,offset),bytes);if(p)return p;}
+    fail("unmapped execution stack");return NULL;
+}
 uint32_t g32_stack_alloc(void *ram,void *frame,uint64_t bytes,uint32_t alignment) {
     Arena *a=arena(ram);
     if(a->frame!=frame || !bytes || bytes>UINT32_MAX || !alignment || alignment>4096 || (alignment&(alignment-1)))
@@ -322,13 +405,19 @@ uint32_t g32_stack_alloc(void *ram,void *frame,uint64_t bytes,uint32_t alignment
     if(start<a->stack_floor)fail("guest stack exhausted");
     Allocation *p=malloc(sizeof *p);if(!p)fail("stack metadata allocation");
     *p=(Allocation){a->allocations,start,(uint32_t)bytes,++a->epoch,1,frame};a->allocations=p;
-    a->stack=start-16;ASAN_UNPOISON_MEMORY_REGION(a->data+start,bytes);
+    a->stack=start-16;void *storage=stack_bytes(a,start,bytes);ASAN_UNPOISON_MEMORY_REGION(storage,bytes);(void)storage;
     return coordinate(a,start);
 }
 void g32_check_return(void *ram,void *frame,uint32_t offset) {
     if(!offset)return;
     Arena *a=arena(ram);
-    Allocation *p=find(a,backing(a,offset),0,0);
+    uint32_t at;
+    if(device_contains(a,offset,0)){
+        if(offset<a->base || !a->device.span(a->device.context,offset,0))
+            fail("return is not device-backed memory");
+        at=offset-a->base;
+    }else at=backing(a,offset);
+    Allocation *p=find(a,at,0,0);
     if(p && p->frame==frame)fail("escaped pointer to returning guest frame");
 }
 void g32_frame_leave(void *ram,void *frame) {
@@ -343,7 +432,7 @@ void g32_frame_leave(void *ram,void *frame) {
     while(*link){
         Allocation *p=*link;
         if(p->frame==f){
-            ASAN_POISON_MEMORY_REGION(a->data+p->offset,p->size);
+            void *storage=stack_bytes(a,p->offset,p->size);ASAN_POISON_MEMORY_REGION(storage,p->size);(void)storage;
             *link=p->next;free(p);
         }else link=&p->next;
     }
@@ -356,7 +445,7 @@ void g32_bad_code(void *ram,uint32_t address){
 void *g32_memory_span(void *ram,uint32_t offset,uint32_t bytes){return bytes?g32_resolve(ram,offset,bytes,0):NULL;}
 /* Compiled execution state is switched independently of shared DS RAM. */
 void g32_execution_save(void *ram,void **frame,uint32_t *stack,uint32_t *floor){Arena *a=arena(ram);*frame=a->frame;*stack=a->stack;*floor=a->stack_floor;}
-void g32_execution_load(void *ram,void *frame,uint32_t stack,uint32_t floor){Arena *a=arena(ram);if(floor>=stack || stack>(a->base==G32_MAIN_RAM_BASE?a->capacity-4096:a->capacity))fail("execution stack bounds");a->frame=frame;a->stack=stack;a->stack_floor=floor;}
+void g32_execution_load(void *ram,void *frame,uint32_t stack,uint32_t floor){Arena *a=arena(ram);if(floor>=stack)fail("execution stack bounds");if(stack>(a->base==G32_MAIN_RAM_BASE?a->capacity-4096:a->capacity))stack_bytes(a,floor,stack-floor);a->frame=frame;a->stack=stack;a->stack_floor=floor;}
 void g32_execution_discard(void *ram){Arena *a=arena(ram);while(a->frame)g32_frame_leave(ram,a->frame);}
 uint32_t *g32_cpsr(void *ram){return &arena(ram)->cpsr;}
 unsigned char *g32_cp_state(void *ram){return arena(ram)->cp_state;}
@@ -456,7 +545,22 @@ static const G32_Field *typed_field(Arena *a,uint32_t address,uint32_t width,G32
 }
 uint64_t g32_read_bits(void *ram,uint32_t address,uint32_t width,uint32_t is_volatile){
     if(!width || width>8)fail("invalid primitive field width");
-    Arena *a=arena(ram);G32_TypedRange *r=NULL;const G32_Field *f=typed_field(a,address,width,&r);
+
+    Arena *a=arena(ram);
+
+    if (device_contains(a,address,width)) {
+        uint64_t result = 0;
+
+        if (!a->device.read(
+            a->device.context,address,width,&result))
+            fail("unsupported device read");
+
+        return result;
+    }
+
+    G32_TypedRange *r=NULL;
+    const G32_Field *f=typed_field(a,address,width,&r);
+
     if(f && f->kind){
         uintptr_t value=0;memcpy(&value,(unsigned char*)r->host_address+f->native_offset,8);
         if(!value)return 0;
@@ -471,7 +575,20 @@ uint64_t g32_read_bits(void *ram,uint32_t address,uint32_t width,uint32_t is_vol
 }
 void g32_write_bits(void *ram,uint32_t address,uint32_t width,uint64_t value,uint32_t is_volatile){
     if(!width || width>8)fail("invalid primitive field width");
-    Arena *a=arena(ram);G32_TypedRange *r=NULL;const G32_Field *f=typed_field(a,address,width,&r);
+
+    Arena *a=arena(ram);
+
+    if (device_contains(a,address,width)) {
+        if (!a->device.write(
+            a->device.context,address,width,value))
+            fail("unsupported device write");
+
+        return;
+    }
+
+    G32_TypedRange *r=NULL;
+    const G32_Field *f=typed_field(a,address,width,&r);
+
     if(f && f->kind){
         if(value>UINT32_MAX)fail("guest pointer word overflow");
         if(f->kind==G32_FIELD_UNVERIFIED_POINTER && value)fail("pointer field lacks a source-proven role");

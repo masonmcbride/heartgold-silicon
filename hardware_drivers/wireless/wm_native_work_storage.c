@@ -13,3 +13,5 @@ __typeof__(gWmPortEventData[0]) gWmPortEventData[22];
 _Static_assert(sizeof(gWmPortEventData) >= 44, "Storage too small: gWmPortEventData");
 __typeof__(gWmCommandBuffers[0]) gWmCommandBuffers[10];
 _Static_assert(sizeof(gWmCommandBuffers) >= 2560, "Storage too small: gWmCommandBuffers");
+
+WmWork gWmWork;

@@ -23,7 +23,7 @@ endfunction()
 
 
 _hg_wireless_library(heartgold_wm_core_native_original
-    "${_hg_wireless_sources}/wm_core_native_adapted.c")
+    "${ntr_source}/libraries/wm/src/wm_core_compat.c")
 
 _hg_wireless_library(heartgold_wm_native_candidates
     "${game_source}/lib/NitroSDK/src/wm_requests.c"

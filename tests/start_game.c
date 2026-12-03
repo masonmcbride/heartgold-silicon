@@ -117,7 +117,8 @@ int main(int argc, char **argv)
     if (!HG_RuntimeInitialize(HG_SoundRenderPCM)) return 2;
 
 #ifdef HG_ORIGINAL_ARM7_WIRELESS
-    if (getenv("HEARTGOLD_RADIO_STATION")) {
+    const char *station = getenv("HEARTGOLD_RADIO_STATION");
+    if (station && *station) {
         OS_Init();
         HG_ConfigureArm7Runtime(HG_Arm7Start, HG_Arm7Poll);
     }

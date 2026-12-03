@@ -116,6 +116,8 @@ set(native_headers
     lib/include/nnsys/snd_arc_internal.h lib/include/nnsys/snd_arc_strm_internal.h
     lib/include/nnsys/g2d/g2d_CellTransferManager.h lib/NitroDWC/src/tree-iterator4.h)
 list(APPEND native_headers
+    include/pokemon_types_def.h
+    include/mystery_gift.h
     include/battle/battle.h
     include/battle/trainer_ai.h
     include/battle/battle_pokepic_bob.h
@@ -512,6 +514,34 @@ add_dependencies(heartgold_intro_title
 )
 
 target_compile_options(heartgold_main PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:-include${hg_native_overlay_header}>")
+
+# HG_POKEMON_VFS_ABI
+# Preserve original include ordering and redirect serialized ABI headers.
+set(hg_pokemon_vfs "${PROJECT_BINARY_DIR}/native/pokemon-abi-vfs.json")
+
+file(GENERATE OUTPUT "${hg_pokemon_vfs}" CONTENT
+"{
+  \"version\": 0,
+  \"use-external-names\": false,
+  \"roots\": [
+    {
+      \"type\": \"file\",
+      \"name\": \"${game_source}/include/pokemon_types_def.h\",
+      \"external-contents\": \"${native_root}/include/pokemon_types_def.h\"
+    },
+    {
+      \"type\": \"file\",
+      \"name\": \"${game_source}/include/mystery_gift.h\",
+      \"external-contents\": \"${native_root}/include/mystery_gift.h\"
+    }
+  ]
+}
+")
+
+target_compile_options(heartgold_main PRIVATE
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-ivfsoverlay${hg_pokemon_vfs}>"
+)
+
 # Match config.mk: GF_ASSERT expressions include required resource-registration
 # calls, so compiling them out changes the original game behavior.
 target_compile_definitions(heartgold_main PRIVATE HEARTGOLD ENGLISH PM_KEEP_ASSERTS
@@ -548,7 +578,7 @@ add_executable(heartgold "${PROJECT_SOURCE_DIR}/tests/start_game.c")
 # independent compiler work no longer waits for script/event payload bytes.
 add_dependencies(heartgold assets)
 target_compile_definitions(heartgold PRIVATE
-    HG_DEFAULT_FIRMWARE_PATH="${PROJECT_BINARY_DIR}/runtime-firmware.bin")
+    HG_DEFAULT_FIRMWARE_PATH="${PROJECT_SOURCE_DIR}/local-runtime/firmware.bin")
 target_link_libraries(heartgold PRIVATE heartgold_main nitro_sdk)
 add_test(NAME script_conversion COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_scripts.py" --work "${PROJECT_BINARY_DIR}")

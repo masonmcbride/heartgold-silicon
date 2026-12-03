@@ -5,6 +5,48 @@ set(GUEST32_GAME_BINARY_DIR "${PROJECT_BINARY_DIR}")
 add_subdirectory("${PROJECT_SOURCE_DIR}/compiler/guest32" "${PROJECT_BINARY_DIR}/guest32-compiler")
 get_target_property(guest32_tools guest32-lower HG_LLVM_TOOLS_DIR)
 include("${CMAKE_CURRENT_LIST_DIR}/wm_guest32.cmake")
+
+# Original ARM7 wireless compilation.
+# Compile the original driver and retain ABI/symbol evidence.
+add_custom_target(heartgold_wl_arm7_guest32
+    COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_LIST_DIR}/wl_arm7_guest32.py"
+        --game "${game_source}"
+        --build "${PROJECT_BINARY_DIR}"
+        --out "${PROJECT_BINARY_DIR}/wl-arm7-guest32"
+        --llvm-bin "${guest32_tools}"
+        --lowerer $<TARGET_FILE:guest32-lower>
+    DEPENDS guest32-lower
+    VERBATIM)
+
+heartgold_test_fixture(wireless_arm7_image heartgold_wl_arm7_guest32)
+add_test(NAME wireless_arm7_image COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/wireless/test_arm7_image.py" --build "${PROJECT_BINARY_DIR}")
+set_tests_properties(wireless_arm7_image PROPERTIES FIXTURES_REQUIRED wireless_arm7_image)
+
+# Executable original ARM7 runtime. It is separate from provider admission:
+# successful boot, IRQ/PXI ownership and scan execution are runtime gates.
+set(arm7_runtime_dir "${PROJECT_BINARY_DIR}/wl-arm7-guest32/runtime")
+add_custom_command(OUTPUT "${arm7_runtime_dir}/wireless.o" "${arm7_runtime_dir}/data.o"
+        "${arm7_runtime_dir}/dispatch.c" "${arm7_runtime_dir}/aliases.S" "${arm7_runtime_dir}/hw_masks.h"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/cmake/wl_arm7_runtime.py"
+        --build "${PROJECT_BINARY_DIR}" --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
+    DEPENDS heartgold_wl_arm7_guest32
+        "${PROJECT_SOURCE_DIR}/cmake/wl_arm7_runtime.py"
+        "${PROJECT_SOURCE_DIR}/cmake/wl_arm7_image.py"
+        "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/arm7/boot.c"
+        "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/arm7/providers.json"
+    VERBATIM)
+set_source_files_properties("${arm7_runtime_dir}/wireless.o" "${arm7_runtime_dir}/data.o" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+add_library(heartgold_arm7_runtime STATIC EXCLUDE_FROM_ALL
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/arm7/runtime.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/os/msl_arithmetic.c"
+    "${arm7_runtime_dir}/wireless.o" "${arm7_runtime_dir}/data.o"
+    "${arm7_runtime_dir}/dispatch.c" "${arm7_runtime_dir}/aliases.S")
+target_include_directories(heartgold_arm7_runtime PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers" "${arm7_runtime_dir}")
+target_link_libraries(heartgold_arm7_runtime PUBLIC nitro_sdk heartgold_guest32_runtime heartgold_guest32_context heartgold_guest32_mi)
+target_link_libraries(heartgold PRIVATE heartgold_arm7_runtime)
+target_compile_definitions(heartgold PRIVATE HG_ORIGINAL_ARM7_WIRELESS=1)
 set(guest32_dir "${PROJECT_BINARY_DIR}/guest32-ovy0")
 set(guest32_original "${game_source}/lib/NitroDWC/src/match_browse.c")
 set(guest32_ir "${guest32_dir}/match_browse.ll")

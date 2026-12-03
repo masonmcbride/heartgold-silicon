@@ -29,6 +29,26 @@ static unsigned expected, bad, active;
 static struct {uint32_t id, bytes; void *ptr;} binds[BIND_CAP];
 static uint32_t serial;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static _Thread_local uint32_t transaction_owner;
+void HG_NVRAM_Lock(uint32_t owner) {
+    if (!owner || transaction_owner) abort();
+    pthread_mutex_lock(&lock); transaction_owner=owner;
+}
+void HG_NVRAM_Unlock(uint32_t owner) {
+    if (!owner || transaction_owner!=owner) abort();
+    transaction_owner=0; pthread_mutex_unlock(&lock);
+}
+uint8_t HG_NVRAM_ReadStatus(void) {
+    if(!transaction_owner)pthread_mutex_lock(&lock);
+    uint8_t status=wel?2:0;
+    if(!transaction_owner)pthread_mutex_unlock(&lock);
+    return status;
+}
+void HG_NVRAM_Reset(void) {
+    if(!transaction_owner)pthread_mutex_lock(&lock);
+    wel=0;
+    if(!transaction_owner)pthread_mutex_unlock(&lock);
+}
 
 static int io(uint32_t pos, void *ptr, uint32_t bytes, int writing) {
     uint32_t done = 0;
@@ -43,6 +63,13 @@ static int io(uint32_t pos, void *ptr, uint32_t bytes, int writing) {
 }
 static int span(uint32_t pos, uint32_t bytes) {
     return bytes && pos <= flash_size && bytes <= flash_size-pos;
+}
+int HG_NVRAM_ReadBytes(uint32_t address,void *out,uint32_t bytes){
+    if(!out||flash_fd<0||!span(address,bytes))return 0;
+    if(!transaction_owner)pthread_mutex_lock(&lock);
+    int result=io(address,out,bytes,0);
+    if(!transaction_owner)pthread_mutex_unlock(&lock);
+    return result;
 }
 uint32_t HG_NVRAM_BindBuffer(void *p, uint32_t bytes) {
     if (flash_fd < 0 || !p || !bytes) return 0;
@@ -119,7 +146,7 @@ static void on_nvram(PXIFifoTag tag, uPtr raw, BOOL err) {
 }
 int HG_NVRAM_Initialize(const char *path) {
     if(flash_fd>=0)return 0;
-    if(!path || !*path)path="heartgold-native-firmware.bin";
+    if(!path || !*path){errno=EINVAL;return 0;}
     int created=0;
     int fd=open(path,O_RDWR|O_NOFOLLOW|O_CLOEXEC|O_CREAT|O_EXCL,0600);
     if(fd>=0)created=1;

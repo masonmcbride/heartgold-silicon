@@ -24,6 +24,24 @@ int main(void)
     fflush(stdout);
     OS_Init();
     CHECK(OS_IsVAlarmAvailable());
+    /* Native SDK allocates separate, bounded ID banks for both DS CPUs. */
+    s32 ids[2][48];
+    unsigned counts[2] = {0, 0};
+    for (unsigned cpu = 0; cpu < 2; ++cpu) {
+        s32 id;
+        while ((id = OS_GetLockIDForProcessor(cpu)) != OS_LOCK_ID_ERROR) {
+            CHECK(counts[cpu] < 48);
+            CHECK(id >= (cpu ? OS_SUBP_LOCK_ID_START : OS_MAINP_LOCK_ID_START));
+            CHECK(id <= (cpu ? OS_SUBP_LOCK_ID_END : OS_MAINP_LOCK_ID_END));
+            for (unsigned i = 0; i < counts[cpu]; ++i) CHECK(ids[cpu][i] != id);
+            ids[cpu][counts[cpu]++] = id;
+        }
+        CHECK(counts[cpu] > 0);
+        for (unsigned i = 0; i < counts[cpu]; ++i) OS_ReleaseLockID(ids[cpu][i]);
+        id = OS_GetLockIDForProcessor(cpu);
+        CHECK(id == ids[cpu][0]);
+        OS_ReleaseLockID(id);
+    }
     OSThreadInfo *info = OS_GetThreadInfo();
     OSThread *launcher = info->current;
     CHECK(info->current != NULL && info->current->id == 0);

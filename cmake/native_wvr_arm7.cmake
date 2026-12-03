@@ -1,29 +1,4 @@
-# Original ARM7 loader, with a native-width PXI boundary and typed BSS.
-# Replace only the native SDK's zero-ID/no-op stubs; keep the original ARM
-# implementation and all other spinlock behavior in the generated source.
-set(_spinlock_original "${ntr_source}/libraries/os/src/os_spinLock.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_spinlock_original}")
-file(READ "${_spinlock_original}" _spinlock_text)
-set(_spinlock_stub [=[s32 OS_GetLockID( void )
-{
-    return 0;
-}
-
-void OS_ReleaseLockID( u16 lockID )
-{
-    return;
-}]=])
-string(FIND "${_spinlock_text}" "${_spinlock_stub}" _spinlock_found)
-if(_spinlock_found LESS 0)
-    message(FATAL_ERROR "Review changed native SDK lock-ID stubs")
-endif()
-string(REPLACE "${_spinlock_stub}" "#include \"${PROJECT_SOURCE_DIR}/hardware_drivers/os/native_lock_ids.inc\""
-    _spinlock_text "${_spinlock_text}")
-file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/native")
-file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/native/os_spinLock.c" CONTENT "${_spinlock_text}" @ONLY)
-get_target_property(_os_sources ntr_os SOURCES)
-list(REMOVE_ITEM _os_sources "${_spinlock_original}")
-set_property(TARGET ntr_os PROPERTY SOURCES ${_os_sources} "${PROJECT_BINARY_DIR}/native/os_spinLock.c")
+# Original ARM7 loader and native hardware transport.
 set(wvr_arm7_source "${PROJECT_BINARY_DIR}/native/wvr-arm7/wvr_arm7.c")
 add_custom_command(OUTPUT "${wvr_arm7_source}"
     BYPRODUCTS "${PROJECT_BINARY_DIR}/native/wvr-arm7/wmsp_internal.h"
@@ -36,6 +11,12 @@ add_custom_command(OUTPUT "${wvr_arm7_source}"
         "${game_source}/sub/include/wl_internal.h"
     VERBATIM)
 target_sources(ntr_sim_state PRIVATE "${wvr_arm7_source}")
+target_sources(ntr_sim_state PRIVATE
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/radio/virtual_radio.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/radio/distribution_station.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/radio/wifi_mac.c"
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/radio/wifi_guest32.c")
+
 set_source_files_properties("${wvr_arm7_source}" PROPERTIES
     INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
 add_executable(test_native_wvr_arm7 tests/test_native_wvr_arm7.c
@@ -69,3 +50,24 @@ add_executable(local_plaza_join_probe tests/local_plaza_join_probe.c)
 target_link_libraries(local_plaza_join_probe PRIVATE native_host)
 target_include_directories(local_plaza_join_probe PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
 set_tests_properties(native_http PROPERTIES TIMEOUT 20)
+
+# Durable receive-side regressions. These do not establish live WM readiness.
+foreach(radio_test IN ITEMS virtual_radio distribution_station wifi_mac)
+    add_executable(test_${radio_test} tests/test_${radio_test}.c
+        hardware_drivers/wireless/radio/virtual_radio.c
+        hardware_drivers/wireless/radio/distribution_station.c
+        hardware_drivers/wireless/radio/wifi_mac.c
+        hardware_drivers/wireless/radio/wifi_guest32.c)
+    target_compile_options(test_${radio_test} PRIVATE -UNDEBUG
+        -fsanitize=address,undefined -fno-sanitize-recover=all)
+    target_link_options(test_${radio_test} PRIVATE -fsanitize=address,undefined)
+    add_test(NAME ${radio_test} COMMAND test_${radio_test})
+    set_tests_properties(${radio_test} PROPERTIES
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 30)
+endforeach()
+foreach(original_test IN ITEMS rx beacon)
+    add_test(NAME wireless_original_${original_test} COMMAND "${Python3_EXECUTABLE}" -B
+        "${PROJECT_SOURCE_DIR}/tests/wireless/test_original_${original_test}.py")
+    set_tests_properties(wireless_original_${original_test} PROPERTIES
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 60)
+endforeach()

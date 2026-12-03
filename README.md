@@ -8,6 +8,7 @@ native pointers stay native. The compiler and runtime make that boundary explici
 
 ```sh
 ./build.sh
+./run_cmd
 ```
 
 Apple Silicon macOS, Homebrew, Git and Xcode Command Line Tools are required.

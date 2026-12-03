@@ -1,0 +1,32 @@
+#!/bin/sh
+
+# Launch the canonical build directly; debugging is opt-in.
+set -eu
+
+cd "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+
+if [ ! -x ./build/game/heartgold ]; then
+    echo 'HeartGold is not built. Run ./build.sh first.' >&2
+    exit 1
+fi
+
+export HEARTGOLD_LOCAL_AUTH_CONFIG="${HEARTGOLD_LOCAL_AUTH_CONFIG:-$PWD/local-runtime/casesignal-plaza-auth.json}"
+export HEARTGOLD_SAVE="${HEARTGOLD_SAVE:-$PWD/local-runtime/source-cartridge.nds.sav}"
+export HEARTGOLD_CARTRIDGE="${HEARTGOLD_CARTRIDGE:-$PWD/local-runtime/source-cartridge.nds}"
+export HEARTGOLD_FIRMWARE="${HEARTGOLD_FIRMWARE:-$PWD/local-runtime/firmware.bin}"
+export HEARTGOLD_RADIO_STATION="${HEARTGOLD_RADIO_STATION-$PWD/local-runtime/distributions/beacons}"
+export HEARTGOLD_AUDIO_RENDERER="${HEARTGOLD_AUDIO_RENDERER-enhanced}"
+export HEARTGOLD_FAST_TRANSITIONS="${HEARTGOLD_FAST_TRANSITIONS:-1}"
+
+for input in "$HEARTGOLD_SAVE" "$HEARTGOLD_CARTRIDGE" "$HEARTGOLD_FIRMWARE"; do
+    if [ ! -f "$input" ] || [ ! -r "$input" ] || [ ! -s "$input" ]; then
+        printf 'Missing, unreadable, or empty runtime input: %s\n' "$input" >&2
+        exit 1
+    fi
+done
+
+case "${1:-}" in
+    '') exec ./build/game/heartgold ;;
+    -d|--debug) exec lldb -o run ./build/game/heartgold ;;
+    *) echo 'Usage: ./run_cmd [-d|--debug]' >&2; exit 2 ;;
+esac

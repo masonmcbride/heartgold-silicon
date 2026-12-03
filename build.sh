@@ -1,6 +1,7 @@
 #!/bin/bash
 # Bootstrap only; the managed interpreter owns progress, logging and validation.
 set -eu
+export HEARTGOLD_AUDIO_RENDERER="${HEARTGOLD_AUDIO_RENDERER-enhanced}"
 source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 binary_dir="$source_dir/build/game"
 verbose=0

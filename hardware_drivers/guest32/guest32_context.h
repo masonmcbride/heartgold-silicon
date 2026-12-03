@@ -9,6 +9,8 @@ uint32_t *g32_cpsr(void*);
 unsigned char *g32_cp_state(void*);
 void **g32_context_storage(void*);
 void g32_context_cleanup(void*,void(*)(void*));
+/* Select measured processor ABI before any continuation is registered. */
+void g32_context_arm7(void*);
 void guest32_OS_InitContext(void*,uint32_t,uint32_t,uint32_t);
 void g32_bind_thread_context(void*,uint32_t,uint32_t,uint32_t);
 __attribute__((returns_twice)) int guest32_OS_SaveContext(void*,uint32_t);

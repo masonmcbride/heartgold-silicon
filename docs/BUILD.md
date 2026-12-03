@@ -28,33 +28,81 @@ Current runtime limits and observed fixes are in the
 
 ## Run your story save
 
-From the repository root:
+From the repository root, launch immediately with your existing local runtime configuration:
 
 ```sh
-HEARTGOLD_SAVE="$PWD/local-runtime/source-cartridge.nds.sav" \
-HEARTGOLD_CARTRIDGE="$PWD/local-runtime/source-cartridge.nds" \
-HEARTGOLD_FIRMWARE="$PWD/local-runtime/runtime-firmware.bin" \
-./build/game/heartgold
+./run_cmd
 ```
 
-Replace the last line with `lldb ./build/game/heartgold` to debug, then enter `run`.
-The story save is separate from the local plaza save. For local network testing,
-use `tools/run_local_plaza.sh` and the
-[network guide](GLOBAL_TERMINAL_NATIVE.md).
+This executes `build/game/heartgold` directly without rebuilding or opening a
+debugger. Title and Continue screens remain. `./run_cmd --debug` launches under LLDB and starts the game automatically. Existing environment overrides for save, cartridge, firmware,
+and networking are respected. The canonical firmware is
+`local-runtime/firmware.bin`, combining virtual radio and local WFC settings.
 
-`local-runtime/` contains active launch inputs and persistent plaza state.
-`recovery.tar.gz` holds deduplicated save/firmware snapshots; its `manifest.json`
-maps old paths to content-addressed members. Extract a snapshot to a temporary
-location before deliberately replacing a live save. Close the game first.
-Older captures and debug output are in `data silo/runtime-evidence.tar.gz`.
+The launcher enables `HEARTGOLD_FAST_TRANSITIONS=1`: normal palette fades and
+screen wipes are capped at four visual steps with one frame per step. This
+keeps a short brightness ramp instead of a one-frame flash, and preserves
+already shorter effects. Their setup, final state, HBlank/VBlank work and
+cleanup still execute; this is not a global game speed change. Restore original durations with:
+
+```sh
+HEARTGOLD_FAST_TRANSITIONS=0 ./run_cmd
+```
+
+This preference covers `BeginNormalPaletteFade` effects. Scripted pauses,
+camera motion, sprite panel slides, battle sequences and resource loading retain
+their own timing. Direct executable launches retain original fades unless the
+variable is explicitly set to `1`.
+
+Virtual wireless is enabled by default. The original ARM7/ARM9 scan, reception,
+distribution decoding and Mystery Gift redemption paths remain in the game.
+Select a compatible 856-byte Wonder Card by encoding it into a station directory:
+
+```sh
+python3 tools/radio/encode_distribution.py event.pcd local-runtime/distributions/beacons
+./run_cmd
+```
+
+Use `HEARTGOLD_RADIO_STATION=/path/to/station ./run_cmd` to select another station,
+or `HEARTGOLD_RADIO_STATION= ./run_cmd` to disable virtual wireless.
+The encoder preserves event contents; it does not convert incompatible events.
+No distribution selector interface is included.
+
+Local Wi-Fi Plaza remains opt-in. Start the local servers described in the
+[network guide](GLOBAL_TERMINAL_NATIVE.md), then launch with:
+
+```sh
+HEARTGOLD_WFC_BACKEND=local ./run_cmd
+```
+
+`local-runtime/` holds one cartridge (`source-cartridge.nds`), the canonical save
+(`source-cartridge.nds.sav`), firmware, distributions, local service configuration
+and persistent Plaza state. Only the canonical save and distribution inputs are
+tracked; cartridge, firmware and private service configuration remain local.
+
+Validate the corrected native save layout and sector/Mystery Gift checksums:
+
+```sh
+python3 tools/migrate_pokemon_abi_save.py local-runtime/source-cartridge.nds.sav
+```
+
+For older native saves with the widened Pokémon layout, pass an unused output
+path as a second argument to migrate without overwriting the input. This utility
+is specific to that legacy layout; authentic DS saves should not be migrated.
+Pokémon and Wonder Card sizes now match their DS serialized layouts, but no
+independent authentic DS save fixture has been tested here. The bounded audit
+found `SysInfo` still occupies 104 native bytes versus 92 with the original ARM32
+headers, so complete save compatibility is not established. The canonical save
+keeps the received Arceus card pending delivery so it can be redeemed repeatedly
+without saving afterward.
 
 ## Source ownership
 
 `CMakeLists.txt` records repository URLs and exact revisions. HeartGold stays
 pinned. The SDK comes from our `masonmcbride/libntr` fork and is also currently
 pinned; automatic tracking of its main branch is not implemented.
-General SDK fixes belong in that fork. Local native adaptations currently live
-in `cmake/sdk/` and `hardware_drivers/`.
+SDK implementations and SDK_PORT corrections belong in that fork. HeartGold
+integration and native hardware implementations live in this repository.
 
 Managed checkouts are reused at matching revisions. CMake fetches missing commits
 and refuses to switch a dirty checkout; it does not reset or stash your edits.

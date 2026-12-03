@@ -36,6 +36,7 @@ typedef struct Contexts {
     pthread_mutex_t irq_lock;
     pthread_cond_t irq_event;
     uint32_t pending;
+    uint32_t context_bytes,thread_bytes,state_offset,top_offset,bottom_offset,cp_bytes;
 } Contexts;
 _Static_assert(offsetof(Continuation,lr)==168,"assembly LR offset");
 _Static_assert(offsetof(Continuation,ram)==176,"assembly RAM offset");
@@ -51,12 +52,19 @@ static void destroy(void *ram){
 static Contexts *contexts(void *ram){
     Contexts **slot=(Contexts**)g32_context_storage(ram);
     if(!*slot){*slot=calloc(1,sizeof **slot);if(!*slot)bad("context metadata allocation");
+        (*slot)->context_bytes=100;(*slot)->thread_bytes=192;(*slot)->state_offset=100;
+        (*slot)->top_offset=144;(*slot)->bottom_offset=148;(*slot)->cp_bytes=28;
         if(pthread_mutex_init(&(*slot)->irq_lock,NULL) || pthread_cond_init(&(*slot)->irq_event,NULL))bad("interrupt wait initialization");
         g32_context_cleanup(ram,destroy);}
     return *slot;
 }
+void g32_context_arm7(void *ram){
+    Contexts *c=contexts(ram);if(c->list)bad("processor ABI changed after context registration");
+    c->context_bytes=72;c->thread_bytes=164;c->state_offset=72;
+    c->top_offset=116;c->bottom_offset=120;c->cp_bytes=0;
+}
 static Continuation *get(void *ram,uint32_t address){
-    g32_resolve(ram,address,100,0);Contexts *c=contexts(ram);
+    Contexts *c=contexts(ram);g32_resolve(ram,address,c->context_bytes,0);
     for(Continuation *p=c->list;p;p=p->next)if(p->guest==address)return p;
     Continuation *p=calloc(1,sizeof *p);if(!p)bad("continuation allocation");
     if(c->serial==0x03ffffff)bad("continuation identity exhausted");
@@ -78,10 +86,10 @@ void g32_bind_thread_context(void *ram,uint32_t thread,uint32_t bottom,uint32_t 
     /* These offsets are guarded by original source/header hashes and ARM32
      * static assertions in the original scheduler regression. The hook runs
      * only after all original OS_CreateThread stores have completed. */
-    g32_resolve(ram,thread,192,0);
+    Contexts *c=contexts(ram);g32_resolve(ram,thread,c->thread_bytes,0);
     if(size<8 || bottom<size)bad("thread registration stack extent");
     uint32_t top=bottom-size;
-    if(read32(ram,thread+144)!=top || read32(ram,thread+148)!=bottom)bad("thread registration disagrees with original stores");
+    if(read32(ram,thread+c->top_offset)!=top || read32(ram,thread+c->bottom_offset)!=bottom)bad("thread registration disagrees with original stores");
     g32_resolve(ram,top,size,0);
     Continuation *p=get(ram,thread);
     if(!p->initialized || p->saved)bad("thread registration requires original context initialization");
@@ -94,7 +102,7 @@ Continuation *g32_context_save_record(void *ram,uint32_t address){
     g32_execution_save(ram,&p->frame,&p->stack,&p->floor);
     write32(ram,address,*g32_cpsr(ram));write32(ram,address+4,1);
     write32(ram,address+56,g32_stack_pointer(ram));write32(ram,address+64,p->identity+4);
-    memcpy(g32_resolve(ram,address+72,28,0),g32_cp_state(ram),28);
+    if(c->cp_bytes)memcpy(g32_resolve(ram,address+72,c->cp_bytes,0),g32_cp_state(ram),c->cp_bytes);
     return p;
 }
 int g32_context_finish(Continuation *p){
@@ -114,7 +122,7 @@ Continuation *g32_context_load_record(void *ram,uint32_t address){
     Contexts *c=contexts(ram);Continuation *p=get(ram,address),*old=c->current;
     if(!p->saved && !p->initialized)bad("load without original initialization or save");
     if(old)g32_execution_save(ram,&old->frame,&old->stack,&old->floor);
-    if(old && old!=p && old->thread && read32(ram,old->thread+100)==2){
+    if(old && old!=p && old->thread && read32(ram,old->thread+c->state_offset)==2){
         g32_execution_discard(ram);g32_execution_save(ram,&old->frame,&old->stack,&old->floor);
     }
     if(p->saved){
@@ -133,7 +141,7 @@ Continuation *g32_context_load_record(void *ram,uint32_t address){
         p->stack=sp-G32_MAIN_RAM_BASE;p->floor=top+4-G32_MAIN_RAM_BASE;
     }
     *g32_cpsr(ram)=read32(ram,address);
-    memcpy(g32_cp_state(ram),g32_resolve(ram,address+72,28,0),28);
+    if(c->cp_bytes)memcpy(g32_cp_state(ram),g32_resolve(ram,address+72,c->cp_bytes,0),c->cp_bytes);
     g32_execution_load(ram,p->frame,p->stack,p->floor);c->current=p;
 #if __has_feature(address_sanitizer)
     __sanitizer_start_switch_fiber(old?&old->fake_stack:NULL,p->stack_bottom,p->native_size);
