@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+#include <mach-o/dyld.h>
+
 #include <ntr_host.h>
 #include "nvram.h"
 #include "../hardware_drivers/audio/native_audio.h"
@@ -12,12 +15,65 @@ extern void SIM_pxiInit(void);
 extern int SIM_procPxiThread(void *);
 extern int SIM_procPxi7to9Thread(void *);
 extern void HG_NativeWirelessInitialize(void);
+
+#ifdef HG_ORIGINAL_ARM7_WIRELESS
+#include "../hardware_drivers/wireless/arm7/runtime.h"
+extern void HG_ConfigureArm7Runtime(int (*start)(void), void (*poll)(void));
+#endif
 #ifdef HG_NATIVE_OVERLAYS
 #include <stdio.h>
 extern int HG_PrepareGameOverlays(void);
 #endif
+
+extern int HG_BackupSync(void);
+
+static char **hg_boot_argv;
+static char hg_boot_executable[4096];
+
+_Noreturn void HG_NativeResetCartridge(u32 parameter)
+{
+    if (parameter != 0) {
+        fprintf(stderr,
+            "Unsupported native reset parameter: 0x%08x\n",
+            parameter);
+        abort();
+    }
+
+    /* Complete original outstanding cartridge operations. */
+    CARD_WaitRomAsync();
+    CARD_WaitBackupAsync();
+
+    if (!HG_BackupSync()) {
+        perror("Native reset: save synchronization");
+        abort();
+    }
+
+    HG_BackupClose();
+
+    fprintf(stderr,
+        "HeartGold: native cartridge soft reset\n");
+
+    fflush(NULL);
+
+    execv(hg_boot_executable, hg_boot_argv);
+
+    perror("HeartGold native reset");
+    abort();
+}
+
 int main(int argc, char **argv)
 {
+
+    hg_boot_argv = argv;
+
+    uint32_t executable_size = sizeof(hg_boot_executable);
+
+    if (_NSGetExecutablePath(
+            hg_boot_executable, &executable_size) != 0) {
+        fprintf(stderr, "Cannot resolve native executable path\n");
+        return 3;
+    }
+
 #ifdef HG_NATIVE_OVERLAYS
     if (!HG_PrepareGameOverlays()) { perror("native overlay registration"); return 1; }
 #endif
@@ -59,6 +115,13 @@ int main(int argc, char **argv)
 
     HG_SoundInitialize();
     if (!HG_RuntimeInitialize(HG_SoundRenderPCM)) return 2;
+
+#ifdef HG_ORIGINAL_ARM7_WIRELESS
+    if (getenv("HEARTGOLD_RADIO_STATION")) {
+        OS_Init();
+        HG_ConfigureArm7Runtime(HG_Arm7Start, HG_Arm7Poll);
+    }
+#endif
 
     HG_Thread *arm7 = HG_CreateThread(
         SIM_procPxiThread, "PXI ARM7", NULL);

@@ -60,6 +60,14 @@ done:
     return ok;
 }
 
+int HG_BackupSync(void)
+{
+    pthread_mutex_lock(&lock);
+    int ok = descriptor >= 0 && fsync(descriptor) == 0;
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
 void HG_BackupClose(void)
 {
     pthread_mutex_lock(&lock);
