@@ -2735,6 +2735,12 @@ __asm__(
                 raise ValueError('Original battle HP bar VRAM casts changed: ' + name)
             text = text.replace(old, '(uintptr_t)' + name)
         return '#include <stdint.h>\n' + text
+    if relative == 'src/overlay_94.c':
+        # Form-change effects use the same 20-emitter/200-particle SPL pools.
+        # Expand both allocation and allocator extent for native structures.
+        text = replace(text, '#include "global.h"',
+                       '#include "global.h"\n#include "graphics/particle_capacity.h"')
+        return replace(text, 'PARTICLE_HEAP_SIZE', 'HG_BATTLE_PARTICLE_WORK_BYTES', count=2)
     if relative == 'src/overlay_06.c':
         # Both the owning allocation and the slot allocator's end pointer must
         # describe the translated native SPL arena. Freeing remains unchanged.

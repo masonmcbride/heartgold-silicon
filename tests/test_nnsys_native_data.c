@@ -167,8 +167,9 @@ static void timer3_register_read(void) {
 void TestBattleParticleWorkspace(const char *);
 int main(int argc, char **argv) {
     timer3_register_read();
-    check(argc==11);particle_workspace(argv[1]);
+    check(argc==12);particle_workspace(argv[1]);
     TestBattleParticleWorkspace(argv[8]);
+    TestBattleParticleWorkspace(argv[11]);
     TestNativePalette(argv[2],argv[3]);
     TestPartyMenuPalette(argv[9]);
     TestNativeBagHeap(argv[10]);

@@ -186,7 +186,8 @@ print(run([str(work/'test'),str(root/'upstream/pokeheartgold/files/a/0/5/9'),
            str(root/'upstream/pokeheartgold/files/demo/intro/intro/intro_00000061.NCER'),
            str(root/'upstream/pokeheartgold/files/a/0/2/9'),
            str(root/'upstream/pokeheartgold/files/graphic/plist_gra/plist_gra_00000016.NCLR'),
-           str(root/'upstream/pokeheartgold/files/a/0/1/5')]),end='')
+           str(root/'upstream/pokeheartgold/files/a/0/1/5'),
+           str(root/'upstream/pokeheartgold/files/a/2/0/6')]),end='')
 tables=build/'CMakeFiles/heartgold_runtime.dir/g3-probe/nnsys_tables.c.o'
 relocations=run(['otool','-rv',str(tables)])
 for name in ['_NNSi_G3dAnmObjInitNsBma','_NNSi_G3dAnmObjInitNsBtp',
