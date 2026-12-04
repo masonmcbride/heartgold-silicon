@@ -1042,11 +1042,11 @@ extern "C" void PPWLobbyPlayers_SetSelf(
         return text  # Guarded host-attachment phase boundary is applied below.
     if relative == 'src/battle/battle_system.c':
         return adapt_battle_background_vram(text)
-    # HG_NATIVE_SUMMARY_POLYGON_COMMAND
+    # HG_NATIVE_SUMMARY_SWAP_COMMAND
     if relative == 'src/pokemon_summary_scene.c':
         if hashlib.sha256(text.encode()).hexdigest() != '48f628b32499d882874c2ad707b0ffd57958f5737e9d9db1ef0b9ea058383c59':
             raise ValueError("Original summary scene source drift")
-        text = replace(text, '*(vu32 *)0x04000540 = 1;', 'G3_Direct1(G3OP_POLYGON_ATTR, 1);', count=1)
+        text = replace(text, '*(vu32 *)0x04000540 = 1;', 'G3_SwapBuffers(GX_SORTMODE_MANUAL, GX_BUFFERMODE_Z);', count=1)
         return text
 
     if relative == 'lib/src/spl_draw_ptcl.c':

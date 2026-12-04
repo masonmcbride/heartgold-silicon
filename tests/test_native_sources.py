@@ -35,6 +35,34 @@ def expected_common_storage(relative, text):
 
 
 class NativeSourceAdaptations(unittest.TestCase):
+    def test_summary_portrait_finishes_each_geometry_frame(self):
+        relative = 'src/pokemon_summary_scene.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        draw = adapted.split('void PokemonSummary_DrawPokepic(', 1)[1].split('\n}', 1)[0]
+        code = r'''
+#include <assert.h>
+typedef struct { void *pokepicManager; } PokemonSummary;
+enum { GX_SORTMODE_MANUAL = 1, GX_BUFFERMODE_Z = 0 };
+static unsigned draws, swaps;
+static void NNS_G2dSetupSoftwareSpriteCamera(void) {}
+static void PokepicManager_DrawAll(void *manager) { assert(manager); ++draws; }
+static void G3_SwapBuffers(int sort, int depth) {
+    assert(sort == 1 && depth == 0 && draws == swaps + 1); ++swaps;
+}
+void PokemonSummary_DrawPokepic(''' + draw + '\n}\n' + r'''
+int main(void) {
+    PokemonSummary summary = { &draws };
+    PokemonSummary_DrawPokepic(&summary);
+    PokemonSummary_DrawPokepic(&summary);
+    assert(draws == 2 && swaps == 2);
+}
+'''
+        with tempfile.TemporaryDirectory(dir=WORK) as folder:
+            source, binary = Path(folder)/'summary.c', Path(folder)/'summary'
+            source.write_text(code)
+            subprocess.run(['clang', '-Werror', str(source), '-o', str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_overlay_source_listing_matches_imported_registry(self):
         listing = subprocess.check_output([
             sys.executable, '-B', str(ROOT / 'cmake/native_sources.py'),
