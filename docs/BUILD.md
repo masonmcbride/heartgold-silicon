@@ -93,8 +93,16 @@ Pokémon and Wonder Card sizes now match their DS serialized layouts, but no
 independent authentic DS save fixture has been tested here. The bounded audit
 found `SysInfo` still occupies 104 native bytes versus 92 with the original ARM32
 headers, so complete save compatibility is not established. The canonical save
-keeps the received Arceus card pending delivery so it can be redeemed repeatedly
-without saving afterward.
+keeps the checkpoint before Arceus reception, with no Wonder Cards or pending
+gifts. The original game automatically saves a successfully received card. To
+repeat wireless reception, close the game and run these commands for each attempt:
+
+```sh
+cp local-runtime/source-cartridge.nds.sav "${TMPDIR:-/tmp}/heartgold-reception.nds.sav"
+HEARTGOLD_SAVE="${TMPDIR:-/tmp}/heartgold-reception.nds.sav" ./run_cmd
+```
+
+Each attempt uses a fresh copy, preserving the canonical checkpoint.
 
 ## Source ownership
 
