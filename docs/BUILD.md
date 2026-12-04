@@ -109,14 +109,19 @@ found `SysInfo` still occupies 104 native bytes versus 92 with the original ARM3
 headers, so complete save compatibility is not established. The canonical save
 keeps the checkpoint before Arceus reception, with no Wonder Cards or pending
 gifts. The original game automatically saves a successfully received card. To
-repeat wireless reception, close the game and run these commands for each attempt:
+repeat wireless reception while keeping your current story progress, close the
+game and clear Mystery Gift before each attempt:
 
 ```sh
-cp local-runtime/source-cartridge.nds.sav "${TMPDIR:-/tmp}/heartgold-reception.nds.sav"
-HEARTGOLD_SAVE="${TMPDIR:-/tmp}/heartgold-reception.nds.sav" ./run_cmd
+python3 tools/clear_mystery_gift.py
+./run_cmd
 ```
 
-Each attempt uses a fresh copy, preserving the canonical checkpoint.
+The tool edits the canonical save by default; pass another save path to edit that
+file instead. It clears all Wonder Cards, pending gifts and event receipt flags
+in both banks, repairs checksums, and preserves menu unlock state and all other
+save data. Already redeemed Pokemon remain in your party or PC. Invalid saves
+are rejected before writing. Only the migrated native save layout is supported.
 
 ## Source ownership
 
