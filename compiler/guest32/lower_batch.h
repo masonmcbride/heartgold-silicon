@@ -97,12 +97,23 @@ static int lowerBatch(const char *Request,const char *Report){
   struct Result { int Status=0;double Seconds=0;LowerTimes Times;std::string Log; };
   std::vector<Result> Results(Jobs.size());
   std::atomic<size_t> Next{0};std::atomic<bool> Failed{false};
-  std::atomic<unsigned> CatalogLoads{0};
+  // One authoritative immutable catalog per declared path, shared by all jobs.
+  // Dense job slots hold direct pointers; no worker rediscovers catalog identity.
+  auto CatalogBegin=std::chrono::steady_clock::now();
+  std::map<std::string,Image> Images;
+  std::vector<const Image*> JobImages(Jobs.size(),nullptr);
+  for(size_t J=0;J<Jobs.size();++J)for(size_t I=3;I<Jobs[J].size();++I)
+    if(Jobs[J][I]=="--image"){
+      const auto &Path=Jobs[J][++I];
+      auto [Found,Inserted]=Images.try_emplace(CanonicalPaths.at(Path));
+      if(Inserted)Found->second.read(Path);
+      JobImages[J]=&Found->second;
+    }
+  double CatalogSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-CatalogBegin).count();
   std::vector<std::thread> Threads;
   for(unsigned Worker=0;Worker<std::min<size_t>(*Workers,Jobs.size());++Worker)
     Threads.emplace_back([&]{
       LLVMContext Context;
-      std::map<std::string,Image> Images;
       while(!Failed){
         size_t Index=Next.fetch_add(1);if(Index>=Jobs.size())break;
         auto &Args=Jobs[Index];std::vector<char*> Argv;
@@ -115,11 +126,10 @@ static int lowerBatch(const char *Request,const char *Report){
           auto Found=ABIPaths.find(Args[++I]);
           if(Found!=ABIPaths.end())PreparedABI=&ABIs[Found->second];
         }
-        R.Status=lowerOne(Argv.size(),Argv.data(),&Context,&Images,&R.Times,&Log,PreparedABI);
+        R.Status=lowerOne(Argv.size(),Argv.data(),&Context,JobImages[Index],&R.Times,&Log,PreparedABI);
         R.Seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-Started).count();
         if(R.Status)Failed=true;
       }
-      CatalogLoads.fetch_add(Images.size());
     });
   for(auto &Thread:Threads)Thread.join();
   if(Failed)return 1; // No successful batch report, hence no successful receipts.
@@ -132,7 +142,7 @@ static int lowerBatch(const char *Request,const char *Report){
   double Seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-Begin).count();
   std::error_code EC;raw_fd_ostream OS(Report,EC);if(EC)reject("lower batch report");
   OS<<formatv("{0:2}",json::Value(json::Object{{"jobs",std::move(Records)},
-     {"catalog_loads",(int64_t)CatalogLoads.load()},{"abi_loads",(int64_t)ABIs.size()},
+     {"catalog_loads",(int64_t)Images.size()},{"catalog_prepare_seconds",CatalogSeconds},{"abi_loads",(int64_t)ABIs.size()},
      {"abi_paths",(int64_t)ABIPaths.size()},{"seconds",Seconds}}))<<'\n';
   OS.close();return OS.has_error()?1:0;
 }

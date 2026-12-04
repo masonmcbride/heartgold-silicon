@@ -110,4 +110,4 @@ trap - INT TERM
 export HEARTGOLD_BOOTSTRAP_SECONDS=$SECONDS
 "$python" -B "$source_dir/cmake/profile_build.py" --build "$binary_dir" --compiler "$cc" --cxx "$cxx" --verbose "$verbose"
 # HeartGold Finder icon
-/usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(a) { $.NSWorkspace.sharedWorkspace.setIconForFileOptions($.NSImage.alloc.initWithContentsOfFile(a[0]), a[1], 0); }' "$source_dir/hardware_drivers/os/assets/icon.jpg" "$binary_dir/heartgold" || :
+/usr/bin/osascript -l JavaScript "$source_dir/hardware_drivers/os/app_icon.js" "$source_dir/hardware_drivers/os/assets/icon.jpg" "$binary_dir/heartgold" || :

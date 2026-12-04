@@ -1,5 +1,6 @@
 """Execute original SysTask callbacks across strict-linked native images. MIT."""
 import argparse
+import atexit
 import hashlib
 import json
 from pathlib import Path
@@ -14,6 +15,8 @@ from frontend import flags
 from code_ids import allocate
 from native_link_evidence import recorded_link_tokens
 from native_image_graph import parse_manifest, source_record
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 
 def main():
@@ -26,12 +29,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     game = ROOT/'upstream/pokeheartgold'
     log = []
+    tools = snapshot_tools([str(llvm/'clang'), str(a.lowerer.resolve())])
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(log,indent=2)+'\n'))
 
     def run(args, ok=True):
         args = list(map(str, args))
-        r = subprocess.run(args, capture_output=True, text=True)
-        log.append(dict(command=args, returncode=r.returncode, stdout=r.stdout, stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(log, indent=2)+'\n')
+        r = compile_step(args,tools) if ok else None
+        if r is None:r = subprocess.run(args, capture_output=True, text=True)
+        log.append(dict(command=args, returncode=r.returncode, cache_hit=getattr(r,'cache_hit',False), stdout=r.stdout, stderr=r.stderr))
         assert (r.returncode == 0) == ok, r.stdout+r.stderr
         return r.stdout+r.stderr
 

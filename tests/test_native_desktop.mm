@@ -1,5 +1,6 @@
 /* Exercise real Cocoa event delivery and the native stereo output queue. */
 #import <AppKit/AppKit.h>
+#import <GameController/GameController.h>
 #include <ntr_host.h>
 #include "../hardware_drivers/metal/g2_metal.h"
 #include "../hardware_drivers/metal/graphics_memory.h"
@@ -25,7 +26,40 @@ static void tone(int16_t *samples,size_t frames)
     }
     audioAdvanced.notify_one();
 }
+extern int HG_RuntimeInitializeWithControllerSource(
+    HG_PCMRender render,
+    NSNotificationCenter *notifications,
+    NSArray<GCController *> *(^enumerate)(void));
+
 static NSWindow *fixtureWindow;
+
+static void focusWindow(NSWindow *window)
+{
+    [NSApp activateIgnoringOtherApps:YES];
+    [window makeKeyAndOrderFront:nil];
+
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2.0];
+
+    while (!window.isKeyWindow || !NSApp.isActive) {
+        if ([deadline timeIntervalSinceNow] <= 0)
+            break;
+
+        NSEvent *event = [NSApp
+            nextEventMatchingMask:NSEventMaskAny
+            untilDate:deadline
+            inMode:NSDefaultRunLoopMode
+            dequeue:YES];
+
+        if (event)
+            [NSApp sendEvent:event];
+
+        [NSApp updateWindows];
+    }
+
+    assert(NSApp.isActive);
+    assert(window.isKeyWindow);
+}
+
 static uint16_t poll(uint16_t *x,uint16_t *y,int *touch){return HG_RuntimePollInput(x,y,touch);}
 static void key(NSEventType type,unsigned code)
 {
@@ -44,7 +78,14 @@ static void mouse(NSEventType type,double x,double y)
 int main(int argc,char **argv)
 {
     @autoreleasepool {
-        assert(HG_RuntimeInitialize(tone));
+        NSNotificationCenter *controllerEvents =
+            [[NSNotificationCenter alloc] init];
+
+        assert(HG_RuntimeInitializeWithControllerSource(
+            tone, controllerEvents,
+            ^NSArray<GCController *> *(void) {
+                return @[];
+            }));
         for(NSWindow *candidate in NSApp.windows)
             if([candidate.title hasPrefix:@"HeartGold"])fixtureWindow=candidate;
         assert(fixtureWindow && fixtureWindow.visible);
@@ -56,14 +97,94 @@ int main(int argc,char **argv)
         }
         std::vector<uint8_t> initial(256*384*4,255);
         for(int i=0;i<3;++i)HG_RuntimePresent(initial.data());
+        focusWindow(fixtureWindow);
         uint16_t x,y;int touch;
         assert(poll(&x,&y,&touch)==0 && !touch);
+        // Exercise the production hot-plug path using Apple's writable
+        // controller snapshot, including a press between two game frames.
+        GCController *controller=[GCController controllerWithExtendedGamepad];
+        GCExtendedGamepad *pad=controller.extendedGamepad;
+        [controllerEvents postNotificationName:GCControllerDidConnectNotification object:controller];
+        [pad.buttonA setValue:1];assert(poll(&x,&y,&touch)==1);
+        key(NSEventTypeKeyDown,36);assert(poll(&x,&y,&touch)==9);
+        key(NSEventTypeKeyUp,36);[pad.buttonA setValue:0];assert(poll(&x,&y,&touch)==0);
+        [pad.buttonB setValue:1];[pad.buttonY setValue:1];[pad.buttonX setValue:1];
+        assert(poll(&x,&y,&touch)==(2|1024|2048));
+        [pad.buttonB setValue:0];[pad.buttonY setValue:0];[pad.buttonX setValue:0];
+        [pad.leftThumbstick setValueForXAxis:0.2f yAxis:-0.2f];assert(poll(&x,&y,&touch)==0);
+        [pad.leftThumbstick setValueForXAxis:-0.8f yAxis:0.8f];assert(poll(&x,&y,&touch)==(32|64));
+        [pad.leftThumbstick setValueForXAxis:0 yAxis:0];assert(poll(&x,&y,&touch)==0);
+        [pad.dpad setValueForXAxis:1 yAxis:-1];assert(poll(&x,&y,&touch)==(16|128));
+        [pad.dpad setValueForXAxis:0 yAxis:0];assert(poll(&x,&y,&touch)==0);
+        [pad.leftShoulder setValue:1];[pad.rightShoulder setValue:1];[pad.buttonMenu setValue:1];
+        assert(poll(&x,&y,&touch)==(512|256|8));
+        [pad.leftShoulder setValue:0];[pad.rightShoulder setValue:0];[pad.buttonMenu setValue:0];
+        assert(poll(&x,&y,&touch)==0);
+        [pad.buttonA setValue:1];
+        // Snapshot setters update state without emitting hardware callbacks.
+        // Deliver the registered callback, including a delayed down event
+        // whose live button state has already advanced to released.
+        GCControllerButtonValueChangedHandler pressed=pad.buttonA.pressedChangedHandler;
+        assert(pressed);
+        [pad.buttonA setValue:0];
+        pressed(pad.buttonA,1,YES);pressed(pad.buttonA,0,NO);
+        assert(poll(&x,&y,&touch)==1);assert(poll(&x,&y,&touch)==0);
+        [pad.buttonA setValue:1];assert(poll(&x,&y,&touch)==1);
+        NSWindow *otherWindow = [[NSWindow alloc]
+            initWithContentRect:NSMakeRect(0,0,100,100)
+            styleMask:NSWindowStyleMaskTitled
+            backing:NSBackingStoreBuffered
+            defer:NO];
+
+        focusWindow(otherWindow);
+        assert(!fixtureWindow.isKeyWindow);
+        assert(poll(&x,&y,&touch)==0);
+        [pad.buttonA setValue:0];
+        focusWindow(fixtureWindow);
+        [otherWindow orderOut:nil];
+        assert(fixtureWindow.isKeyWindow);
+        assert(poll(&x,&y,&touch)==0);
+        [pad.buttonA setValue:1];assert(poll(&x,&y,&touch)==1);
+        [controllerEvents postNotificationName:GCControllerDidDisconnectNotification object:controller];
+        pressed(pad.buttonA,1,YES); // a queued callback from the removed pad
+        assert(poll(&x,&y,&touch)==0);
+        [pad.buttonA setValue:0];
+        [controllerEvents postNotificationName:GCControllerDidConnectNotification object:controller];
+        pressed(pad.buttonA,1,YES); // previous connection
+        [pad.buttonB setValue:1];
+
+        uint16_t reconnected=poll(&x,&y,&touch);
+        if(reconnected!=2)
+            fprintf(stderr,
+                "Reconnect: mask=%#x expected=2 key=%d A=%d B=%d\n",
+                (unsigned)reconnected,
+                (int)fixtureWindow.isKeyWindow,
+                (int)pad.buttonA.pressed,
+                (int)pad.buttonB.pressed);
+        assert(reconnected==2);
+        [controllerEvents postNotificationName:GCControllerDidDisconnectNotification object:controller];
+        assert(poll(&x,&y,&touch)==0);
         // Start and A arrive through Cocoa, including a held key across frames.
         key(NSEventTypeKeyDown,36);assert(poll(&x,&y,&touch)==8);
         key(NSEventTypeKeyDown,6);assert(poll(&x,&y,&touch)==9);
         assert(poll(&x,&y,&touch)==9);
         key(NSEventTypeKeyUp,36);assert(poll(&x,&y,&touch)==1);
         key(NSEventTypeKeyUp,6);assert(poll(&x,&y,&touch)==0);
+        // Measure queued Cocoa delivery through the real input path. This
+        // excludes device transport, frame scheduling and display latency.
+        std::vector<double> inputLatency;
+        for(unsigned i=0;i<64;++i) {
+            const auto start=std::chrono::steady_clock::now();
+            key(NSEventTypeKeyDown,6);
+            assert(poll(&x,&y,&touch)==1);
+            inputLatency.push_back(std::chrono::duration<double,std::milli>(
+                std::chrono::steady_clock::now()-start).count());
+            key(NSEventTypeKeyUp,6);
+            assert(poll(&x,&y,&touch)==0);
+        }
+        std::sort(inputLatency.begin(),inputLatency.end());
+        printf("INPUT_DELIVERY samples=64 median_ms=%.3f p95_ms=%.3f max_ms=%.3f (queued Cocoa event to poll return)\n",
+            inputLatency[32],inputLatency[60],inputLatency.back());
         // Both events may arrive during a slow frame or synchronous map load.
         key(NSEventTypeKeyDown,1);key(NSEventTypeKeyUp,1); // S: DS X / menu
         assert(poll(&x,&y,&touch)==1024);

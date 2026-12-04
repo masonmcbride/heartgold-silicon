@@ -1,10 +1,13 @@
 """Run original destruction/task and pointer-storage consumers above 32 bits."""
 import argparse
+import atexit
 import json
 from pathlib import Path
 import subprocess
 import sys
 import re
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build',type=Path,required=True)
@@ -100,10 +103,12 @@ paths=[source,build/'native/src/field/field_effect_manager.c',build/'native/src/
        root/'upstream/pokeheartgold/src/sys_task.c',root/'upstream/pokeheartgold/src/sys_task_api.c']
 objects=[]
 commands=[]
+tools=snapshot_tools([args[0]])
+atexit.register(lambda:(work/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
 def run(command):
     commands.append(command)
-    result=subprocess.run(command,text=True,capture_output=True,cwd=entry['directory'])
-    (work/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+    result=compile_step(command,tools)
+    if result is None:result=subprocess.run(command,text=True,capture_output=True,cwd=entry['directory'])
     with (work/'diagnostics.log').open('a') as f:f.write(result.stdout+result.stderr)
     if result.returncode:raise RuntimeError(result.stderr[-6000:])
     return result.stdout
@@ -116,7 +121,7 @@ for i,headers in enumerate([['map_object.h','field/map_object_render_internal.h'
     probe=work/f'renderer_headers_{i}.c'
     probe.write_text(''.join(f'#include <{h}>\n' for h in headers)+
         '_Static_assert(sizeof(((MapObjectManager *)0)->render)==sizeof(struct MapObjectRender),"native embedded extent");\n')
-    run([args[0],*flags,'-fsyntax-only',str(probe)])
+    run([args[0],*flags,'-c',str(probe),'-o',str(probe.with_suffix('.o'))])
 run([args[0],'-arch','arm64','-fsanitize=address,undefined','-Wl,-dead_strip',*objects,'-o',str(work/'test')])
 print(run([str(work/'test')]),end='')
 # Check every original typed field-effect callback state against the native
@@ -140,7 +145,7 @@ for original in sorted((game/'src').rglob('*.c')):
     probe.write_text('#include '+json.dumps(str(actual))+'\n'+''.join(
         '_Static_assert(sizeof(%s)<=256 && _Alignof(%s)<=_Alignof(void *), "native effect state capacity/alignment");\n' % (name,name)
         for name in sorted(types)))
-    run([args[0],*flags,'-iquote',str(original.parent),'-fsyntax-only',str(probe)])
+    run([args[0],*flags,'-iquote',str(original.parent),'-c',str(probe),'-o',str(probe.with_suffix('.o'))])
     state_probes[relative]=sorted(types)
 (work/'state-types.json').write_text(json.dumps(state_probes,indent=2)+'\n')
 print('Native pool capacity/alignment checked for',sum(map(len,state_probes.values())),'original state types')

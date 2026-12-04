@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@ namespace fs=std::filesystem;
 extern char **environ;
 static int fail(const std::string &s){std::cerr<<"native-object: "<<s<<'\n';return 1;}
 static std::string read(const fs::path &p){
+ if(p=="/dev/stdin"){std::string s{std::istreambuf_iterator<char>(std::cin),std::istreambuf_iterator<char>()};if(std::cin.bad())throw std::runtime_error("cannot read fingerprint request stream");return s;}
  std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f)throw std::runtime_error("cannot read: "+p.string());
  auto n=f.tellg();if(n<0)throw std::runtime_error("invalid file extent");
  std::string s(size_t(n),'\0');f.seekg(0);if(!s.empty()&&!f.read(s.data(),s.size()))throw std::runtime_error("incomplete read: "+p.string());return s;
@@ -32,7 +34,7 @@ static bool starts(const std::string &s,const char *p){return s.rfind(p,0)==0;}
 static bool ends(const std::string &s,const char *p){size_t n=std::char_traits<char>::length(p);return s.size()>=n&&s.compare(s.size()-n,n,p)==0;}
 static std::string escape(const std::string &s){std::string out;for(char c:s){if(c=='\\'||c==' '||c=='#')out+='\\';if(c=='$')out+='$';out+=c;}return out;}
 static uint64_t now(){mach_timebase_info_data_t scale;mach_timebase_info(&scale);return uint64_t((__uint128_t(mach_absolute_time())*scale.numer)/scale.denom);}
-static void write(const fs::path &p,const std::string &s){std::ofstream f(p,std::ios::binary);f<<s;f.close();if(!f)throw std::runtime_error("cannot publish: "+p.string());}
+static void write(const fs::path &p,const std::string &s){if(p=="/dev/stdout"){std::cout<<s;std::cout.flush();if(!std::cout)throw std::runtime_error("cannot publish fingerprint stream");return;}std::ofstream f(p,std::ios::binary);f<<s;f.close();if(!f)throw std::runtime_error("cannot publish: "+p.string());}
 #include "fingerprint_files.h"
 
 int main(int argc,char **argv){try{

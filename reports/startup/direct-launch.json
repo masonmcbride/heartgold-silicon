@@ -1,0 +1,19 @@
+{
+  "method": "Direct run_cmd to existing runtime log markers; copied save and firmware; capture disabled; scale 16; no debugger; two sequential runs, not cold-cache measurements",
+  "results": [
+    {
+      "trial": 1,
+      "scale": 16,
+      "desktop_ready_ms": 384.4,
+      "presentation_ready_ms": 442.8,
+      "timed_out": false
+    },
+    {
+      "trial": 2,
+      "scale": 16,
+      "desktop_ready_ms": 355.0,
+      "presentation_ready_ms": 380.7,
+      "timed_out": false
+    }
+  ]
+}

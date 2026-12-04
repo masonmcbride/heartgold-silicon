@@ -123,7 +123,7 @@ def publish(out, worker, reuse=None, committed=None, outputs=None, relocations=N
                     from artifact_io import copy_generation
                     previous_index=out/'publication-files.json'
                     previous_files=json.loads(previous_index.read_text()) if previous_index.exists() else files
-                    copy_generation(out,stage,previous_files)
+                    copy_generation(out,stage,set(previous_files)&set(files))
                 elif sys.platform == 'darwin':
                     subprocess.run(['cp', '-cR', str(out) + '/.', str(stage)], check=True)
                 else:

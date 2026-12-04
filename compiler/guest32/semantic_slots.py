@@ -55,7 +55,10 @@ def approval_text(row):
     """The exact per-object input selected by the mandatory global analysis."""
     fields=('key','source','directory','ir','ir_sha256','transformed','native_ir','native_sha256','codegen_inputs')
     data={k:row[k] for k in fields if k in row}
-    flags,source,_=canonical(row['command'])
+    if 'command_flags' in row:
+        flags,source=row['command_flags'],row['command_source']
+    else:
+        flags,source,_=canonical(row['command'])
     data.update(native_approval_version=1,command_flags=flags,command_source=source)
     return json.dumps(data,sort_keys=True)+'\n'
 
@@ -99,7 +102,7 @@ def publish_approvals(out,rows):
     write(ownership,json.dumps(sorted(map(str,previous|active_approvals)))+'\n')
     invalidated_objects = 0
     for row in rows:
-        _, _, output = canonical(row['command'])
+        output=row['command_output'] if 'command_output' in row else canonical(row['command'])[2]
         obj = Path(row['directory']) / output
         depfile = Path(str(obj) + '.d')
         approval=Path(row['ir']).with_name('codegen.json')
@@ -191,15 +194,14 @@ def census(build, lowerer):
             continue
         if Path(entry['file']).suffix not in ('.c', '.cpp', '.cc'):
             continue
-        selected.append((entry, command))
+        selected.append((entry, command, canonical(command)))
     if not selected:
         raise ValueError('no participating production translation units')
     from frontend_prefix import PrefixSession, compiler_workers
     from incremental import InputEpoch
     input_epoch = InputEpoch()
     prefixes = PrefixSession(build/'compiler-prefixes/native',
-        [(canonical(command)[0], canonical(command)[1], entry['directory'])
-         for entry, command in selected], input_epoch=input_epoch)
+        [(facts[0],facts[1],entry['directory']) for entry,command,facts in selected], input_epoch=input_epoch)
     dependency_hashes = {}
     # Header identity is shared across translation units. Resolve each spelling
     # once per census, while retaining the exact same symlink-aware operation.
@@ -220,8 +222,8 @@ def census(build, lowerer):
         return result
     frontends = {}
     compiler_inputs = {}
-    for _, command in selected:
-        compiler = canonical(command)[0][0]
+    for _, command, facts in selected:
+        compiler = facts[0][0]
         if compiler in frontends:
             continue
         version = subprocess.check_output([compiler, '--version'], text=True)
@@ -248,8 +250,8 @@ def census(build, lowerer):
         for compiler in shared_compilers:frontends[compiler]['producer']=producer_inputs
     def prepare_native(row):
         member_started = time.perf_counter()
-        entry, command = row
-        key = identity(command)
+        entry, command, (original_flags,source,output) = row
+        key=hashlib.sha256(json.dumps([original_flags,source]).encode()).hexdigest()
         target = re.search(r'CMakeFiles/(' + PRODUCTION_TARGET + r')\.dir/', ' '.join(command))[1]
         member = hashlib.sha256((target + '|' + os.path.abspath(entry['file'])).encode()).hexdigest()
         directory = out / 'members' / member
@@ -257,7 +259,7 @@ def census(build, lowerer):
         ir = directory / 'original.bc'
         dep = directory / 'original.d'
         receipt = directory / 'receipt.json'
-        flags, source, _ = canonical(command)
+        flags=list(original_flags)
         prefix_started = time.perf_counter()
         flags, prefix_inputs = prefixes.apply(flags, source, entry['directory'])
         prefix_seconds = time.perf_counter()-prefix_started
@@ -340,6 +342,7 @@ def census(build, lowerer):
                 wall_seconds=checked-member_started+action_seconds+time.perf_counter()-finish_started,
                 timing_scope="Per-member active costs; inclusive cohort/driver time is in frontend-batch-profile.json")
             return dict(key=key, source=source, ir=str(ir), command=command,
+                        command_flags=original_flags,command_source=source,command_output=output,
                         directory=entry['directory'], inputs=sorted(old['inputs'] if valid else receipt_inputs),
                         codegen_inputs=compiler_inputs[flags[0]])
         request=dict(flags=[*flags,'-Xclang','-disable-O0-optnone','-Xclang','-disable-llvm-passes'],
@@ -405,7 +408,30 @@ def census(build, lowerer):
             raise ValueError('original lifetime boundary requires renewed source proof: ' + str(source))
         if not lifetime_provider_sources(source, build, game).intersection(census_sources):
             raise ValueError('lifetime provider is outside the original production census: ' + str(source))
-    write(manifest, json.dumps(dict(modules=[row['ir'] for row in rows], lifetimes=boundaries), indent=2))
+    from native_tables import registered_tables
+    native_tables, table_obligations = registered_tables(game, digest)
+    resource_contracts = Path(__file__).with_name('native_resource_contracts.json')
+    resources = json.loads(resource_contracts.read_text())
+    for relative, expected in resources.get('evidence_inputs',{}).items():
+        if digest(game/relative)!=expected:
+            raise ValueError('resource service semantics require renewed original proof: '+relative)
+    effects = list(resources['observations'])
+    resource_owners = []
+    for owner in resources['owners']+resources.get('fusion_owners',[]):
+        source = game/owner['source']
+        if digest(source) != owner['source_sha256']:
+            raise ValueError('resource event owner requires renewed source proof: '+str(source))
+        providers = lifetime_provider_sources(source, build, game)
+        selected = [r for r in rows if input_epoch.resolve(r['source']) in providers]
+        if not selected:
+            raise ValueError('resource event provider is outside production census: '+str(source))
+        resource_owners.append(dict(source=str(source), source_sha256=digest(source),
+                                    modules=[r['ir'] for r in selected]))
+        effects.extend(owner.get('events',[]))
+    write(manifest, json.dumps(dict(modules=[row['ir'] for row in rows], lifetimes=boundaries,
+                                   native_tables=native_tables, resource_effects=effects,
+                                   resource_fusions=resources.get('fusions',[]),
+                                   allocation_contracts=resources.get('allocations',[])), indent=2))
     pending = out / 'plan.pending.json'
     phases['lifetime_validation_seconds'] = time.perf_counter()-phase_started
     phase_started = time.perf_counter()
@@ -431,6 +457,35 @@ def census(build, lowerer):
     plan['compiler_sha256'] = lowerer_hash
     plan['frontends'] = frontends
     plan['translation_units'] = len(rows)
+    plan['native_table_obligations'] = table_obligations
+    plan['resource_owners'] = resource_owners
+    # A source-owned lifecycle summary must be proved in the selected provider,
+    # never by a same-named function in an unrelated image.
+    for owner, evidence in zip(resources['owners'], resource_owners):
+        for effect in owner['events']:
+            if 'cancel_before_destroy' not in effect:
+                continue
+            proofs = [s for s in plan['resource_sites']
+                      if s['function']==effect['function'] and s.get('effect')=='cancel-before-destroy'
+                      and s['module'] in evidence['modules'] and s['status']=='validated']
+            if len(proofs)!=1:
+                raise ValueError('resource summary lacks unique selected provider proof: '+effect['function'])
+    getter_modules = {m for o in resource_owners[len(resources['owners']):] for m in o['modules']}
+    for fusion in resources.get('fusions',[]):
+        providers = [r for r in plan['resource_providers'] if r['function']==fusion['get']
+                     and r['module'] in getter_modules]
+        loader = plan['signatures'].get(fusion['load'])
+        expected = [True if i=='output' else loader['pointer_args'][i]
+                    for i in fusion['arguments']] if loader else None
+        if (len(providers)!=1 or not providers[0]['pointer_return']
+                or providers[0]['pointer_args']!=expected):
+            raise ValueError('retained getter lacks source-owned native ABI proof: '+fusion['get'])
+    eliminated = {(s['module'],s['function'],s['instruction']) for s in plan['native_sites']
+                  if s['rule']=='R6' and s['status']=='transformed'}
+    for site in plan['resource_sites']:
+        if (site['module'],site['function'],site['instruction']) in eliminated:
+            site['status']='eliminated'
+            site['reason']='raw unpack replaced by admitted retained-native getter; see native_sites proof'
     write(out / 'plan.json', json.dumps(plan, indent=2, sort_keys=True) + '\n')
     affected = set(plan['affected_modules'])
     registry = {}
@@ -452,7 +507,12 @@ def census(build, lowerer):
     changed = not registry_path.exists() or registry_path.read_text() != registry_text
     invalidated_objects = publish_approvals(out,rows)
     write(registry_path, registry_text)
-    dependencies = sorted({p for row in rows for p in row['inputs']} | {str(contracts)})
+    table_dependencies = {str(game/p) for t in native_tables for p in t['inputs']}
+    table_dependencies.update(str(game/o['source']) for o in resources['owners']+resources.get('fusion_owners',[]))
+    table_dependencies.update(str(game/p) for p in resources.get('evidence_inputs',{}))
+    dependencies = sorted({p for row in rows for p in row['inputs']} | {str(contracts)}
+                          | table_dependencies
+                          | {str(resource_contracts),str(Path(__file__).parents[2]/'cmake/data/native_data_layouts.json')})
     def escape(path):
         return str(path).replace('\\', '\\\\').replace(' ', '\\ ').replace('#', '\\#').replace('$', '$$')
     write(out / 'census.d', escape(out / 'complete.stamp') + ': ' + ' '.join(map(escape, dependencies)) + '\n')

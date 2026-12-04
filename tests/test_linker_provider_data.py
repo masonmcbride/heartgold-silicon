@@ -3,6 +3,8 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--game', type=Path, required=True)
@@ -15,14 +17,19 @@ from native_data_layouts import contracts
 
 work = args.build / 'linker-provider-data-test'
 work.mkdir(parents=True, exist_ok=True)
+tools = snapshot_tools([args.compiler])
 count = 0
 for member, contract in contracts().items():
     if not contract.get('native_output_sha256'):
         continue
     source = work / (Path(member).stem + '.S')
     obj = source.with_suffix('.o')
-    source.write_text(assembly.emit(args.game, member))
-    subprocess.run([args.compiler, '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True)
+    text = assembly.emit(args.game, member)
+    if not source.exists() or source.read_text() != text:
+        source.write_text(text)
+    result = compile_step([args.compiler, '-arch', 'arm64', '-c', str(source), '-o', str(obj)], tools)
+    if result.returncode:
+        raise RuntimeError(result.stderr)
     assembly.validate_object(obj, assembly.recipe(args.game, member))
     count += 1
 if not count:

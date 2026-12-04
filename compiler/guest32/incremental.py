@@ -6,16 +6,62 @@ from pathlib import Path
 import shlex
 import subprocess
 import time
+import threading
 
+_published_path = None
+_published_inputs = {}
+_published_lock = threading.Lock()
 
 def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    # A prepared test epoch can lend verified file facts to every consumer.
+    # Changed filesystem identity always falls back to reading current bytes.
+    global _published_path,_published_inputs
+    published=os.environ.get('HEARTGOLD_INPUT_SNAPSHOT')
+    if published:
+        with _published_lock:
+            if published!=_published_path:
+                try:_published_inputs=json.loads(Path(published).read_text())['inputs']
+                except FileNotFoundError:_published_inputs={}
+                _published_path=published
+        previous=_published_inputs.get(os.path.abspath(path))
+        if previous is not None and tuple(previous['identity'])==file_identity(path):
+            return previous['sha256']
+    # LLVM libraries exceed 200 MB together. Stream them instead of allocating
+    # a complete copy in each concurrently running Python interpreter.
+    h=hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda:stream.read(1024*1024),b''):h.update(chunk)
+    return h.hexdigest()
 
 def file_identity(path):
     s=Path(path).stat()
     return s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns
 
-def snapshot_tools(paths):
+# Standalone clients can issue many commands without a batch tool snapshot.
+# Share compiler bytes within this process, re-reading after any filesystem
+# identity change. Source/header/output hashes retain their existing checks.
+_compiler_digests = {}
+_compiler_digest_lock = threading.Lock()
+
+def compiler_digest(path):
+    key=str(path)
+    with _compiler_digest_lock:
+        before=file_identity(path)
+        previous=_compiler_digests.get(key)
+        if previous is not None and previous[0]==before:
+            return previous[1]
+        sha=digest(path)
+        if file_identity(path)!=before:
+            raise ValueError('compiler changed while reading: '+key)
+        if len(_compiler_digests)>=128:_compiler_digests.clear()
+        _compiler_digests[key]=(before,sha)
+        return sha
+
+def snapshot_tools(paths, *, epoch=None):
+    if epoch is not None:
+        result=epoch.fork()
+        for path in paths:result.fingerprint(path)
+        return result
     result={}
     for path in paths:
         path=str(path);before=file_identity(path);sha=digest(path)
@@ -27,51 +73,90 @@ class InputEpoch(dict):
     """Immutable input view for a transactional compiler batch.
 
     Clients must call verify_tools(epoch) before accepting the batch. Repeated
-    readers share hashes and resolutions; final verification checks content,
-    file identity and symlink destinations against the initial observations.
+    readers share hashes and resolutions across consumer scopes. Content is
+    verified on first acceptance; subsequent checks reuse that proof only while
+    full filesystem identity matches. Symlink destinations are rechecked.
     Ordinary dictionary snapshots retain immediate per-command validation.
     """
-    def __init__(self):
+    def __init__(self, shared=None):
         super().__init__()
         self.paths = {}
+        self._observations = {} if shared is None else shared._observations
+        self._resolutions = {} if shared is None else shared._resolutions
+        self._verified = {} if shared is None else shared._verified
+        self._locks = {} if shared is None else shared._locks
+        self._locks_guard = threading.Lock() if shared is None else shared._locks_guard
+
+    def fork(self):
+        """A consumer's own read set, backed by this transaction's shared facts."""
+        return InputEpoch(shared=self)
+
+    def _lock(self, operation, key):
+        with self._locks_guard:
+            slot=(operation,key)
+            lock=self._locks.get(slot)
+            if lock is None:
+                lock=self._locks[slot]=threading.Lock()
+            return lock
 
     def fingerprint(self, path):
         key = str(path)
-        previous = self.get(key)
-        if previous is not None:
-            return previous[1]
-        identity = file_identity(key)
-        sha = digest(key)
-        if file_identity(key) != identity:
-            raise ValueError('input changed while reading: '+key)
-        observed = (identity, sha)
-        if self.setdefault(key, observed) != observed:
-            raise ValueError('input changed between compiler workers: '+key)
-        return sha
+        with self._lock('hash',key):
+            previous = self.get(key) or self._observations.get(key)
+            if previous is not None:
+                self.setdefault(key,previous)
+                return previous[1]
+            identity = file_identity(key)
+            sha = digest(key)
+            if file_identity(key) != identity:
+                raise ValueError('input changed while reading: '+key)
+            observed = (identity, sha)
+            if self._observations.setdefault(key,observed)!=observed or self.setdefault(key, observed) != observed:
+                raise ValueError('input changed between compiler workers: '+key)
+            return sha
 
     def resolve(self, path):
         key = str(path)
-        previous = self.paths.get(key)
-        if previous is not None:
-            return previous[1]
-        identity = file_identity(key)
-        resolved = Path(path).resolve()
-        if file_identity(key) != identity:
-            raise ValueError('input path changed while resolving: '+key)
-        observed = (identity, resolved)
-        if self.paths.setdefault(key, observed) != observed:
-            raise ValueError('input path changed between compiler workers: '+key)
-        return resolved
+        with self._lock('path',key):
+            previous = self.paths.get(key) or self._resolutions.get(key)
+            if previous is not None:
+                self.paths.setdefault(key,previous)
+                return previous[1]
+            identity = file_identity(key)
+            resolved = Path(path).resolve()
+            if file_identity(key) != identity:
+                raise ValueError('input path changed while resolving: '+key)
+            observed = (identity, resolved)
+            if self._resolutions.setdefault(key,observed)!=observed or self.paths.setdefault(key, observed) != observed:
+                raise ValueError('input path changed between compiler workers: '+key)
+            return resolved
 
     def verify_paths(self):
         for path, (identity, resolved) in self.paths.items():
             if file_identity(path) != identity or Path(path).resolve() != resolved:
                 raise ValueError('input path changed during image compilation: '+path)
 
+    def verify_fingerprints(self,kind):
+        for path,observed in self.items():
+            identity,sha=observed
+            with self._lock('hash',path):
+                if file_identity(path)!=identity:
+                    raise ValueError(kind+' changed during image compilation: '+path)
+                # First acceptance validates content. Later consumers borrow
+                # that proof only while inode/device/size/mtime/ctime all match.
+                if self._verified.get(path)!=observed:
+                    if digest(path)!=sha or file_identity(path)!=identity:
+                        raise ValueError(kind+' changed during image compilation: '+path)
+                    self._verified[path]=observed
+                if self._observations.setdefault(path,observed)!=observed:
+                    raise ValueError(kind+' changed between input scopes: '+path)
+
 
 def verify_tools(tools, kind='compiler'):
     if isinstance(tools, InputEpoch):
         tools.verify_paths()
+        tools.verify_fingerprints(kind)
+        return
     for path,(identity,sha) in tools.items():
         if file_identity(path)!=identity or digest(path)!=sha or file_identity(path)!=identity:
             raise ValueError(kind+' changed during image compilation: '+path)
@@ -94,9 +179,10 @@ class Pending:
     def __init__(self, command, finish):
         self.command, self.finish = command, finish
 
-    def execute(self):
+    def execute(self, timeout=None):
         started = time.perf_counter()
-        result = subprocess.run(self.command, capture_output=True, text=True)
+        result = subprocess.run(self.command, capture_output=True, text=True,
+                                **({'timeout':timeout} if timeout is not None else {}))
         return self.finish(result, time.perf_counter()-started)
 
 
@@ -126,6 +212,8 @@ def prepare(command, outputs, inputs=(), depfile=None, virtual_files=None, tool_
             if input_snapshot.setdefault(key,(identity,sha))!=(identity,sha):
                 raise ValueError('input changed between compiler workers: '+key)
             return sha
+        if str(path)==command[0]:
+            return compiler_digest(path)
         return digest(path)
     environment = {key: os.environ.get(key) for key in (
         'SDKROOT', 'MACOSX_DEPLOYMENT_TARGET', 'CPATH', 'C_INCLUDE_PATH',

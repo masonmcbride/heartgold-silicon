@@ -1,5 +1,6 @@
 // Symbol identity and constants in a relocatable guest image. MIT
 #include "llvm/ADT/StringMap.h"
+#include <memory>
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Intrinsics.h"
@@ -10,18 +11,54 @@ static json::Value describeType(Type *T){
   if(auto *S=dyn_cast<StructType>(T)){json::Array E;for(Type *T:S->elements())E.push_back(describeType(T));return json::Object{{"struct",std::move(E)}};}
   return typeText(T);
 }
-static Type *readType(LLVMContext &C,const json::Value &V){
-  if(auto S=V.getAsString()){
-    if(*S=="void")return Type::getVoidTy(C);if(*S=="ptr")return PointerType::getUnqual(C);
-    if(*S=="float")return Type::getFloatTy(C);if(*S=="double")return Type::getDoubleTy(C);
-    if(S->starts_with("i")){unsigned N=0;if(!S->drop_front().getAsInteger(10,N))return IntegerType::get(C,N);}
+// Context-free signature shapes are decoded once with the image snapshot.
+// Only LLVM's interned types are materialized in the calling worker's context.
+struct ImageType {
+  enum Kind { Void, Pointer, Float, Double, Integer, Array, Struct } kind;
+  uint64_t extent=0;
+  std::vector<ImageType> children;
+  static ImageType read(const json::Value &V){
+    if(auto S=V.getAsString()){
+      if(*S=="void")return {Void};if(*S=="ptr")return {Pointer};
+      if(*S=="float")return {Float};if(*S=="double")return {Double};
+      unsigned N=0;
+      if(S->starts_with("i") && !S->drop_front().getAsInteger(10,N) && N && N<=IntegerType::MAX_INT_BITS)
+        return {Integer,N};
+    }
+    if(auto *O=V.getAsObject()){
+      if(auto N=O->getInteger("array")){
+        auto *Element=O->get("element");
+        if(*N<0 || !Element)reject("image array signature");
+        return {Array,(uint64_t)*N,{read(*Element)}};
+      }
+      if(auto *A=O->getArray("struct")){
+        ImageType T{Struct};for(const auto &E:*A)T.children.push_back(read(E));return T;
+      }
+    }
+    reject("unsupported image signature type");
   }
-  if(auto *O=V.getAsObject()){
-    if(auto N=O->getInteger("array"))return ArrayType::get(readType(C,*O->get("element")),*N);
-    if(auto *A=O->getArray("struct")){SmallVector<Type*> E;for(auto &V:*A)E.push_back(readType(C,V));return StructType::get(C,E);}
+  Type *get(LLVMContext &C) const {
+    switch(kind){
+      case Void:return Type::getVoidTy(C);
+      case Pointer:return PointerType::getUnqual(C);
+      case Float:return Type::getFloatTy(C);
+      case Double:return Type::getDoubleTy(C);
+      case Integer:return IntegerType::get(C,extent);
+      case Array:return ArrayType::get(children.front().get(C),extent);
+      case Struct:{SmallVector<Type*> Fields;for(const auto &E:children)Fields.push_back(E.get(C));return StructType::get(C,Fields);}
+    }
+    llvm_unreachable("image signature kind");
   }
-  reject("unsupported image signature type");
-}
+};
+struct ImageSignature {
+  ImageType result;
+  std::vector<ImageType> params;
+  bool varargs;
+  FunctionType *get(LLVMContext &C) const {
+    SmallVector<Type*> Args;for(const auto &T:params)Args.push_back(T.get(C));
+    return FunctionType::get(result.get(C),Args,varargs);
+  }
+};
 static std::string symbolKey(const GlobalValue &G){
   return G.hasLocalLinkage()?G.getParent()->getSourceFileName()+"|"+G.getName().str():G.getName().str();
 }
@@ -68,7 +105,8 @@ static bool privateInlineEligible(const Function &F){
 struct CodeSymbol {
   uint32_t address;
   std::string key,name,source,native;
-  FunctionType *type;
+  std::shared_ptr<const ImageSignature> signature;
+  FunctionType *type(LLVMContext &C) const { return signature->get(C); }
   bool local, signReturn, addressTaken, definition,coalesce;
   std::vector<bool> used;
   bool returnsTwice=false,noReturn=false,executable=true,nativeBoundary=false;
@@ -117,10 +155,19 @@ struct Image {
   std::map<std::string,std::string> dispatchOwners;
   std::string dispatcherImage;
   std::vector<RegisterEdge> registerEdges;
+  StringMap<StringMap<std::vector<unsigned>>> registerByFunction;
+  std::vector<std::string> callbackKeys;
+  ArrayRef<unsigned> edgesFor(StringRef Source,StringRef Function) const {
+    auto Unit=registerByFunction.find(Source);
+    if(Unit==registerByFunction.end())return {};
+    auto Found=Unit->second.find(Function);
+    return Found==Unit->second.end()?ArrayRef<unsigned>():ArrayRef<unsigned>(Found->second);
+  }
   std::map<std::string,CodeSymbol> codes;
-  void read(StringRef Path,LLVMContext &C){
+  void read(StringRef Path){
     auto B=MemoryBuffer::getFile(Path);if(!B)reject("image catalog file");
-    auto J=json::parse((*B)->getBuffer());if(!J){consumeError(J.takeError());reject("image catalog JSON");}
+    StringRef Bytes=(*B)->getBuffer();if(Bytes.consume_front("HGCAT1\n")){readBinary(Bytes);return;}
+    auto J=json::parse(Bytes);if(!J){consumeError(J.takeError());reject("image catalog JSON");}
     directCallsOnly=J->getAsObject()->getBoolean("direct_calls_only").value_or(false);
     dispatcherImage=J->getAsObject()->getString("dispatcher_image").value_or("").str();
     if(auto *Owners=J->getAsObject()->getObject("dispatch_owners"))for(const auto &Pair:*Owners){
@@ -142,7 +189,7 @@ struct Image {
     }
     auto *A=J->getAsObject()->getArray("codes");if(!A)reject("image code catalog");
     std::map<uint32_t,std::string> Addresses;
-    for(auto &V:*A){CodeRecord O(V,Fields);SmallVector<Type*> Args;
+    for(auto &V:*A){CodeRecord O(V,Fields);std::vector<ImageType> Args;
       auto Address=O.getInteger("address");
       if(!Address || *Address<0 || (uint64_t)*Address>UINT32_MAX)
         reject("guest code identity is not a 32-bit value");
@@ -150,9 +197,9 @@ struct Image {
       // Zero is not an executable callback identity or permission to invent one.
       if(!*Address && O.getBoolean("address_taken").value_or(false))
         reject("addressable guest code identity must be nonzero");
-      for(auto &T:*O.getArray("params"))Args.push_back(readType(C,T));
+      for(auto &T:*O.getArray("params"))Args.push_back(ImageType::read(T));
       CodeSymbol S{(uint32_t)*O.getInteger("address"),O.getString("key")->str(),O.getString("name")->str(),O.getString("source")->str(),O.getString("native")->str(),
-        FunctionType::get(readType(C,*O.get("return")),Args,O.getBoolean("varargs").value_or(false)),O.getBoolean("local").value_or(false),O.getBoolean("sign_return").value_or(false),O.getBoolean("address_taken").value_or(false),O.getBoolean("definition").value_or(false),O.getBoolean("coalesce").value_or(false),{}};
+        std::make_shared<ImageSignature>(ImageSignature{ImageType::read(*O.get("return")),std::move(Args),O.getBoolean("varargs").value_or(false)}),O.getBoolean("local").value_or(false),O.getBoolean("sign_return").value_or(false),O.getBoolean("address_taken").value_or(false),O.getBoolean("definition").value_or(false),O.getBoolean("coalesce").value_or(false),{}};
       S.used.push_back(true);
       S.returnsTwice=O.getBoolean("returns_twice").value_or(false);
       S.noReturn=O.getBoolean("noreturn").value_or(false);
@@ -165,7 +212,7 @@ struct Image {
       }
       S.returnHook=O.getString("return_hook").value_or("").str();
       if(auto *Arguments=O.getArray("return_arguments"))for(auto &V:*Arguments){
-        auto Index=V.getAsInteger();if(!Index || *Index<0 || (uint64_t)*Index>=S.type->getNumParams())reject("return hook argument index");
+        auto Index=V.getAsInteger();if(!Index || *Index<0 || (uint64_t)*Index>=S.signature->params.size())reject("return hook argument index");
         S.returnArguments.push_back(*Index);
       }
       if(auto *U=O.getArray("used_flat"))for(auto &V:*U)S.used.push_back(V.getAsBoolean().value_or(true));
@@ -177,6 +224,73 @@ struct Image {
       }
       codes.emplace(S.key,std::move(S));
     }
+    prepareIndexes();
+  }
+  void prepareIndexes(){
+    registerByFunction.clear();callbackKeys.clear();
+    for(unsigned I=0;I<registerEdges.size();++I){
+      const auto &E=registerEdges[I];registerByFunction[E.source][E.function].push_back(I);
+    }
+    for(const auto &Pair:codes)if(Pair.second.addressTaken && Pair.second.executable)
+      callbackKeys.push_back(Pair.first);
+  }
+  void readBinary(StringRef Bytes){
+    auto Need=[&](uint64_t N){if(N>Bytes.size())reject("truncated binary image catalog");};
+    auto U32=[&](){Need(4);uint32_t V=0;for(unsigned I=0;I<4;++I)V|=uint32_t(uint8_t(Bytes[I]))<<(8*I);Bytes=Bytes.drop_front(4);return V;};
+    auto U64=[&](){uint64_t L=U32();return L|(uint64_t(U32())<<32);};
+    auto Count=[&](unsigned Width){uint32_t N=U32();if(N>Bytes.size()/Width)reject("binary image table extent");return N;};
+    uint32_t Flags=U32(),Dispatcher=U32();if(Flags>1)reject("binary image flags");directCallsOnly=Flags;
+    std::vector<std::string> Strings;
+    for(uint32_t N=Count(4);N;--N){uint32_t Size=U32();Need(Size);Strings.push_back(Bytes.take_front(Size).str());Bytes=Bytes.drop_front(Size);}
+    auto Text=[&](uint32_t I)->const std::string&{if(I>=Strings.size())reject("binary image string index");return Strings[I];};
+    dispatcherImage=Text(Dispatcher);
+    std::vector<std::vector<uint32_t>> Lists;
+    for(uint32_t N=Count(4);N;--N){std::vector<uint32_t> L;for(uint32_t K=Count(4);K;--K)L.push_back(U32());Lists.push_back(std::move(L));}
+    auto List=[&](uint32_t I)->const std::vector<uint32_t>&{if(I>=Lists.size())reject("binary image list index");return Lists[I];};
+    std::vector<ImageType> Types;
+    std::vector<uint64_t> Weights;uint64_t Budget=Bytes.size();
+    for(uint32_t N=Count(16);N;--N){
+      uint32_t Kind=U32();uint64_t Extent=U64();const auto &Children=List(U32());
+      if(Kind>ImageType::Struct)reject("binary image type kind");
+      if((Kind==ImageType::Array && Children.size()!=1) ||
+         (Kind!=ImageType::Array && Kind!=ImageType::Struct && !Children.empty()) ||
+         (Kind==ImageType::Integer && (!Extent || Extent>IntegerType::MAX_INT_BITS)) ||
+         (Kind!=ImageType::Integer && Kind!=ImageType::Array && Extent))reject("binary image type shape");
+      ImageType T{ImageType::Kind(Kind),Extent};uint64_t Weight=1;
+      for(uint32_t I:Children){if(I>=Types.size() || Weights[I]>Budget-std::min(Budget,Weight))reject("binary image type reference");Weight+=Weights[I];}
+      if(Weight>Budget)reject("binary image type expansion");Budget-=Weight;
+      for(uint32_t I:Children)T.children.push_back(Types[I]);
+      Types.push_back(std::move(T));Weights.push_back(Weight);
+    }
+    auto TypeAt=[&](uint32_t I)->const ImageType&{if(I>=Types.size())reject("binary image type index");return Types[I];};
+    std::vector<std::shared_ptr<const ImageSignature>> Signatures;
+    for(uint32_t N=Count(12);N;--N){
+      ImageSignature S{TypeAt(U32()),{},false};const auto &Params=List(U32());uint32_t Varargs=U32();if(Varargs>1)reject("binary image varargs");S.varargs=Varargs;
+      for(uint32_t I:Params)S.params.push_back(TypeAt(I));
+      Signatures.push_back(std::make_shared<ImageSignature>(std::move(S)));
+    }
+    std::map<uint32_t,std::string> Addresses;
+    for(uint32_t N=Count(48);N;--N){
+      CodeSymbol S{};S.address=U32();S.key=Text(U32());S.name=Text(U32());S.source=Text(U32());S.native=Text(U32());
+      uint32_t Signature=U32(),F=U32();if(Signature>=Signatures.size() || F>255)reject("binary image code flags/signature");
+      S.signature=Signatures[Signature];S.local=F&1;S.signReturn=F&2;S.addressTaken=F&4;S.definition=F&8;S.coalesce=F&16;
+      S.returnsTwice=F&32;S.noReturn=F&64;S.executable=F&128;S.returnHook=Text(U32());
+      for(uint32_t B:List(U32())){if(B>1)reject("binary image argument use");S.used.push_back(B);}
+      if(S.used.empty() || !S.used.front())reject("binary image RAM argument use");
+      for(uint32_t I:List(U32())){if(I>=S.signature->params.size())reject("return hook argument index");S.returnArguments.push_back(I);}
+      uint64_t Owner=U64();if(Owner!=UINT64_MAX && Owner>UINT32_MAX)reject("invalid guest callback overlay owner");S.overlayOwner=Owner==UINT64_MAX?-1:int64_t(Owner);
+      if(!S.address && S.addressTaken)reject("addressable guest code identity must be nonzero");
+      if(codes.count(S.key))reject("duplicate guest code key: "+S.key);
+      if(S.address && !Addresses.emplace(S.address,S.key).second)reject("duplicate guest code identity");
+      codes.emplace(S.key,std::move(S));
+    }
+    for(uint32_t N=Count(40);N;--N){
+      RegisterEdge E;E.source=Text(U32());E.function=Text(U32());E.target=Text(U32());E.previous=Text(U32());E.mode=Text(U32());E.global=Text(U32());
+      E.line=U32();E.argument=U32();E.offset=U32();E.resultBytes=U32();registerEdges.push_back(std::move(E));
+    }
+    for(uint32_t N=Count(8);N;--N){std::string Key=Text(U32()),Owner=Text(U32());if(dispatcherImage.empty() || !dispatchOwners.emplace(Key,Owner).second)reject("indirect dispatch ownership contract");}
+    if(!Bytes.empty())reject("trailing binary image bytes");
+    prepareIndexes();
   }
 };
 static bool hasArgumentHomes(FunctionType *T){return T->isVarArg() && T->getNumParams()!=0;}
@@ -303,7 +417,7 @@ static std::string dispatchType(Type *T){
   }
   return typeText(T);
 }
-static Function *indirectDispatcher(Module &Out,Image &Img,const ABI &Interfaces,Module &Input,StringRef Prefix,FunctionType *Site,
+static Function *indirectDispatcher(Module &Out,const Image &Img,const ABI &Interfaces,Module &Input,StringRef Prefix,FunctionType *Site,
     std::map<FunctionType*,Function*> &Cache){
   if(Img.directCallsOnly)reject("indirect call requires executable code catalog");
   if(Cache.count(Site))return Cache.at(Site);
@@ -328,12 +442,11 @@ static Function *indirectDispatcher(Module &Out,Image &Img,const ABI &Interfaces
   Cache[Site]=F;auto *Entry=BasicBlock::Create(C,"entry",F),*Bad=BasicBlock::Create(C,"bad_signature_or_identity",F);
   IRBuilder<> B(Entry);auto *S=B.CreateSwitch(F->getArg(1),Bad);
   SmallVector<Value*> Values{F->getArg(0)};for(unsigned I=2;I<F->arg_size();++I)Values.push_back(F->getArg(I));
-  for(const auto &Pair:Img.codes){
-    const CodeSymbol &K=Pair.second;
-    if(!K.addressTaken || !K.executable)continue;
+  for(const auto &Key:Img.callbackKeys){
+    const CodeSymbol &K=Img.codes.at(Key);
     if(!K.definition && !Interfaces.calls.count(K.name))continue;
-    FunctionType *T=guestSignature(K.type,C);
-    unsigned Fixed=T->getNumParams()-(hasArgumentHomes(K.type)?1:0);
+    FunctionType *T=guestSignature(K.type(C),C);
+    unsigned Fixed=T->getNumParams()-(hasArgumentHomes(K.type(C))?1:0);
     if(Values.size()<Fixed)continue;
     if(!Site->getReturnType()->isVoidTy() && !scalarCompatible(T->getReturnType(),Site->getReturnType()))continue;
     bool Match=true;for(unsigned I=0;I<Fixed;++I)if(!scalarCompatible(Values[I]->getType(),T->getParamType(I)))Match=false;
@@ -354,7 +467,7 @@ static Function *indirectDispatcher(Module &Out,Image &Img,const ABI &Interfaces
           {Values[0],D.getInt32(K.address),D.getInt32(K.overlayOwner),Target.getCallee()});
       // Address-taken local functions have globally unique generated identities.
       // Their guest-ABI entry must remain bindable by a peer image dispatcher.
-      R=guestCall(D,Target,Values,Site->getReturnType(),K.signReturn,true,nullptr,hasArgumentHomes(K.type));
+      R=guestCall(D,Target,Values,Site->getReturnType(),K.signReturn,true,nullptr,hasArgumentHomes(K.type(C)));
     }
     if(Site->getReturnType()->isVoidTy())D.CreateRetVoid();else D.CreateRet(R);
   }
@@ -362,7 +475,7 @@ static Function *indirectDispatcher(Module &Out,Image &Img,const ABI &Interfaces
   return F;
 }
 static Value *constantValue(Value *X,IRBuilder<> &B,const DataLayout &DL,
-    std::map<const Value*,Value*> &Values,Image &Img,std::map<const GlobalVariable*,GlobalVariable*> &External){
+    std::map<const Value*,Value*> &Values,const Image &Img,std::map<const GlobalVariable*,GlobalVariable*> &External){
   if(Values.count(X))return Values.at(X);
   if(auto *G=dyn_cast<GlobalVariable>(X)){
     if(External.count(G))return B.CreateLoad(B.getInt32Ty(),External.at(G));
@@ -407,7 +520,7 @@ static Value *constantValue(Value *X,IRBuilder<> &B,const DataLayout &DL,
   reject("unmapped SSA/constant value");
 }
 static void initializeConstant(IRBuilder<> &B,Module &Out,const DataLayout &DL,Value *Base,uint32_t Offset,Constant *K,
-    std::map<const Value*,Value*> &Values,Image &Img,std::map<const GlobalVariable*,GlobalVariable*> &External){
+    std::map<const Value*,Value*> &Values,const Image &Img,std::map<const GlobalVariable*,GlobalVariable*> &External){
   Type *T=K->getType();
   // The owning initializer has already zeroed the entire original object,
   // including padding. Do not emit a second resolver/store for every zero byte.

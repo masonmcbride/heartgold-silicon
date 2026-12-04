@@ -1,5 +1,6 @@
 """Link original consumers against production native data; verify Mach-O layouts."""
 import argparse
+import atexit
 import json
 from pathlib import Path
 import shlex
@@ -7,6 +8,8 @@ import subprocess
 import sys
 import re
 import struct
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build',type=Path,required=True)
@@ -20,10 +23,12 @@ for flag in args[1:]:
     if flag in ('-o','-MF','-MT','-MQ'):skip=True;continue
     if flag not in ('-c','-MD','-MMD',entry['file']):flags.append(flag)
 commands=[]
+tools=snapshot_tools([args[0]])
+atexit.register(lambda:(work/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
 def run(cmd):
     commands.append(cmd)
-    (work/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
-    r=subprocess.run(cmd,cwd=entry['directory'],capture_output=True,text=True)
+    r=compile_step(cmd,tools)
+    if r is None:r=subprocess.run(cmd,cwd=entry['directory'],capture_output=True,text=True)
     with (work/'diagnostics.log').open('a') as f:f.write(r.stdout+r.stderr)
     if r.returncode:raise RuntimeError(r.stderr[-7000:])
     return r.stdout
@@ -91,6 +96,17 @@ sources=[source,root/'tests/test_battle_particle_workspace.c',build/'native/lib/
 # a real SDK expanding heap without pulling the entire game startup graph.
 palette_source=(build/'native/src/gf_gfx_loader.c').read_text()
 bag_source=(build/'native/src/application/bag/bag_app.c').read_text()
+
+# The Bag must use the production native NCGR owner.
+bag_icon_loader = bag_source.split(
+    'void *BagApp_LoadListIconChars(', 1
+)[1].split('\n}', 1)[0]
+assert 'NNS_G2dGetUnpackedBGCharacterData(' not in bag_icon_loader
+assert (
+    'GfGfxLoader_GetCharDataFromOpenNarc('
+    'app->narc, 0x25, FALSE, charData, HEAP_ID_6)'
+) in bag_icon_loader
+
 bag_budget=re.search(r'Heap_Create\(HEAP_ID_3, HEAP_ID_6, ([^;]+)\);',bag_source)[1]
 (work/'bag_heap_under_test.h').write_text('#define HG_BAG_HEAP_BYTES ('+bag_budget+')\n')
 party_source=build/'native/src/party_menu.c'

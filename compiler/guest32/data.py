@@ -17,19 +17,20 @@ from native_image_graph import parse_manifest,source_record
 from native_overlay_link import symbols
 
 
-def main():
+def main(argv=None, *, snapshot=None):
     p=argparse.ArgumentParser(description=__doc__)
     for name in ('game','out','llvm-bin'):p.add_argument('--'+name,type=Path,required=True)
     p.add_argument('--owner',required=True);p.add_argument('--member',action='append',required=True)
-    a=p.parse_args();game=a.game.resolve();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);llvm=a.llvm_bin.resolve()
-    original=parse_manifest(game/'main.lsf')[a.owner]['objects'];records=[];known={};spans=[]
+    a=p.parse_args(argv);game=a.game.resolve();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);llvm=a.llvm_bin.resolve()
+    manifest=snapshot['manifest'] if snapshot is not None else parse_manifest(game/'main.lsf')
+    original=manifest[a.owner]['objects'];records=[];known={};spans=[]
+    historical=json.loads(Path(__file__).with_name('original_data_layouts.json').read_text())
     for member in a.member:
         if member not in original:p.error('member is not owned by selected original image: '+member)
-        r=source_record(game,member)
+        r=snapshot['source_records'][member] if snapshot is not None else source_record(game,member)
         if r['kind']!='assembly':p.error('requires original assembly data member')
         source=game/r['source'];blocks=parse(source);raw,labels,refs=raw_layout(blocks)
         placement=annotated_sections(source.read_text(),raw,labels)
-        historical=json.loads(Path(__file__).with_name('original_data_layouts.json').read_text())
         if r['source'] in historical:
             proof=historical[r['source']]
             if hashlib.sha256(source.read_bytes()).hexdigest()!=proof['source_sha256']:raise ValueError('historical source changed')

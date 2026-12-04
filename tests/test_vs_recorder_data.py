@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ class Menus(unittest.TestCase):
     def test_complete_provider(self):
         game=ROOT/'upstream/pokeheartgold'
         build=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build'))
-        with tempfile.TemporaryDirectory(dir=build) as temp:
+        with fixture_workspace(ROOT/'build/game',self) as temp:
             work=Path(temp)
             blocks=recipe(game,'asm/vs_recorder_screen_data.o')
             self.assertEqual(len(blocks),23)
@@ -46,7 +47,7 @@ class Menus(unittest.TestCase):
                                 ''.join('.quad _'+n+'\n' for n in names))
             obj=work/'validated.o'
             original=work/'original.S';original.write_text(emit_reviewed(blocks))
-            subprocess.run(['clang','-c',original,'-o',obj],check=True,capture_output=True)
+            fixture_run(['clang','-c',original,'-o',obj],check=True,capture_output=True)
             self.assertTrue(validate_object(obj,blocks)['validated'])
             header=(game/'include/application/vs_recorder/vs_recorder_internal.h').read_text()
             typedef=re.search(r'typedef struct VsRecorderMenuEntry \{.*?\} VsRecorderMenuEntry;',header,re.S)[0]
@@ -69,8 +70,8 @@ class Menus(unittest.TestCase):
             code+='assert(test_menu_labels[22]-test_menu_labels[21]==76);\n'
             code+='{const void *v;memcpy(&v,test_menu_labels[21]+108,8);assert(v==((const VsRecorderMenuEntry*)test_menu_labels[22])[0].child);}\nreturn 0;}\n'
             source=work/'check.c';source.write_text(code);exe=work/'check'
-            subprocess.run(['clang','-O2','-fsanitize=address,undefined','-fno-sanitize-recover=all',source,assembly,'-o',exe],check=True,capture_output=True)
-            subprocess.run([exe],check=True,capture_output=True)
+            fixture_run(['clang','-O2','-fsanitize=address,undefined','-fno-sanitize-recover=all',source,assembly,'-o',exe],check=True,capture_output=True)
+            fixture_run([exe],check=True,capture_output=True)
 
     def test_reject_non_data_macros(self):
         for body in ('bl callback','.include "other.inc"','.if flag','.word \\missing'):

@@ -47,7 +47,7 @@ int semanticSlotsMain(int argc, char **argv);
 int objectSymbolsMain(const char *Input,const char *Output);
 struct LowerTimes { double parse=0, catalog=0, transform=0, output=0; };
 static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
-                    std::map<std::string,Image> *Images=nullptr, LowerTimes *Times=nullptr,
+                    const Image *PreparedImage=nullptr, LowerTimes *Times=nullptr,
                     raw_ostream *JobLog=nullptr, const ABI *PreparedABI=nullptr) {
   raw_ostream &Log=JobLog?*JobLog:outs();
   auto Previous=std::chrono::steady_clock::now();
@@ -57,7 +57,7 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
     Previous=Now;
   };
   if(argc==4 && StringRef(argv[1])=="--object-symbols")return objectSymbolsMain(argv[2],argv[3]);
-  if(argc==3 && StringRef(argv[1])=="--check-image"){LLVMContext C;Image I;I.read(argv[2],C);return 0;}
+  if(argc==3 && StringRef(argv[1])=="--check-image"){Image I;I.read(argv[2]);return 0;}
   if(argc==3 && StringRef(argv[1])=="--check-rules") {
     auto B=MemoryBuffer::getFile(argv[2]);if(!B)reject("cannot read rule catalog");
     Rules Checked((*B)->getBuffer());return 0;
@@ -120,25 +120,21 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
       ABI::checkGuest(*F,S.second);
     }
   }
-  Image LocalImage;Image *SelectedImage=&LocalImage;
-  if(!ImagePath.empty()){
-    if(Images){
-      auto Existing=Images->find(ImagePath);
-      if(Existing==Images->end()){
-        Image Loaded;Loaded.read(ImagePath,C);
-        Existing=Images->emplace(ImagePath,std::move(Loaded)).first;
-      }
-      // Pure guest providers read the validated worker catalog directly. Entry
-      // filtering or native boundary annotations require a private module view.
-      if(Entries.empty() && Interfaces.calls.empty())SelectedImage=&Existing->second;
-      else LocalImage=Existing->second;
-    }else LocalImage.read(ImagePath,C);
+  Image LocalImage;
+  const Image *SelectedImage=PreparedImage;
+  if(!SelectedImage){
+    if(!ImagePath.empty())LocalImage.read(ImagePath);
+    SelectedImage=&LocalImage;
   }
-  Image &Img=*SelectedImage;
-  // Entry-filtered fixtures retain their original TU-local dispatchers.
-  if(!Entries.empty())Img.dispatcherImage.clear();
-  if(!Interfaces.calls.empty())
-    for(auto &Pair:Img.codes)Pair.second.nativeBoundary=Interfaces.calls.count(Pair.second.name);
+  // Keep immutable ownership shared. Entry/native-boundary views alone copy.
+  if(!Entries.empty() || !Interfaces.calls.empty()){
+    if(SelectedImage!=&LocalImage)LocalImage=*SelectedImage;
+    if(!Entries.empty())LocalImage.dispatcherImage.clear();
+    if(!Interfaces.calls.empty())
+      for(auto &Pair:LocalImage.codes)Pair.second.nativeBoundary=Interfaces.calls.count(Pair.second.name);
+    SelectedImage=&LocalImage;
+  }
+  const Image &Img=*SelectedImage;
   Mark(&LowerTimes::catalog);
   if (!Report.empty()) {
     for(Function &F:*In)if(!F.isDeclaration()){
@@ -329,7 +325,7 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
     for (Argument &A : F.args()) valueType(A.getType());
     FunctionType *NativeType=guestSignature(F.getFunctionType(),C);
     auto Canonical=Img.codes.find(symbolKey(F));
-    if(GuestExternals && Canonical!=Img.codes.end() && Canonical->second.definition)NativeType=guestSignature(Canonical->second.type,C);
+    if(GuestExternals && Canonical!=Img.codes.end() && Canonical->second.definition)NativeType=guestSignature(Canonical->second.type(C),C);
     std::string Name=(Prefix+F.getName()).str();
     if(GuestExternals && Canonical!=Img.codes.end())Name=Canonical->second.native;
     auto *NF = Function::Create(NativeType,
@@ -363,10 +359,11 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
     }
     Value *Homes=hasArgumentHomes(F.getFunctionType())?&*Arg:nullptr;
     Value *ImplicitR0=!Homes && Arg!=NF->arg_end()?&*Arg:nullptr;
+    auto FunctionEdges=Img.edgesFor(In->getSourceFileName(),F.getName());
     bool HasFrame=false;
     for(BasicBlock &BB:F)for(Instruction &I:BB)if(isa<AllocaInst>(I))HasFrame=true;
     for(Argument &A:F.args())HasFrame|=A.hasByValAttr();
-    for(const auto &E:Img.registerEdges)if(E.mode=="indirect-result" && E.source==In->getSourceFileName() && E.function==F.getName())HasFrame=true;
+    for(unsigned Index:FunctionEdges)if(Img.registerEdges[Index].mode=="indirect-result")HasFrame=true;
     Value *Frame=nullptr;
     if(HasFrame){IRBuilder<> B(Blocks.at(&F.getEntryBlock()));Frame=runtime(B,Out,"g32_frame_enter",B.getPtrTy(),{Base});}
     // One original result home per static call, allocated once per invocation.
@@ -374,7 +371,7 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
     std::map<const Instruction*,Value*> ResultHomes;
     for(BasicBlock &BB:F)for(Instruction &I:BB)if(auto *Call=dyn_cast<CallInst>(&I)){
       auto *Callee=directCallee(*Call);if(!Callee || !I.getDebugLoc())continue;
-      for(const auto &E:Img.registerEdges)if(E.mode=="indirect-result" && E.source==In->getSourceFileName() && E.function==F.getName() && E.target==Callee->getName() && E.line==I.getDebugLoc().getLine()){
+      for(unsigned Index:FunctionEdges)if(const auto &E=Img.registerEdges[Index];E.mode=="indirect-result" && E.target==Callee->getName() && E.line==I.getDebugLoc().getLine()){
         if(ResultHomes.count(&I) || E.resultBytes!=4 || !Call->getType()->isIntegerTy(32))reject("indirect result home shape");
         IRBuilder<> B(Blocks.at(&F.getEntryBlock()));
         ResultHomes[&I]=runtime(B,Out,"g32_stack_alloc",B.getInt32Ty(),{Base,Frame,B.getInt64(E.resultBytes),B.getInt32(4)});
@@ -572,7 +569,7 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
           auto K=Img.codes.find(symbolKey(*Callee));
           bool Known=K!=Img.codes.end() && K->second.definition;
           const RegisterEdge *Edge=nullptr;
-          for(const auto &E:Img.registerEdges)if(E.source==In->getSourceFileName() && E.function==F.getName() && E.target==Callee->getName() && I.getDebugLoc() && E.line==I.getDebugLoc().getLine()){
+          for(unsigned Index:FunctionEdges)if(const auto &E=Img.registerEdges[Index];E.target==Callee->getName() && I.getDebugLoc() && E.line==I.getDebugLoc().getLine()){
             if(Edge)reject("duplicate register edge");Edge=&E;
           }
           if(Edge && Edge->mode=="previous-result"){
@@ -636,14 +633,14 @@ static int lowerOne(int argc, char **argv, LLVMContext *SharedContext=nullptr,
           bool Preserved=Edge && Edge->mode=="preserved-argument";
           bool IndirectResult=Edge && Edge->mode=="indirect-result";
           if(IndirectResult){
-            if(!Known || !K->second.type->getReturnType()->isVoidTy() ||
-               K->second.type->getNumParams()==0 || !K->second.type->getParamType(0)->isPointerTy() ||
+            if(!Known || !K->second.type(C)->getReturnType()->isVoidTy() ||
+               K->second.type(C)->getNumParams()==0 || !K->second.type(C)->getParamType(0)->isPointerTy() ||
                !ResultHomes.count(&I))reject("indirect result provider shape");
             Args.insert(Args.begin()+1,ResultHomes.at(&I));
           }
           R = guestCall(B,Functions.at(Callee),Args,(Preserved || IndirectResult)?B.getVoidTy():ResultType,K!=Img.codes.end() && K->second.signReturn,
                         X->getFunctionType()->isVarArg() || (GuestExternals && Known),Known?&K->second.used:nullptr,
-                        hasArgumentHomes(Known?K->second.type:Callee->getFunctionType()));
+                        hasArgumentHomes(Known?K->second.type(C):Callee->getFunctionType()));
           if(IndirectResult){
             Value *Address=runtime(B,Out,"g32_resolve",B.getPtrTy(),{Base,ResultHomes.at(&I),B.getInt32(4),B.getInt32(0)});
             auto *Loaded=B.CreateLoad(B.getInt32Ty(),Address);Loaded->setAlignment(Align(4));R=Loaded;

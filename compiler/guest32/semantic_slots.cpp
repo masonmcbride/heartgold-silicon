@@ -21,6 +21,7 @@
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/Support/Signals.h"
 #include "llvm/Transforms/Utils/PromoteMemToReg.h"
+#include "native_semantics.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -39,10 +40,16 @@ struct Unit { LLVMContext context; std::unique_ptr<Module> module; std::string p
 void prepare(Module &m) {
   StripDebugInfo(m);
   for(auto &f:m) if(!f.isDeclaration()) {
-    SmallVector<AllocaInst*> allocas;
-    for(auto &i:f.getEntryBlock()) if(auto *a=dyn_cast<AllocaInst>(&i))
-      if(isAllocaPromotable(a)) allocas.push_back(a);
-    DominatorTree dt(f); PromoteMemToReg(allocas,dt);
+    DominatorTree dt(f);
+    // Promoting a local pointer alias can expose another promotable alloca.
+    // Iterate only LLVM's nonescaping alloca proof, never arbitrary memory.
+    for(;;) {
+      SmallVector<AllocaInst*> allocas;
+      for(auto &i:f.getEntryBlock()) if(auto *a=dyn_cast<AllocaInst>(&i))
+        if(isAllocaPromotable(a)) allocas.push_back(a);
+      if(allocas.empty())break;
+      PromoteMemToReg(allocas,dt);
+    }
   }
 }
 using ProfileClock=std::chrono::steady_clock;
@@ -580,10 +587,41 @@ void validateLayouts(World &w) {
  checkpoint("layout_blocked_component_propagation");
 }
 json::Object signature(Function &f) {
- json::Array args;for(auto &a:f.args())args.push_back(a.getType()->isPointerTy());
- return json::Object{{"pointer_return",f.getReturnType()->isPointerTy()},{"pointer_args",std::move(args)}};
+ auto spelling=[](Type *t){std::string s;raw_string_ostream o(s);t->print(o);return s;};
+ json::Array args,types;for(auto &a:f.args()){args.push_back(a.getType()->isPointerTy());types.push_back(spelling(a.getType()));}
+ return json::Object{{"pointer_return",f.getReturnType()->isPointerTy()},{"pointer_args",std::move(args)},
+  {"return_type",spelling(f.getReturnType())},{"argument_types",std::move(types)},
+  {"variadic",f.isVarArg()},{"calling_convention",int64_t(f.getCallingConv())}};
 }
 void apply(World &w,Unit &u,const json::Object &plan,StringRef output) {
+ bool nativeInput=false;
+ if(auto *modules=plan.getArray("modules"))for(auto &v:*modules)nativeInput|=v.getAsString()==StringRef(u.path);
+ // Legacy slot fixtures may apply a storage plan to separately emitted IR.
+ // They do not authorize new native semantic rewrites of an uncensused input.
+ if(auto *tables=plan.getArray("native_tables");tables&&nativeInput) {
+  json::Array globals;if(auto *a=plan.getArray("native_globals"))globals=*a;
+  auto actual=nativeSemanticRules(*u.module,*tables,globals,false);
+  if(auto *fusions=plan.getArray("resource_fusions"))
+   for(auto &r:nativeResourceFusions(*u.module,*fusions,false))actual.push_back(std::move(r));
+  if(auto *allocations=plan.getArray("allocation_contracts"))
+   for(auto &r:nativeAllocationRules(*u.module,*allocations))actual.push_back(std::move(r));
+  if(auto *signatures=plan.getObject("signatures"))
+   for(auto &r:nativeCallRules(*u.module,*signatures,globals,false))actual.push_back(std::move(r));
+  json::Array expected;
+  if(auto *sites=plan.getArray("native_sites"))for(auto &v:*sites) {
+   auto row=*v.getAsObject();
+   if(row.getString("module")==StringRef(u.path)) {row.erase("module");expected.push_back(std::move(row));}
+  }
+  json::Value actualEvidence(std::move(actual)),expectedEvidence(std::move(expected));
+  if(actualEvidence!=expectedEvidence) {
+   writeJSON((output+".actual-sites.json").str(),actualEvidence);
+   writeJSON((output+".expected-sites.json").str(),expectedEvidence);
+   fail("native semantic site evidence changed before application: "+output);
+  }
+  if(auto *fusions=plan.getArray("resource_fusions"))(void)nativeResourceFusions(*u.module,*fusions,true);
+  if(auto *signatures=plan.getObject("signatures"))(void)nativeCallRules(*u.module,*signatures,globals,true);
+  (void)nativeSemanticRules(*u.module,*tables,globals,true);
+ }
  auto &m=*u.module;auto &ctx=m.getContext();auto *ptr=PointerType::getUnqual(ctx);std::set<std::string> admitted;
  for(auto &row:*plan.getArray("slots")) {
   auto &r=*row.getAsObject();auto name=r.getString("struct")->str();unsigned idx=*r.getInteger("field");
@@ -703,6 +741,17 @@ int semanticSlotsMain(int argc,char **argv) {
   auto reportStart=ProfileClock::now();
   json::Array slots,blocked,modules,accessors,affected;json::Object signatures;
   for(auto &[name,f]:w.definitions)signatures[name]=signature(*f);
+  // A new call legalization requires agreement of complete provider types,
+  // including scalar widths and calling conventions across all definitions.
+  for(auto &u:w.units)for(auto &f:*u->module)if(!f.isDeclaration()&&!f.hasLocalLinkage()) {
+   auto found=signatures.find(f.getName());
+   if(found!=signatures.end()&&found->second!=json::Value(signature(f)))w.conflicts[f.getName().str()]="complete native provider ABI differs";
+  }
+  for(auto &[name,reason]:w.conflicts)if(auto *o=signatures.getObject(name))(*o)["conflict"]=reason;
+  std::map<std::string,json::Array> providerModules;
+  for(auto &u:w.units)for(auto &f:*u->module)if(!f.isDeclaration()&&!f.hasLocalLinkage())
+   providerModules[f.getName().str()].push_back(u->path);
+  for(auto &[name,providers]:providerModules)(*signatures.getObject(name))["provider_modules"]=std::move(providers);
   for(auto &k:w.candidates) {
    auto [name,index]=w.fieldTypes[k];json::Object row{{"struct",name},{"field",index}};
    if(w.rejected[k].empty()) {
@@ -726,7 +775,38 @@ int semanticSlotsMain(int argc,char **argv) {
    if(accessor)accessors.push_back(u->path);
    if(touched)affected.push_back(u->path);
   }
-  auto count=slots.size();writeJSON(argv[3],json::Object{{"schema",1},{"slots",std::move(slots)},{"blocked",std::move(blocked)},{"signatures",std::move(signatures)},{"modules",std::move(modules)},{"lifetimes",std::move(lifetimes)},{"accessor_modules",std::move(accessors)},{"affected_modules",std::move(affected)},{"layout_policy","preserve all native offsets, extents, alignment and array strides; guest32 input is excluded"}});
+  json::Array tables,sites,effects,resourceSites,fusions,resourceProviders,allocations,globals;
+  std::set<std::string> nativeGlobals;
+  for(auto &u:w.units)for(auto &g:u->module->globals())
+   if(!g.isDeclaration()&&!g.hasLocalLinkage()&&!g.isExternallyInitialized()&&!g.getAddressSpace())nativeGlobals.insert(g.getName().str());
+  for(auto &name:nativeGlobals)globals.push_back(name);
+  if(auto *o=input.getAsObject())if(auto *a=o->getArray("native_tables"))tables=*a;
+  if(auto *o=input.getAsObject())if(auto *a=o->getArray("resource_effects"))effects=*a;
+  if(auto *o=input.getAsObject())if(auto *a=o->getArray("resource_fusions"))fusions=*a;
+  if(auto *o=input.getAsObject())if(auto *a=o->getArray("allocation_contracts"))allocations=*a;
+  std::set<std::string> getters;
+  for(auto &v:fusions)getters.insert(v.getAsObject()->getString("get")->str());
+  for(auto &u:w.units) {
+   for(auto &name:getters)if(auto *f=u->module->getFunction(name))if(!f->isDeclaration()) {
+    auto row=signature(*f);row["function"]=name;row["module"]=u->path;resourceProviders.push_back(std::move(row));
+   }
+   for(auto &r:nativeResourceRules(*u->module,effects)) {
+    auto &o=*r.getAsObject();o["module"]=u->path;
+    if(o.getString("status")==StringRef("rejected"))fail("resource contract rejected in "+o.getString("function")->str()+": "+o.getString("reason")->str());
+    resourceSites.push_back(std::move(r));
+   }
+   auto rows=nativeSemanticRules(*u->module,tables,globals,false);bool transformed=false;
+   for(auto &r:nativeResourceFusions(*u->module,fusions,false))rows.push_back(std::move(r));
+   for(auto &r:nativeAllocationRules(*u->module,allocations))rows.push_back(std::move(r));
+   for(auto &r:nativeCallRules(*u->module,signatures,globals,false))rows.push_back(std::move(r));
+   for(auto &r:rows) {
+    auto &o=*r.getAsObject();o["module"]=u->path;
+    transformed|=o.getString("status")==StringRef("transformed");sites.push_back(std::move(r));
+   }
+   bool exists=false;for(auto &v:affected)exists|=v.getAsString()==StringRef(u->path);
+   if(transformed&&!exists)affected.push_back(u->path);
+  }
+  auto count=slots.size();writeJSON(argv[3],json::Object{{"schema",1},{"slots",std::move(slots)},{"blocked",std::move(blocked)},{"signatures",std::move(signatures)},{"modules",std::move(modules)},{"lifetimes",std::move(lifetimes)},{"accessor_modules",std::move(accessors)},{"affected_modules",std::move(affected)},{"native_tables",std::move(tables)},{"native_sites",std::move(sites)},{"resource_sites",std::move(resourceSites)},{"resource_fusions",std::move(fusions)},{"resource_providers",std::move(resourceProviders)},{"allocation_contracts",std::move(allocations)},{"native_globals",std::move(globals)},{"layout_policy","slot promotions preserve native offsets/extents/alignment; native table views require independent registered layout and bounded typed index proof; guest32 excluded"}});
   profilePhases["report_seconds"]=profileSeconds(reportStart);
   json::Array profileModules;
   for(auto &unit:w.units)profileModules.push_back(std::move(unit->profile));

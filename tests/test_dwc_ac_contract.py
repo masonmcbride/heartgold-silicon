@@ -6,6 +6,7 @@ ARM32 target; widening storage alone must still fail native callback typing.
 import json
 from pathlib import Path
 import subprocess
+from fixture_state import run as fixture_run
 import unittest
 
 import test_shared_provider_native as provider
@@ -43,7 +44,7 @@ int main(void) {
 }
 ''')
         exe = self.work / 'auth-layouts'
-        r = subprocess.run([*self.flags, str(source), '-o', str(exe)], cwd=self.build, capture_output=True, text=True)
+        r = fixture_run([*self.flags, str(source), '-o', str(exe)], cwd=self.build, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         layouts = json.loads(subprocess.check_output([str(exe)], text=True))
         for name, extent in [('AuthWork', 0x13f4), ('NasHttp', 0x1c14),
@@ -73,13 +74,13 @@ _Static_assert(!__builtin_types_compatible_p(__typeof__(((InitParam*)0)->free),
         for target, width in [(['-target', 'armv5te-none-eabi', '-ffreestanding'], 4), ([], 8)]:
             src.write_text(types + f'\n_Static_assert(sizeof(NetCheckCallbacks)=={3*width}, "original callback slots");\n'
                            + f'_Static_assert(__builtin_offsetof(NetCheckCallbacks,param)=={2*width}, "param slot");\n')
-            r = subprocess.run(['clang', *target, '-fsyntax-only', str(src)], capture_output=True, text=True)
+            r = fixture_run(['clang', *target, '-fsyntax-only', str(src)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
         # A typed 24-byte record cannot be populated directly from the original
         # producer. A cast would silence this diagnostic without fixing it.
         src.write_text(types + '\nvoid populate(NetCheckCallbacks *p8, InitParam *param) {\n'
                        'p8->alloc=param->alloc; p8->free=param->free; p8->param=0;\n}\n')
-        r = subprocess.run(['clang', '-Werror=incompatible-function-pointer-types', '-fsyntax-only', str(src)], capture_output=True, text=True)
+        r = fixture_run(['clang', '-Werror=incompatible-function-pointer-types', '-fsyntax-only', str(src)], capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn('incompatible function pointer types', r.stderr)
         output = self.build / 'dwc-ac-contract'
@@ -108,9 +109,9 @@ int main(void){
 }
 ''')
         exe = self.work / 'original-store'
-        r = subprocess.run(['clang', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', str(src), '-o', str(exe)], capture_output=True, text=True)
+        r = fixture_run(['clang', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', str(src), '-o', str(exe)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        r = subprocess.run([str(exe)], capture_output=True, text=True)
+        r = fixture_run([str(exe)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         (output / 'result.json').write_text(json.dumps(dict(
             arm32_extent=12, native_extent=24, typed_native_assignment_rejected=True,

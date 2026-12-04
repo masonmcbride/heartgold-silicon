@@ -385,7 +385,11 @@ def main():
             runner.timings['Testing evidence (reused; 0 freshly executed)'] = time.monotonic()-started
             print(checked.stdout.strip(), flush=True)
     if not reusable:
-        tests = ['ctest', '--test-dir', str(build), '--output-on-failure', '--parallel', '8']
+        # Share the machine between independent tests and their internal worker
+        # pools. Explicit 0 still permits every dependency-ready test at once.
+        test_parallelism = os.environ.get('CTEST_PARALLEL_LEVEL') or str(os.cpu_count() or 1)
+        tests = ['ctest', '--test-dir', str(build), '--output-on-failure',
+                 '--parallel', test_parallelism]
         if runner.trace:
             tests += ['--output-junit', str(runner.trace/'tests.xml')]
         runner.run('Testing', tests)

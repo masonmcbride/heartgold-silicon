@@ -16,7 +16,8 @@ import subprocess
 import sys
 import time
 from original_layout import annotated_sections, verified_sections, MAIN_BASE, MAIN_SIZE
-from image import argument_liveness, compiler_catalog
+from image import argument_liveness
+from abi_buffers import image_buffer
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'cmake'))
 from native_image_graph import parse_manifest,source_record,source_records
@@ -132,12 +133,16 @@ def build_in_workspace(a,workspace):
             receipt_seconds=max(0,result.wall_seconds-result.execution_seconds-result.validation_seconds-
                                 getattr(result,'prefix_preparation_seconds',0.0))))
     a.out.mkdir(parents=True,exist_ok=True)
+    from incremental import InputEpoch
+    discovery_inputs=InputEpoch()
     manifest=parse_manifest(a.game/'main.lsf');original=manifest['main']['objects']
-    records=source_records(a.game,original,a.build/'native-graph/source-records.json')
+    source_model_path=a.build/'native-graph/source-records.json'
+    source_model=json.loads(source_model_path.read_text()) if source_model_path.is_file() else None
+    records=source_records(a.game,original,model=source_model)
     records_by_member={row['object']:row for row in records}
     from provider_plan import load as load_provider_plan, DEFAULT_PLAN
     declared_plan,selected=load_provider_plan(getattr(a,'provider_plan',DEFAULT_PLAN),
-        a.game,records,a.root_symbol,ROOT/'CMakeLists.txt')
+        a.game,records,a.root_symbol,ROOT/'CMakeLists.txt',input_epoch=discovery_inputs)
     # Keep approved frontend-only corrections in their existing owning layer.
     # VFS preserves canonical original source/debug identities and quoted includes.
     sys.path.insert(0,str(ROOT/'cmake'))
@@ -193,8 +198,7 @@ def build_in_workspace(a,workspace):
     from incremental import InputEpoch, snapshot_tools, verify_tools
     discovery_root=a.build/'provider-discovery'
     overlay,virtual_files=stable_overlay(discovery_root,adapted)
-    discovery_tools=snapshot_tools([a.llvm_bin/'clang',a.lowerer])
-    discovery_inputs=InputEpoch()
+    discovery_tools=snapshot_tools([a.llvm_bin/'clang',a.lowerer],epoch=discovery_inputs)
     discovery_paths={}
     from frontend import flags as frontend_flags
     flags=frontend_flags(a.game,a.build)+['-ivfsoverlay',str(overlay)]
@@ -222,7 +226,7 @@ def build_in_workspace(a,workspace):
     else:
         from provider_abi import load as load_declared_abi, DEFAULT_ABI
         members=load_declared_abi(DEFAULT_ABI,a.game,a.build,records,adapted,
-            frontend_flags(a.game,a.build),a.llvm_bin/'clang',a.out/'discovery.json')
+            frontend_flags(a.game,a.build),a.llvm_bin/'clang',a.out/'discovery.json',input_epoch=discovery_inputs)
         print('declared ABI descriptions:',sum('description' in m for m in members),flush=True)
         checkpoint('declared_abi_load')
     if a.discover_only:
@@ -344,17 +348,19 @@ def build_in_workspace(a,workspace):
     catalog_data=dict(codes=list(functions.values()),globals=placements,c_globals=c_globals,
         images=shared['images'],static_end=cursor,register_edges=shared.get('register_edges',[]))
     catalog=a.out/'catalog.json';catalog.write_text(json.dumps(catalog_data,indent=2)+'\n')
-    compiler_image=a.out/'compiler-catalog.json';compiler_text=compiler_catalog(catalog_data)
-    direct_image=a.out/'direct-catalog.json';direct_text=compiler_catalog(catalog_data,direct_calls_only=True)
+    compiler_image=a.out/'compiler-catalog.hgc';compiler_text=image_buffer(catalog_data)
+    direct_image=a.out/'direct-catalog.hgc';direct_text=image_buffer(catalog_data,direct_calls_only=True)
     native=a.out/'native-abi.ll';native_text='target datalayout = "e-p:64:64"\n'
     for path,text in ((compiler_image,compiler_text),(direct_image,direct_text),(native,native_text)):
-        path.write_text(text)
+        path.write_bytes(text) if isinstance(text,bytes) else path.write_text(text)
     # Stable command/input paths retain content-validated compilation receipts.
     # Published artifacts remain independent files in the transaction directory.
     backend_files=[]
     for source,text in ((compiler_image,compiler_text),(direct_image,direct_text),(native,native_text)):
         target=workspace/source.name
-        write_if_changed(target,text)
+        if isinstance(text,bytes):
+            if not target.is_file() or target.read_bytes()!=text:target.write_bytes(text)
+        else:write_if_changed(target,text)
         backend_files.append(target)
     backend_image,backend_direct,backend_native=backend_files
     conflict_keys={r['key'] for r in conflicts}
@@ -399,7 +405,7 @@ def build_in_workspace(a,workspace):
         return
     # Freeze effective compiler-owned VFS inputs before any persistent reader
     # can cache their metadata. Publication also checks the complete input tree.
-    for path,snapshot in snapshot_tools(virtual_files.values()).items():
+    for path,snapshot in snapshot_tools(virtual_files.values(),epoch=discovery_inputs).items():
         if discovery_inputs.setdefault(path,snapshot)!=snapshot:
             raise ValueError('Effective frontend input changed: '+path)
     frontends=compile_frontends([
@@ -486,7 +492,8 @@ def build_in_workspace(a,workspace):
     source_paths.update(Path(f['origin']) for r in compiled_results
         for f in descriptions[r['member']]['functions']
         if f['definition'] and not f['local'] and Path(f.get('origin','')).suffix=='.h')
-    source_evidence=snapshot_tools(sorted(source_paths))
+    for path in sorted(source_paths):discovery_inputs.fingerprint(path)
+    source_evidence={str(path):discovery_inputs[str(path)] for path in source_paths}
     families={}
     for r in compiled_results:
         member=r['member'];work=a.out/member;desc=descriptions[member];source=a.game/discovered[member]['source']
@@ -527,6 +534,7 @@ def build_in_workspace(a,workspace):
         counts=report['counts'],workers=workers)
     (a.out/'provider-profile.json').write_text(json.dumps(profile,indent=2)+'\n')
     print('Provider profile: '+json.dumps(phases),flush=True)
+    return dict(catalog=catalog_data,manifest=manifest,source_records=records_by_member,source_model=source_model,input_epoch=discovery_inputs)
 
 
 if __name__=='__main__':main()

@@ -1,6 +1,7 @@
 """Manifest-complete original guest compilation; never drops failed members."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from collections import Counter, defaultdict, deque
 import hashlib
 import json
@@ -14,7 +15,8 @@ import os
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'cmake'))
 from native_image_graph import parse_manifest,source_record,source_records
-from incremental import run as run_incremental, snapshot_tools, verify_tools
+from incremental import run as run_incremental, snapshot_tools, verify_tools, InputEpoch
+from abi_buffers import image_buffer
 from original_layout import anchored_sections,verified_sections,overlay_id_constants,verify_recovery
 
 def compiler_catalog(catalog, *, direct_calls_only=False):
@@ -68,23 +70,36 @@ def shared_dispatch_call(call):
     return isinstance(call['return'],str) and all(scalar(t) for t in call['args'])
 
 
-def build_overlays(game, build, out, llvm_bin, lowerer, catalog):
+def build_overlays(game, build, out, llvm_bin, lowerer, catalog, snapshot=None):
     """Compile the two independently owned images within one CPU budget."""
     jobs=min(12,os.cpu_count() or 1)
     large=max(1,min(8,jobs-1))
     small=max(1,jobs-large)
+    # One immutable semantic snapshot for both original image consumers.
+    manifest=snapshot['manifest'] if snapshot is not None else parse_manifest(Path(game)/'main.lsf')
+    shared=snapshot['catalog'] if snapshot is not None else json.loads(Path(catalog).read_text())
+    source_model=snapshot.get('source_model') if snapshot is not None else None
+    if source_model is None:
+        source_model_path=Path(build)/'native-graph/source-records.json'
+        if source_model_path.is_file():source_model=json.loads(source_model_path.read_text())
+    input_epoch=snapshot['input_epoch'] if snapshot is not None and 'input_epoch' in snapshot else InputEpoch()
+    prepared=dict(images=manifest,shared=shared,source_model=source_model,input_epoch=input_epoch,
+        backend_root=Path(build)/'provider-compilation/overlay-backends',
+        tools=snapshot_tools([Path(lowerer).resolve(),Path(llvm_bin).resolve()/'clang',Path(llvm_bin).resolve()/'clang++'],epoch=input_epoch))
     def compile_image(ident):
         directory=Path(out)/f'OVY_{ident}'
-        subprocess.run(list(map(str,[sys.executable,'-B',Path(__file__),
+        result=main(list(map(str,[
             '--game',game,'--build',build,'--out',directory,'--llvm-bin',llvm_bin,
             '--lowerer',lowerer,'--shared-catalog',catalog,'--image',f'OVY_{ident}',
-            '--jobs',large if ident==0 else small])),check=True)
-        subprocess.run(list(map(str,[sys.executable,'-B',Path(__file__).with_name('archive.py'),
+            '--jobs',large if ident==0 else small])),prepared=prepared)
+        from archive import main as archive_image
+        archive_image(list(map(str,[
             '--coverage',directory/'coverage.json','--image-dir',directory,
             '--archive',directory/f'libheartgold_overlay_{ident}.a',
-            '--ar',Path(llvm_bin)/'llvm-ar','--image-name',f'OVY_{ident}'])),check=True)
+            '--ar',Path(llvm_bin)/'llvm-ar','--image-name',f'OVY_{ident}'])),coverage=result['coverage'])
+        return ident,result
     with ThreadPoolExecutor(max_workers=min(2,jobs)) as pool:
-        list(pool.map(compile_image,(0,38)))
+        return dict(pool.map(compile_image,(0,38)))
 
 def argument_liveness(functions):
     """Shared catalog argument observability, flattened into guest ABI slots."""
@@ -129,7 +144,7 @@ def private_inline_plan(members):
     # Inline callers from headers must follow their TU-private callees. Select
     # the complete closed inline region, then propagate rejection backwards to
     # every callee reachable from a caller that cannot receive a private body.
-    dependencies=[]
+    dependents=defaultdict(list)
     for r in members:
         functions={f['name']:f for f in r.get('description',{}).get('functions',[])}
         for call in r.get('description',{}).get('calls',[]):
@@ -138,22 +153,24 @@ def private_inline_plan(members):
             caller=functions.get(call['function'],{})
             callee=functions.get(target,{})
             if caller.get('origin')!=callee.get('source'):
-                dependencies.append((call['function'],target))
+                dependents[call['function']].append(target)
                 if not caller.get('private_inline_eligible'):unsafe.add(target)
         for ref in r.get('relocations',[]):
             symbol=re.match(r'[A-Za-z_.$][\w.$]*',ref['expression'])
             if symbol and symbol[0] in names:unsafe.add(symbol[0])
-    changed=True
-    while changed:
-        changed=False
-        for caller,callee in dependencies:
-            if caller in unsafe and callee not in unsafe:
-                unsafe.add(callee);changed=True
+    # Each identity is rejected once; visit only its outgoing dependencies.
+    # A reverse-ordered chain must not rescan the entire graph per identity.
+    pending=deque(unsafe)
+    while pending:
+        for callee in dependents.get(pending.popleft(),()):
+            if callee not in unsafe:
+                unsafe.add(callee)
+                pending.append(callee)
     return {r['object']:[x for name in sorted(f['name'] for f in r.get('description',{}).get('functions',[])
         if f.get('private_inline_eligible') and f['name'] not in unsafe) for x in ('--private-inline',name)]
         for r in members},unsafe
 
-def main():
+def main(argv=None, *, prepared=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--game',type=Path,default=ROOT/'upstream/pokeheartgold')
     p.add_argument('--build',type=Path,required=True)
@@ -167,7 +184,7 @@ def main():
     catalog_options.add_argument('--base-catalog',type=Path,help='Extend a base catalog from this image census, then compile it once')
     p.add_argument('--image',default='OVY_0',help='Original overlay name from main.lsf')
     p.add_argument('--jobs',type=int,default=min(8,os.cpu_count() or 1))
-    a=p.parse_args();a.game=a.game.resolve();a.build=a.build.resolve();a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=True)
+    a=p.parse_args(argv);a.game=a.game.resolve();a.build=a.build.resolve();a.out=a.out.resolve();a.out.mkdir(parents=True,exist_ok=True)
     if a.base_catalog:
         if a.plan_only:p.error('--base-catalog already includes planning')
         for name in ('plan.json','shared.json'):(a.out/name).unlink(missing_ok=True)
@@ -183,20 +200,20 @@ def main():
             validation_seconds=result.validation_seconds,
             shared_frontend_hit=getattr(result,'shared_frontend_hit',False)))
     a.lowerer=a.lowerer.resolve();a.llvm_bin=a.llvm_bin.resolve()
-    tools=snapshot_tools([a.lowerer,a.llvm_bin/'clang',a.llvm_bin/'clang++'])
-    input_snapshot={}
+    tools=prepared['tools'] if prepared is not None else snapshot_tools([a.lowerer,a.llvm_bin/'clang',a.llvm_bin/'clang++'])
+    input_snapshot=prepared['input_epoch'].fork() if prepared is not None else InputEpoch()
     # All members of this original image share canonical virtual-header paths.
     # The receipt validator rechecks file identities before reusing resolutions.
     resolved_paths={}
     def cached_run(command,*args,**kwargs):
         return run_incremental(command,*args,tool_snapshot=tools[str(command[0])],
             input_snapshot=input_snapshot,resolved_paths=resolved_paths,**kwargs)
-    images=parse_manifest(a.game/'main.lsf')
+    images=prepared['images'] if prepared is not None else parse_manifest(a.game/'main.lsf')
     image=images[a.image]
     constants=overlay_id_constants(a.game,images)
     if image['kind']!='Overlay':p.error('--image must name an original overlay')
     source_model=a.build/'native-graph/source-records.json'
-    records=source_records(a.game,image['objects'],source_model)
+    records=source_records(a.game,image['objects'],source_model,model=prepared['source_model'] if prepared is not None else None)
     from frontend import private_overlay,cxx_flags
     virtual_flags,virtual_files=private_overlay(a.game,a.out,records)
     def member(record):
@@ -232,8 +249,8 @@ def main():
         run=cached_run([str(a.lowerer),str(ir),str(work/'native.ll'),'--diagnose',str(diag),'--source-ir',str(work/'guest.ll')], [diag,work/'guest.ll'], inputs=[ir])
         observe(r['object'],'describe',run)
         if run.returncode:raise RuntimeError(run.stderr)
-        r['issues']=json.loads(diag.read_text())['issues']
-        r['description']=json.loads(diag.read_text());r['compiled']=False
+        r['description']=json.loads(diag.read_text())
+        r['issues']=r['description']['issues'];r['compiled']=False
         return r
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:members=list(pool.map(member,records))
     # Closed-image identity proof: source-file inlines with only local direct
@@ -428,266 +445,282 @@ def main():
                 original_assembly_globals=original_placements,
                 assembly_sections=section_plans)
     record.update(dispatch_owners=dispatch_owners(members),dispatcher_image=image['name'])
-    shared=None
-    if a.base_catalog:
+    paused_at=time.perf_counter();resumed=False
+    def compile_prepared(shared_override=None,shared_path=None):
+        nonlocal placements, own_globals, codes, position, code_values, register_edges, started, phase_started, resumed
+        if resumed:raise ValueError('Prepared image plan already compiled')
+        resumed=True
+        waited=time.perf_counter()-paused_at
+        started+=waited;phase_started+=waited
+        shared=shared_override
+        if shared is not None:
+            if shared_path is not None:a.shared_catalog=Path(shared_path)
+        elif a.base_catalog:
+            if image['name']=='OVY_0':
+                from ac_config import contract as ac_contract
+                record['ac_socket_config']=ac_contract(a.game,placements)
+            (a.out/'plan.json').write_text(json.dumps(record,separators=(',',':'))+'\n')
+            from shared import extend
+            shared=extend(json.loads(a.base_catalog.read_text()),image['name'],record,borrow_base=True)
+            a.shared_catalog=a.out/'shared.json'
+            a.shared_catalog.write_text(json.dumps(shared,separators=(',',':'))+'\n')
+        elif a.shared_catalog:
+            shared=prepared['shared'] if prepared is not None else json.loads(a.shared_catalog.read_text())
+        if shared is not None:
+            plan=shared['images'][image['name']]
+            placements=plan['assembly_globals'];own_globals=plan['c_globals']
+            codes=shared['codes'];position=shared['static_end']
+            # Relocations and every translation unit use the same coordinates,
+            # including declarations whose defining member belongs to a peer image.
+            code_values={f['name']:f['address'] for f in codes if not f['local']}
+            register_edges=shared['register_edges']
+            record.update(codes=codes,register_edges=register_edges,static_end=position,
+                          assembly_globals=placements,c_globals=own_globals)
+        if image['name']=='OVY_0':
+            from ac_config import contract as ac_contract
+            record['ac_socket_config']=ac_contract(a.game,placements)
+        catalog=a.out/'image.json';catalog.write_text(json.dumps(record,separators=(',',':'))+'\n')
+        compiler_image=a.out/'compiler-catalog.hgc';compiler_bytes=image_buffer(record);compiler_image.write_bytes(compiler_bytes)
+        checkpoint('identity_and_storage_planning')
+        native=a.out/'native-abi.ll';native.write_text('target datalayout = "e-p:64:64"\n')
+        from original_layout import overlay_id_symbols
+        absolute_symbols=overlay_id_symbols(a.game,images)
+        shared_placements=dict(placements)
+        if a.shared_catalog:shared_placements.update(shared['globals'])
+        from abi_buffers import ABIBuffers
+        # Preserve the original key-then-public-name fallback for each TU's globals.
+        global_views={}
+        for r in members:
+            for g in r.get('description',{}).get('globals',[]):
+                placement=own_globals.get(g['key'],own_globals.get(g['name']))
+                if placement is not None:global_views[g['key']]=placement
+        abi_buffers=ABIBuffers(shared_placements,absolute_symbols,global_views)
+        from discovery import compile_backends,backend_workspace
+        backend_root=prepared.get('backend_root') if prepared is not None else None
+        with (backend_workspace(backend_root/a.image) if backend_root is not None else nullcontext(a.out)) as cache_root:
+            def stable_bytes(path,data):
+                if not path.is_file() or path.read_bytes()!=data:path.write_bytes(data)
+            cache_image=cache_root/'compiler-catalog.hgc';cache_native=cache_root/'native-abi.ll'
+            if cache_root!=a.out:
+                stable_bytes(cache_image,compiler_bytes)
+                stable_bytes(cache_native,b'target datalayout = "e-p:64:64"\n')
+            jobs=[]
+            for r in members:
+                if not r.get('frontend'):continue
+                work=a.out/r['object'];cache=cache_root/r['object'];cache.mkdir(parents=True,exist_ok=True)
+                abi=cache/'abi.json';abi_text=abi_buffers.render(r['description']['globals'])
+                stable_bytes(abi,abi_text.encode())
+                if cache!=work:stable_bytes(cache/'guest.bc',(work/'guest.bc').read_bytes())
+                jobs.append(dict(member=r['object'],source_ir=cache/'guest.bc',cache=cache,destination=work,
+                                 abi=abi,abi_text=abi_text,image=cache_image,native=cache_native,
+                                 extra_args=r.get('identity_args',())))
+            if jobs:
+                results=compile_backends(jobs,a.out,a.lowerer,a.llvm_bin/'clang',tools,input_snapshot,observe,
+                                         codegen=a.build/'guest32-compiler/guest32-codegen',workers=a.jobs)
+                members_by_name={r['object']:r for r in members}
+                for result in results:
+                    r=members_by_name[result['member']];r['compiled']=result['compiled'];r['blocking_diagnostic']=result['reason'] if not result['compiled'] else ''
+            else:
+                subprocess.run([str(a.lowerer),'--check-image',str(compiler_image)],check=True)
+        checkpoint('lowering_verification_and_codegen')
+        known={n:v['offset'] for n,v in placements.items()};known.update(code_values);known.update({n:v['offset'] for n,v in own_globals.items() if '|' not in n})
+        if a.shared_catalog:known.update({n:v['offset'] for n,v in shared['globals'].items()})
+
+        # Resolve original numeric macros separately from guest address identities.
+        # Only constants required by parsed original assembly are admitted.
+        import_tokens = set()
+        for section in sections:
+            for ref in section['references']:
+                if ref['width']<4:
+                    import_tokens.update(
+                        re.findall(r'\b[A-Za-z_]\w*\b',ref['expression'])
+                    )
+
+        definitions={}
+        header_inventory=a.build/'guest32-header-inputs.txt'
+        headers=(Path(path) for path in header_inventory.read_text().splitlines()
+                 if Path(path).is_relative_to(a.game/'include')) if import_tokens-set(known) else ()
+        for header in headers:
+            for number,line in enumerate(header.read_text(errors='replace').splitlines(),1):
+                match=re.match(r'^\s*#define\s+([A-Za-z_]\w*)\s+(.+)$',line)
+                if not match:
+                    continue
+                name,expression=match.groups()
+                expression=expression.split('//',1)[0].strip()
+                if name in definitions:
+                    definitions[name].append((expression,str(header),number))
+                else:
+                    definitions[name]=[(expression,str(header),number)]
+
+        original_constants={}
+        visiting=set()
+
+        def resolve_original_constant(name):
+            if name in original_constants:
+                return original_constants[name]
+            if name in visiting:
+                raise ValueError('cyclic original constant: '+name)
+            if name not in definitions:
+                raise ValueError('missing original constant: '+name)
+            visiting.add(name)
+            try:
+                candidates=[]
+                for expression,header,number in definitions[name]:
+                    dependencies=set(re.findall(r'\\b[A-Za-z_]\\w*\\b',expression))
+                    environment=dict(constants)
+                    for dependency in sorted(dependencies):
+                        if dependency!=name and dependency in definitions:
+                            environment[dependency]=resolve_original_constant(dependency)
+                    try:
+                        value=integer(expression,environment)
+                    except ValueError:
+                        continue
+                    candidates.append((value,header,number))
+                if not candidates:
+                    raise ValueError('no evaluable definition for '+name)
+                values={item[0] for item in candidates}
+                if len(values)!=1:
+                    raise ValueError('conflicting original definitions for '+name+
+                                     ': '+repr(candidates[:8]))
+                value=candidates[0][0]
+                original_constants[name]=value
+                return value
+            finally:
+                visiting.remove(name)
+
+        for name in sorted(import_tokens):
+            if name in known:
+                continue
+            value=resolve_original_constant(name)
+            if name in known and known[name]!=value:
+                raise ValueError('constant/address collision: '+name)
+            known[name]=value
+        data_sources={r['object']:[] for r in members if r['kind']=='assembly'}
+        for r in members:
+            for name in r.get('public_labels',[]):
+                data_sources[r['object']].append('const uint32_t guest32_address_'+name+'='+str(placements[name]['offset'])+';')
+        unresolved=set()
+        for idx,s in enumerate(sections):
+            lines=data_sources[s['object']]
+            name=('guest32_data_' if image['id']==0 else 'guest32_image_'+str(image['id'])+'_data_')+str(idx)
+            (a.out/s['object']/(s['section'].lstrip('.')+'.bin')).write_bytes(s['data'])
+            lines.append('static const unsigned char '+name+'[]={'+','.join(map(str,s['data']))+'};')
+            base=s['offset']
+            if a.shared_catalog:
+                identity=s['object']+'|'+s['section']
+                shared_section=plan.get('assembly_sections',{}).get(identity)
+                if shared_section is None:
+                    raise ValueError('missing shared assembly section: '+identity)
+                if shared_section['size']!=len(s['data']):
+                    raise ValueError('shared assembly section extent mismatch: '+identity)
+                base=shared_section['offset']
+                if s['original_placement'] is not None:
+                    if base!=s['original_placement']['address']:
+                        raise ValueError('original assembly section moved: '+identity)
+                else:
+                    if not (0x02000000<=base and
+                            base+len(s['data'])<=0x02400000):
+                        raise ValueError('relocatable assembly outside DS RAM: '+identity)
+                labels=shared_section['labels']
+                if not labels:
+                    raise ValueError('shared assembly section has no labels: '+identity)
+                for label,off in labels.items():
+                    expected=dict(offset=base+off,size=len(s['data'])-off)
+                    if placements.get(label)!=expected:
+                        raise ValueError('shared assembly label mismatch: '+label)
+                s['offset']=base
+            body=['void '+name+'_load(void *ram){unsigned char *p=g32_resolve(ram,'+str(base)+','+str(len(s['data']))+',0);memcpy(p,'+name+','+str(len(s['data']))+');']
+            for ref in s['references']:
+                width=ref['width']
+                if width not in (1,2,4):
+                    raise ValueError('unsupported assembly relocation width: '+repr(ref))
+                expr=ref['expression']
+                try:
+                    resolved=integer(expr,known)
+                except ValueError as error:
+                    if not expr.isidentifier():
+                        raise ValueError('unresolved assembly expression: '+expr) from error
+                    if width!=4:
+                        raise ValueError('unresolved narrow assembly relocation: '+expr) from error
+                    symbol='guest32_address_'+expr
+                    unresolved.add(expr)
+                    lines.append('extern const uint32_t '+symbol+';')
+                    value=symbol
+                else:
+                    minimum=-(1<<(8*width-1))
+                    maximum=(1<<(8*width))-1
+                    if not minimum<=resolved<=maximum:
+                        raise ValueError('assembly relocation overflows '+str(width)+
+                                         ' bytes: '+expr+' = '+str(resolved))
+                    value=str(resolved&maximum)
+                ctype={1:'uint8_t',2:'uint16_t',4:'uint32_t'}[width]
+                body.append('{'+ctype+' v='+value+';memcpy(p+'+
+                            str(ref['offset'])+',&v,'+str(width)+');}')
+            lines.append(''.join(body)+'}')
+        def emit_data(r):
+            if r['kind']!='assembly' or not r.get('parsed'):return
+            work=a.out/r['object'];source=work/'data.c'
+            source.write_text('#include <stdint.h>\n#include <string.h>\nextern void *g32_resolve(void*,uint32_t,uint32_t,uint32_t);\n'+'\n'.join(data_sources[r['object']])+'\n')
+            run=cached_run([str(a.llvm_bin/'clang'),'-arch','arm64','-O2','-c',str(source),'-o',str(work/'native.o'),'-MD','-MF',str(work/'data.d')],[work/'native.o'],inputs=[source],depfile=work/'data.d')
+            observe(r['object'],'data_codegen',run)
+            (work/'object.log').write_text(run.stdout+run.stderr);r['represented']=run.returncode==0
+            r['issues']=[] if r['represented'] else r['issues']
+        with ThreadPoolExecutor(max_workers=min(a.jobs,4)) as pool:list(pool.map(emit_data,members))
+        (a.out/'data-relocations.json').write_text(json.dumps(dict(external_guest_coordinates=sorted(unresolved),sections=[{k:v for k,v in s.items() if k!='data'} for s in sections]),indent=2)+'\n')
+        summary=dict(c_total=sum(r['kind'] in ('C','C++') for r in members),cpp_total=sum(r['kind']=='C++' for r in members),frontend=sum(r.get('frontend',False) for r in members),
+                     compiled=sum(r.get('compiled',False) for r in members),data_total=sum(r['kind']=='assembly' for r in members),
+                     data_represented=sum(r.get('represented',False) for r in members),
+                     issues=dict(Counter(i['kind'] for r in members for i in r['issues'])))
+        summary['complete_compilation']=summary['compiled']==summary['c_total'] and summary['data_represented']==summary['data_total'] and not constraints
+        verify_tools(input_snapshot,kind='input')
+        coverage=dict(image=image,summary=summary,members=members)
+        (a.out/'coverage.json').write_text(json.dumps(coverage,separators=(',',':'))+'\n')
+        # Root CMake must observe transitive frontend headers too; receipts only
+        # help once this driver has actually been scheduled.
+        dependencies = {Path(__file__).resolve(), Path(__file__).with_name('incremental.py').resolve()}
+        dependencies.add(Path(__file__).with_name('original_layout.py').resolve())
+        if image['name']=='OVY_0':
+            from ac_config import INPUTS as ac_inputs
+            dependencies.add(Path(__file__).with_name('ac_config.py').resolve())
+            dependencies.update(a.game/source for source in ac_inputs)
+        dependencies.add(a.game/'lib/include/nitro/fs/overlay.h')
+        dependencies.add(header_inventory)
+        if source_model.is_file():dependencies.add(source_model)
+        dependencies.add(Path(__file__).with_name('registration_scope.py').resolve())
+        dependencies.update((a.game/'Makefile',a.game/'common.mk',ROOT/'cmake/native_sources.py'))
+        dependencies.update(Path(s) for s in virtual_files)
+        dependencies.add(Path(__file__).with_name('frontend.py').resolve())
+        dependencies.add(Path(__file__).with_name('frontend_cache.py').resolve())
+        dependencies.add(Path(__file__).with_name('original_data_layouts.json').resolve())
+        if register_path.is_file():dependencies.add(register_path.resolve())
+        if a.shared_catalog:dependencies.add(a.shared_catalog.resolve())
+        if a.base_catalog:dependencies.add(a.base_catalog.resolve())
+        # The compiler already recorded its complete observed input set. Do not
+        # rediscover receipt files and deserialize that same information again.
+        dependencies.update(Path(p) for p in input_snapshot if not Path(p).is_relative_to(a.out))
+        dependencies.update(Path(p) for p in tools if not Path(p).is_relative_to(a.out))
+        def dep_escape(path):
+            return str(path).replace('\\', '\\\\').replace(' ', '\\ ').replace('#', '\\#').replace('$', '$$')
+        (a.out/'image.d').write_text(dep_escape(a.out/'complete.stamp')+': '+
+                                   ' '.join(dep_escape(p) for p in sorted(dependencies))+'\n')
+        print(json.dumps(summary))
+        checkpoint('data_relocations_and_coverage')
+        (a.out/'compile-profile.json').write_text(json.dumps(dict(total_seconds=time.perf_counter()-started,
+            phases=phases,operations=sorted(operations,key=lambda row:row['wall_seconds'],reverse=True)),indent=2)+'\n')
+        if summary['complete_compilation']:
+            verify_tools(tools)
+            (a.out/'complete.stamp').write_text('manifest-complete guest compilation\n')
+        if not summary['complete_compilation'] and not a.report_only:raise SystemExit(1)
+        return dict(coverage=coverage,catalog=record)
+
+    if a.plan_only:
         if image['name']=='OVY_0':
             from ac_config import contract as ac_contract
             record['ac_socket_config']=ac_contract(a.game,placements)
         (a.out/'plan.json').write_text(json.dumps(record,separators=(',',':'))+'\n')
-        from shared import extend
-        shared=extend(json.loads(a.base_catalog.read_text()),image['name'],record)
-        a.shared_catalog=a.out/'shared.json'
-        a.shared_catalog.write_text(json.dumps(shared,separators=(',',':'))+'\n')
-    elif a.shared_catalog:
-        shared=json.loads(a.shared_catalog.read_text())
-    if shared is not None:
-        plan=shared['images'][image['name']]
-        placements=plan['assembly_globals'];own_globals=plan['c_globals']
-        codes=shared['codes'];position=shared['static_end']
-        # Relocations and every translation unit use the same coordinates,
-        # including declarations whose defining member belongs to a peer image.
-        code_values={f['name']:f['address'] for f in codes if not f['local']}
-        register_edges=shared['register_edges']
-        record.update(codes=codes,register_edges=register_edges,static_end=position,
-                      assembly_globals=placements,c_globals=own_globals)
-    if image['name']=='OVY_0':
-        from ac_config import contract as ac_contract
-        record['ac_socket_config']=ac_contract(a.game,placements)
-    catalog=a.out/('plan.json' if a.plan_only else 'image.json');catalog.write_text(json.dumps(record,separators=(',',':'))+'\n')
-    if a.plan_only:verify_tools(tools);verify_tools(input_snapshot,kind='input');return
-    compiler_image=a.out/'compiler-catalog.json';compiler_image.write_text(compiler_catalog(record))
-    # Validate all identities/types once before projecting consumer views.
-    # Each view keeps its own original functions; dispatcher owners additionally
-    # keep every addressable target. No target reachability assumption is used.
-    subprocess.run([str(a.lowerer),'--check-image',str(compiler_image)],check=True)
-    code_index={f['key']:f for f in record['codes']}
-    callbacks={f['key'] for f in record['codes'] if f['address_taken']}
-    owners=set(record['dispatch_owners'].values())
-    checkpoint('identity_and_storage_planning')
-    native=a.out/'native-abi.ll';native.write_text('target datalayout = "e-p:64:64"\n')
-    def lower(r):
-        if not r.get('frontend'):return r
-        work=a.out/r['object'];globals=dict(placements)
-        if a.shared_catalog:globals.update(shared['globals'])
-        for g in r['description']['globals']:
-            if g['key'] in own_globals:globals[g['name']]=own_globals[g['key']]
-            elif g['name'] in own_globals:globals[g['name']]=own_globals[g['name']]
-        from original_layout import overlay_id_symbols
-        abi=work/'abi.json';abi.write_text(json.dumps(dict(version=1,globals=globals,calls={},exports={},absolute_symbols=overlay_id_symbols(a.game,images))))
-        needed={f['key'] for f in r['description']['functions']}
-        if (r['description']['source'] in owners or
-            any(not c['target'] and not shared_dispatch_call(c) for c in r['description']['calls'])):
-            needed.update(callbacks)
-        view=dict(record,codes=[code_index[k] for k in sorted(needed) if k in code_index])
-        consumer_image=work/'compiler-catalog.json';consumer_image.write_text(compiler_catalog(view))
-        run=cached_run([str(a.lowerer),str(work/'guest.bc'),str(work/'native.ll'),'--abi',str(abi),'--native-ir',str(native),
-                            '--image',str(consumer_image),'--guest-externals','--prefix','guest32_',*r.get('identity_args',[])],
-                            [work/'native.ll'],inputs=[work/'guest.bc',abi,native,consumer_image,a.game/r['source']])
-        observe(r['object'],'lower',run)
-        (work/'lower.log').write_text(run.stdout+run.stderr)
-        r['blocking_diagnostic']=run.stderr
-        if not run.returncode:
-            # The source-built lowerer verifies Out in-process before writing
-            # native.ll; cached_run validates those emitted bytes on reuse.
-            # Re-parsing the same module in a separate opt process duplicates
-            # that verification and pays a tool startup for each member.
-            run=cached_run([str(a.llvm_bin/'clang'),'-O2','-c',str(work/'native.ll'),'-o',str(work/'native.o')],
-                           [work/'native.o'],inputs=[work/'native.ll'])
-            observe(r['object'],'codegen',run)
-            (work/'object.log').write_text(run.stdout+run.stderr);r['compiled']=run.returncode==0
-            r['blocking_diagnostic']=run.stderr if run.returncode else ''
-        return r
-    # Start expensive units first; retain the manifest's original member order.
-    scheduled=sorted(members,key=lambda r:(a.out/r['object']/'guest.ll').stat().st_size
-                     if r.get('frontend') else 0,reverse=True)
-    with ThreadPoolExecutor(max_workers=a.jobs) as pool:list(pool.map(lower,scheduled))
-    checkpoint('lowering_verification_and_codegen')
-    known={n:v['offset'] for n,v in placements.items()};known.update(code_values);known.update({n:v['offset'] for n,v in own_globals.items() if '|' not in n})
-    if a.shared_catalog:known.update({n:v['offset'] for n,v in shared['globals'].items()})
-
-    # Resolve original numeric macros separately from guest address identities.
-    # Only constants required by parsed original assembly are admitted.
-    import_tokens = set()
-    for section in sections:
-        for ref in section['references']:
-            if ref['width']<4:
-                import_tokens.update(
-                    re.findall(r'\b[A-Za-z_]\w*\b',ref['expression'])
-                )
-
-    definitions={}
-    header_inventory=a.build/'guest32-header-inputs.txt'
-    headers=(Path(path) for path in header_inventory.read_text().splitlines()
-             if Path(path).is_relative_to(a.game/'include')) if import_tokens-set(known) else ()
-    for header in headers:
-        for number,line in enumerate(header.read_text(errors='replace').splitlines(),1):
-            match=re.match(r'^\s*#define\s+([A-Za-z_]\w*)\s+(.+)$',line)
-            if not match:
-                continue
-            name,expression=match.groups()
-            expression=expression.split('//',1)[0].strip()
-            if name in definitions:
-                definitions[name].append((expression,str(header),number))
-            else:
-                definitions[name]=[(expression,str(header),number)]
-
-    original_constants={}
-    visiting=set()
-
-    def resolve_original_constant(name):
-        if name in original_constants:
-            return original_constants[name]
-        if name in visiting:
-            raise ValueError('cyclic original constant: '+name)
-        if name not in definitions:
-            raise ValueError('missing original constant: '+name)
-        visiting.add(name)
-        try:
-            candidates=[]
-            for expression,header,number in definitions[name]:
-                dependencies=set(re.findall(r'\\b[A-Za-z_]\\w*\\b',expression))
-                environment=dict(constants)
-                for dependency in sorted(dependencies):
-                    if dependency!=name and dependency in definitions:
-                        environment[dependency]=resolve_original_constant(dependency)
-                try:
-                    value=integer(expression,environment)
-                except ValueError:
-                    continue
-                candidates.append((value,header,number))
-            if not candidates:
-                raise ValueError('no evaluable definition for '+name)
-            values={item[0] for item in candidates}
-            if len(values)!=1:
-                raise ValueError('conflicting original definitions for '+name+
-                                 ': '+repr(candidates[:8]))
-            value=candidates[0][0]
-            original_constants[name]=value
-            return value
-        finally:
-            visiting.remove(name)
-
-    for name in sorted(import_tokens):
-        if name in known:
-            continue
-        value=resolve_original_constant(name)
-        if name in known and known[name]!=value:
-            raise ValueError('constant/address collision: '+name)
-        known[name]=value
-    data_sources={r['object']:[] for r in members if r['kind']=='assembly'}
-    for r in members:
-        for name in r.get('public_labels',[]):
-            data_sources[r['object']].append('const uint32_t guest32_address_'+name+'='+str(placements[name]['offset'])+';')
-    unresolved=set()
-    for idx,s in enumerate(sections):
-        lines=data_sources[s['object']]
-        name=('guest32_data_' if image['id']==0 else 'guest32_image_'+str(image['id'])+'_data_')+str(idx)
-        (a.out/s['object']/(s['section'].lstrip('.')+'.bin')).write_bytes(s['data'])
-        lines.append('static const unsigned char '+name+'[]={'+','.join(map(str,s['data']))+'};')
-        base=s['offset']
-        if a.shared_catalog:
-            identity=s['object']+'|'+s['section']
-            shared_section=plan.get('assembly_sections',{}).get(identity)
-            if shared_section is None:
-                raise ValueError('missing shared assembly section: '+identity)
-            if shared_section['size']!=len(s['data']):
-                raise ValueError('shared assembly section extent mismatch: '+identity)
-            base=shared_section['offset']
-            if s['original_placement'] is not None:
-                if base!=s['original_placement']['address']:
-                    raise ValueError('original assembly section moved: '+identity)
-            else:
-                if not (0x02000000<=base and
-                        base+len(s['data'])<=0x02400000):
-                    raise ValueError('relocatable assembly outside DS RAM: '+identity)
-            labels=shared_section['labels']
-            if not labels:
-                raise ValueError('shared assembly section has no labels: '+identity)
-            for label,off in labels.items():
-                expected=dict(offset=base+off,size=len(s['data'])-off)
-                if placements.get(label)!=expected:
-                    raise ValueError('shared assembly label mismatch: '+label)
-            s['offset']=base
-        body=['void '+name+'_load(void *ram){unsigned char *p=g32_resolve(ram,'+str(base)+','+str(len(s['data']))+',0);memcpy(p,'+name+','+str(len(s['data']))+');']
-        for ref in s['references']:
-            width=ref['width']
-            if width not in (1,2,4):
-                raise ValueError('unsupported assembly relocation width: '+repr(ref))
-            expr=ref['expression']
-            try:
-                resolved=integer(expr,known)
-            except ValueError as error:
-                if not expr.isidentifier():
-                    raise ValueError('unresolved assembly expression: '+expr) from error
-                if width!=4:
-                    raise ValueError('unresolved narrow assembly relocation: '+expr) from error
-                symbol='guest32_address_'+expr
-                unresolved.add(expr)
-                lines.append('extern const uint32_t '+symbol+';')
-                value=symbol
-            else:
-                minimum=-(1<<(8*width-1))
-                maximum=(1<<(8*width))-1
-                if not minimum<=resolved<=maximum:
-                    raise ValueError('assembly relocation overflows '+str(width)+
-                                     ' bytes: '+expr+' = '+str(resolved))
-                value=str(resolved&maximum)
-            ctype={1:'uint8_t',2:'uint16_t',4:'uint32_t'}[width]
-            body.append('{'+ctype+' v='+value+';memcpy(p+'+
-                        str(ref['offset'])+',&v,'+str(width)+');}')
-        lines.append(''.join(body)+'}')
-    def emit_data(r):
-        if r['kind']!='assembly' or not r.get('parsed'):return
-        work=a.out/r['object'];source=work/'data.c'
-        source.write_text('#include <stdint.h>\n#include <string.h>\nextern void *g32_resolve(void*,uint32_t,uint32_t,uint32_t);\n'+'\n'.join(data_sources[r['object']])+'\n')
-        run=cached_run([str(a.llvm_bin/'clang'),'-arch','arm64','-O2','-c',str(source),'-o',str(work/'native.o'),'-MD','-MF',str(work/'data.d')],[work/'native.o'],inputs=[source],depfile=work/'data.d')
-        observe(r['object'],'data_codegen',run)
-        (work/'object.log').write_text(run.stdout+run.stderr);r['represented']=run.returncode==0
-        r['issues']=[] if r['represented'] else r['issues']
-    with ThreadPoolExecutor(max_workers=min(a.jobs,4)) as pool:list(pool.map(emit_data,members))
-    (a.out/'data-relocations.json').write_text(json.dumps(dict(external_guest_coordinates=sorted(unresolved),sections=[{k:v for k,v in s.items() if k!='data'} for s in sections]),indent=2)+'\n')
-    summary=dict(c_total=sum(r['kind'] in ('C','C++') for r in members),cpp_total=sum(r['kind']=='C++' for r in members),frontend=sum(r.get('frontend',False) for r in members),
-                 compiled=sum(r.get('compiled',False) for r in members),data_total=sum(r['kind']=='assembly' for r in members),
-                 data_represented=sum(r.get('represented',False) for r in members),
-                 issues=dict(Counter(i['kind'] for r in members for i in r['issues'])))
-    summary['complete_compilation']=summary['compiled']==summary['c_total'] and summary['data_represented']==summary['data_total'] and not constraints
-    verify_tools(input_snapshot,kind='input')
-    (a.out/'coverage.json').write_text(json.dumps(dict(image=image,summary=summary,members=members),separators=(',',':'))+'\n')
-    # Root CMake must observe transitive frontend headers too; receipts only
-    # help once this driver has actually been scheduled.
-    dependencies = {Path(__file__).resolve(), Path(__file__).with_name('incremental.py').resolve()}
-    dependencies.add(Path(__file__).with_name('original_layout.py').resolve())
-    if image['name']=='OVY_0':
-        from ac_config import INPUTS as ac_inputs
-        dependencies.add(Path(__file__).with_name('ac_config.py').resolve())
-        dependencies.update(a.game/source for source in ac_inputs)
-    dependencies.add(a.game/'lib/include/nitro/fs/overlay.h')
-    dependencies.add(header_inventory)
-    if source_model.is_file():dependencies.add(source_model)
-    dependencies.add(Path(__file__).with_name('registration_scope.py').resolve())
-    dependencies.update((a.game/'Makefile',a.game/'common.mk',ROOT/'cmake/native_sources.py'))
-    dependencies.update(Path(s) for s in virtual_files)
-    dependencies.add(Path(__file__).with_name('frontend.py').resolve())
-    dependencies.add(Path(__file__).with_name('frontend_cache.py').resolve())
-    dependencies.add(Path(__file__).with_name('original_data_layouts.json').resolve())
-    if register_path.is_file():dependencies.add(register_path.resolve())
-    if a.shared_catalog:dependencies.add(a.shared_catalog.resolve())
-    if a.base_catalog:dependencies.add(a.base_catalog.resolve())
-    # The compiler already recorded its complete observed input set. Do not
-    # rediscover receipt files and deserialize that same information again.
-    dependencies.update(Path(p) for p in input_snapshot if not Path(p).is_relative_to(a.out))
-    dependencies.update(Path(p) for p in tools if not Path(p).is_relative_to(a.out))
-    def dep_escape(path):
-        return str(path).replace('\\', '\\\\').replace(' ', '\\ ').replace('#', '\\#').replace('$', '$$')
-    (a.out/'image.d').write_text(dep_escape(a.out/'complete.stamp')+': '+
-                               ' '.join(dep_escape(p) for p in sorted(dependencies))+'\n')
-    print(json.dumps(summary))
-    checkpoint('data_relocations_and_coverage')
-    (a.out/'compile-profile.json').write_text(json.dumps(dict(total_seconds=time.perf_counter()-started,
-        phases=phases,operations=sorted(operations,key=lambda row:row['wall_seconds'],reverse=True)),indent=2)+'\n')
-    if summary['complete_compilation']:
-        verify_tools(tools)
-        (a.out/'complete.stamp').write_text('manifest-complete guest compilation\n')
-    if not summary['complete_compilation'] and not a.report_only:raise SystemExit(1)
+        verify_tools(tools);verify_tools(input_snapshot,kind='input')
+        paused_at=time.perf_counter()
+        return dict(catalog=record,compile=compile_prepared)
+    return compile_prepared()
 
 if __name__=='__main__':main()

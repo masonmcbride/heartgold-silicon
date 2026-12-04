@@ -5,7 +5,7 @@ import argparse
 
 MAC = bytes.fromhex("020009bf0001")
 GGID = 0x400318
-CHANNEL = 6
+CHANNEL = 7
 INTERVAL_US = 10240
 
 

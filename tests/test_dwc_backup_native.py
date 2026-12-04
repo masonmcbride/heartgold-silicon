@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from fixture_state import run as fixture_run
 import sys
 import unittest
 import test_shared_provider_native as provider
@@ -28,7 +29,7 @@ class BackupTests(unittest.TestCase):
         source = self.work/'backup.S'
         source.write_text(assembly.emit_reviewed(blocks))
         obj = self.work/'backup.o'
-        subprocess.run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True, capture_output=True)
+        fixture_run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True, capture_output=True)
         self.assertTrue(assembly.validate_object(obj, blocks)['validated'])
         sections, labels, relocations = raw_layout(parse(game/(original[:-2]+'.s')))
         self.assertEqual(len(sections['.bss']), 88)
@@ -41,7 +42,7 @@ class BackupTests(unittest.TestCase):
             output = self.work/(stem+'.o')
             command = [*self.flags, '-c', str(game/'lib/NitroDWC/src'/(stem+'.c')),
                        '-o', str(output), '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
-            r = subprocess.run(command, cwd=self.build, text=True, capture_output=True)
+            r = fixture_run(command, cwd=self.build, text=True, capture_output=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             objects.append(output)
         result = self.run_code('''#include "dwc/dwc_bm_internal.h"

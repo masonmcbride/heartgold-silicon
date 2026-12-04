@@ -3,6 +3,7 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
+from fixture_state import run as fixture_run, session as fixture_session
 import subprocess
 
 p = argparse.ArgumentParser()
@@ -16,6 +17,7 @@ native = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(native)
 out = build / 'mb-native'
 out.mkdir(parents=True, exist_ok=True)
+fixture_session(a.build.resolve(),'test_mb_native',out)
 from audit_overlays import arguments
 entries = json.loads((build / 'compile_commands.json').read_text())
 entry = next(e for e in entries if e['file'].endswith('/src/intro_movie.c'))
@@ -25,12 +27,12 @@ flags += ['-I' + str(root / 'hardware_drivers/wireless'), '-O1', '-g', '-UNDEBUG
 bad = out / 'bad-task-callback.c'
 bad.write_text('#include "mb_native.h"\nvoid wrong(void) {}\n'
                'void submit(Task *task) { MBi_SetTask(task, wrong, 0, 4); }\n')
-rejected = subprocess.run([a.compiler, *flags, '-Werror=incompatible-function-pointer-types',
+rejected = fixture_run([a.compiler, *flags, '-Werror=incompatible-function-pointer-types',
                            '-fsyntax-only', str(bad)], capture_output=True, text=True)
 assert rejected.returncode and 'incompatible function pointer' in rejected.stderr, rejected.stderr
 bad.write_text('#include "mb_native.h"\n'
                'void MBi_SendFixedBeacon(uint16_t, uint32_t, uint32_t);\n')
-rejected = subprocess.run([a.compiler, *flags, '-fsyntax-only', str(bad)],
+rejected = fixture_run([a.compiler, *flags, '-fsyntax-only', str(bad)],
                           capture_output=True, text=True)
 assert rejected.returncode and 'conflicting types' in rejected.stderr, rejected.stderr
 
@@ -70,16 +72,16 @@ for name in ['mb_beacon_fixed', 'mb_beacon_volat', 'mb_beacon_volat_init',
     # Unoptimized beacon definitions expose callee-side argument narrowing that
     # an optimizer may elide across these separately compiled ABI boundaries.
     beacon_flags = ['-O0'] if name in ('mb_beacon_fixed', 'mb_beacon_volat') else []
-    subprocess.run([a.compiler, *flags, *beacon_flags, '-c', str(source), '-o', str(obj)], check=True)
+    fixture_run([a.compiler, *flags, *beacon_flags, '-c', str(source), '-o', str(obj)], check=True)
     # Compile the actual task definition against the shared header. The runtime
     # fixture supplies task services separately and does not execute this queue.
     if name != 'mb_task_piece_buffer':
         objects.append(str(obj))
 trap_obj = out / 'unexpected.o'
-subprocess.run([a.compiler, '-O1', '-g', '-fsanitize=address,undefined', '-c',
+fixture_run([a.compiler, '-O1', '-g', '-fsanitize=address,undefined', '-c',
                 str(root / 'tests/mb_native_unexpected.c'), '-o', str(trap_obj)], check=True)
 exe = out / 'test_mb'
-subprocess.run([a.compiler, *flags, str(root / 'tests/test_mb_native.c'),
+fixture_run([a.compiler, *flags, str(root / 'tests/test_mb_native.c'),
                 str(root / 'hardware_drivers/wireless/mb_native.c'), str(trap_obj), *objects,
                 '-Wl,-dead_strip', '-o', str(exe)], check=True)
-subprocess.run([str(exe)], check=True)
+fixture_run([str(exe)], check=True)

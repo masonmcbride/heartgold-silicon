@@ -1,12 +1,16 @@
 """Typed call/lifetime regression against the full original OVY_0 translation unit."""
 import argparse
+import atexit
 import copy
 import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
 import sys
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -19,13 +23,17 @@ def main():
     p.add_argument('--original-ir',type=Path)
     a=p.parse_args();a.lowerer=a.lowerer.resolve();out=a.build.resolve()/'guest32-bridge';out.mkdir(parents=True,exist_ok=True)
     game=ROOT/'upstream/pokeheartgold';build=a.game_build.resolve();commands=[]
+    os.chdir(build)
+    tools={}
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
     def run(args,success=True):
-        r=subprocess.run(list(map(str,args)),capture_output=True,text=True,cwd=build)
-        commands.append(dict(command=list(map(str,args)),returncode=r.returncode,stdout=r.stdout,stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        r=compile_step(args,tools) if success is True else None
+        if r is None:r=subprocess.run(list(map(str,args)),capture_output=True,text=True,cwd=build)
+        commands.append(dict(command=list(map(str,args)),returncode=r.returncode,cache_hit=getattr(r,'cache_hit',False),stdout=r.stdout,stderr=r.stderr))
         if success is not None: assert (r.returncode==0)==success,r.stdout+r.stderr
         return r.stdout+r.stderr
     bindir=Path(run([a.llvm_config,'--bindir']).strip());clang=bindir/'clang'
+    tools.update(snapshot_tools([str(clang),str(bindir/'llvm-link'),str(a.lowerer)]))
     original=game/'lib/NitroDWC/src/match_browse.c'
     ir=a.original_ir.resolve() if a.original_ir else out/'match_browse.ll'
     if not a.original_ir:

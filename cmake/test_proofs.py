@@ -137,13 +137,12 @@ def perform(build, check):
     if not check and native.is_file():
         paths=[str(f) for f,_ in file_entries(build,identities=False)]
         (build/'logs').mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=build/'logs',prefix='proof-inputs-') as temporary:
-            request=Path(temporary)/'request.json';report=Path(temporary)/'report.json'
-            request.write_text(json.dumps(dict(files=paths,previous=previous_files,workers=min(8,os.cpu_count() or 1)),separators=(',',':')))
-            subprocess.run([str(native),'--fingerprint-files',str(request),str(report)],check=True)
-            result=json.loads(report.read_text());current=result.pop('files')
-            if set(current)!=set(paths):raise ValueError('Incomplete native proof input inventory')
-            profile.update(native=result)
+        request=json.dumps(dict(files=paths,previous=previous_files,workers=min(8,os.cpu_count() or 1)),separators=(',',':'))
+        response=subprocess.run([str(native),'--fingerprint-files','/dev/stdin','/dev/stdout'],
+                                input=request,text=True,capture_output=True,check=True)
+        result=json.loads(response.stdout);current=result.pop('files')
+        if set(current)!=set(paths):raise ValueError('Incomplete native proof input inventory')
+        profile.update(native=result,transport='pipe')
     else:
         for f,before in file_entries(build):
             name=str(f)

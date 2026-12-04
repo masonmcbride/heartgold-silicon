@@ -22,6 +22,105 @@ def unpack_abi_request(data):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_published_input_facts_require_current_full_file_identity(self):
+        import hashlib,json
+        import incremental
+        from unittest.mock import patch
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=root/'build/game') as directory:
+            source=Path(directory)/'input';source.write_bytes(b'one')
+            snapshot=Path(directory)/'inputs.json'
+            snapshot.write_text(json.dumps(dict(inputs={str(source):dict(
+                identity=incremental.file_identity(source),sha256=hashlib.sha256(b'one').hexdigest())})))
+            with patch.dict(os.environ,{'HEARTGOLD_INPUT_SNAPSHOT':str(snapshot)}):
+                self.assertEqual(incremental.digest(source),hashlib.sha256(b'one').hexdigest())
+                with patch.object(Path,'open',side_effect=AssertionError('unchanged input reread')):
+                    self.assertEqual(incremental.digest(source),hashlib.sha256(b'one').hexdigest())
+                before=source.stat();source.write_bytes(b'two')
+                os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
+                self.assertEqual(incremental.digest(source),hashlib.sha256(b'two').hexdigest())
+
+    def test_shared_fixture_variants_headers_and_runtime_execution(self):
+        from fixture_state import workspace,run as fixture_run
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=root/'build/game') as directory:
+            with workspace(directory,self) as name:
+                work=Path(name);source=work/'probe.c';header=work/'value.h';exe=work/'probe'
+                header.write_text('#define VALUE 3\n')
+                source.write_text('#include "value.h"\nint main(void){return VALUE;}\n')
+                command=['/usr/bin/clang','-O0',str(source),'-o',str(exe)]
+                self.assertFalse(fixture_run(command,capture_output=True,text=True).cache_hit)
+                self.assertTrue(fixture_run(command,capture_output=True,text=True).cache_hit)
+                optimized=command.copy();optimized[1]='-O2'
+                self.assertFalse(fixture_run(optimized,capture_output=True,text=True).cache_hit)
+                self.assertTrue(fixture_run(command,capture_output=True,text=True).cache_hit)
+                self.assertEqual(subprocess.run([exe]).returncode,3)
+                exe.write_bytes(b'corrupt private execution copy')
+                self.assertTrue(fixture_run(command,capture_output=True,text=True).cache_hit)
+                self.assertEqual(subprocess.run([exe]).returncode,3)
+                before=header.stat();header.write_text('#define VALUE 7\n')
+                os.utime(header,ns=(before.st_atime_ns,before.st_mtime_ns))
+                self.assertFalse(fixture_run(command,capture_output=True,text=True).cache_hit)
+                self.assertEqual(subprocess.run([exe]).returncode,7)
+
+    def test_shared_fixture_consumer_cannot_start_a_compiler(self):
+        from fixture_state import workspace,run as fixture_run
+        from unittest.mock import patch
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=root/'build/game') as directory:
+            with workspace(directory,self) as name:
+                source=Path(name)/'probe.c';source.write_text('int main(void){return 0;}\n')
+                command=['/usr/bin/clang',str(source),'-o',str(Path(name)/'probe')]
+                fixture_run(command,check=True,capture_output=True)
+                with patch.dict(os.environ,{'HEARTGOLD_TEST_STATE':'consume'}), \
+                     patch('incremental.subprocess.run',side_effect=AssertionError('compiler started')):
+                    self.assertTrue(fixture_run(command,capture_output=True).cache_hit)
+                    source.write_text('int main(void){return 1;}\n')
+                    with self.assertRaisesRegex(RuntimeError,'missing or stale'):
+                        fixture_run(command,capture_output=True)
+
+    def test_shared_fixture_tracks_replaced_virtual_header_bytes(self):
+        import json
+        from fixture_state import workspace,run as fixture_run
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=root/'build/game') as directory:
+            with workspace(directory,self) as name:
+                work=Path(name);source=work/'probe.c';header=work/'value.h'
+                replacement=work/'replacement.h';overlay=work/'overlay.json';exe=work/'probe'
+                header.write_text('#define VALUE 1\n');replacement.write_text('#define VALUE 3\n')
+                source.write_text('#include "value.h"\nint main(void){return VALUE;}\n')
+                overlay.write_text(json.dumps(dict(version=0,roots=[{'type':'file','name':str(header),
+                    'external-contents':str(replacement),'use-external-name':False}])))
+                command=['/usr/bin/clang','-ivfsoverlay',str(overlay),str(source),'-o',str(exe)]
+                fixture_run(command,check=True,capture_output=True)
+                self.assertEqual(subprocess.run([exe]).returncode,3)
+                self.assertTrue(fixture_run(command,capture_output=True).cache_hit)
+                replacement.write_text('#define VALUE 7\n')
+                self.assertFalse(fixture_run(command,capture_output=True).cache_hit)
+                self.assertEqual(subprocess.run([exe]).returncode,7)
+
+    def test_standalone_compiler_hash_is_shared_and_observes_replacement(self):
+        from unittest.mock import patch
+        import incremental
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=root/'build/game') as name:
+            tool=Path(name)/'compiler';output=Path(name)/'output'
+            tool.write_text('#!/bin/sh\nprintf one > "$1"\n');tool.chmod(0o755)
+            command=[str(tool),str(output)]
+            with patch.object(incremental,'digest',wraps=incremental.digest) as digest:
+                self.assertEqual(run(command,[output]).returncode,0)
+                self.assertTrue(run(command,[output]).cache_hit)
+                reads=[c for c in digest.call_args_list if str(c.args[0])==str(tool)]
+                self.assertEqual(len(reads),1)
+                before=tool.stat()
+                tool.write_text('#!/bin/sh\nprintf two > "$1"\n')
+                os.utime(tool,ns=(before.st_atime_ns,before.st_mtime_ns))
+                self.assertFalse(run(command,[output]).cache_hit)
+                self.assertEqual(output.read_text(),'two')
+                self.assertTrue(run(command,[output]).cache_hit)
+                reads=[c for c in digest.call_args_list if str(c.args[0])==str(tool)]
+                self.assertEqual(len(reads),2)
+
     def test_shared_abi_buffers_preserve_member_overrides(self):
         import json
         from abi_buffers import ABIBuffers, lower_request
@@ -84,6 +183,67 @@ class IncrementalTests(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertIn('native ABI signature',result.stderr)
             self.assertFalse(report.exists())
+
+    def test_parallel_epoch_scopes_share_preparation_and_acceptance(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import incremental,time
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
+            source=Path(name)/'shared.h';source.write_text('shared bytes')
+            parent=incremental.InputEpoch();barrier=Barrier(8);original=incremental.digest
+            def read(path):
+                time.sleep(0.01)
+                return original(path)
+            def worker(_):
+                scope=parent.fork();barrier.wait();sha=scope.fingerprint(source)
+                incremental.verify_tools(scope,kind='input')
+                self.assertEqual(set(scope),{str(source)})
+                return sha
+            with patch.object(incremental,'digest',side_effect=read) as digest:
+                with ThreadPoolExecutor(max_workers=8) as workers:results=list(workers.map(worker,range(8)))
+                self.assertEqual(digest.call_count,2) # Initial read + first acceptance.
+                self.assertEqual(len(set(results)),1)
+            self.assertFalse(parent) # Consumer read sets remain independent.
+            child=parent.fork();child.fingerprint(source);before=source.stat()
+            source.write_text('changed byte');os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
+            with self.assertRaisesRegex(ValueError,'input changed'):incremental.verify_tools(child,kind='input')
+
+    def test_epoch_scope_preserves_symlink_destination_checks(self):
+        from incremental import InputEpoch,verify_tools,file_identity
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
+            p=Path(name);first=p/'first';second=p/'second';alias=p/'alias'
+            first.write_text('same');second.hardlink_to(first);alias.symlink_to(first)
+            parent=InputEpoch();parent.resolve(alias);verify_tools(parent)
+            child=parent.fork();self.assertEqual(child.resolve(alias),first)
+            before=file_identity(alias);alias.unlink();alias.symlink_to(second)
+            self.assertEqual(file_identity(alias),before)
+            with self.assertRaisesRegex(ValueError,'path changed'):verify_tools(child)
+
+    def test_epoch_parallel_readers_prepare_one_fingerprint(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from unittest.mock import patch
+        import time
+        import incremental
+        root=Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
+            source=Path(name)/'shared.h';source.write_text('shared source bytes')
+            epoch=incremental.InputEpoch();barrier=Barrier(8);original=incremental.digest
+            def read(path):
+                time.sleep(0.01)
+                return original(path)
+            def worker(_):
+                barrier.wait()
+                return epoch.fingerprint(source)
+            with patch.object(incremental,'digest',side_effect=read) as digest:
+                with ThreadPoolExecutor(max_workers=8) as workers:
+                    results=list(workers.map(worker,range(8)))
+                self.assertEqual(digest.call_count,1)
+                self.assertEqual(len(set(results)),1)
+            incremental.verify_tools(epoch,kind='input')
 
     def test_epoch_refuses_changed_inputs_before_batch_acceptance(self):
         from incremental import InputEpoch, verify_tools

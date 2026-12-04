@@ -21,8 +21,13 @@ int HG_G3SubmitShared(const G3NativeVertex *,size_t,const HG_G3Draw *,size_t,
                       const uint8_t *,size_t,const HG_G3Registers *);
 typedef struct {
     uint64_t buffers,textures,shared_views,arenas;
+    uint64_t allocated_bytes; /* Metal allocations, excluding borrowed CPU views */
+    double scene_gpu_ms,composition_gpu_ms; /* Command execution intervals */
+    double gpu_frame_ms,cpu_frame_ms; /* Elapsed GPU interval; CPU EndFrame wall time */
+    uint32_t render_scale,raster_width,raster_height;
     uint64_t vertex_copy_bytes,draw_copy_bytes,vram_copy_bytes,scanline_copy_bytes,output_copy_bytes;
     uint64_t shared_submissions,presented_frames,texture_borrowed;
+    uint64_t memoryless_frames,stored_attribute_frames,tinygrad_dispatches;
 } HG_GraphicsMemoryStats;
 HG_GraphicsMemoryStats HG_GraphicsGetMemoryStats(void);
 #ifdef __cplusplus

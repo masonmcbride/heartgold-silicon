@@ -1,5 +1,6 @@
 """Real original main-state execution and existing overlay lifecycle. MIT."""
 import argparse
+import atexit
 import json
 from pathlib import Path
 import shlex
@@ -10,6 +11,8 @@ import tempfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
 from guest32_state import prove, emit_bindings
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 
 def main():
@@ -17,10 +20,15 @@ def main():
     for n in ('build','game','lowerer','llvm-bin'):p.add_argument('--'+n,type=Path,required=True)
     a=p.parse_args();b=a.build.resolve();out=b/'execution-boundary-tests';out.mkdir(exist_ok=True)
     log=[]
+    tools=snapshot_tools(['/usr/bin/cc',str(a.llvm_bin.resolve()/'clang'),
+                          str(a.llvm_bin.resolve()/'llvm-extract'),str(a.lowerer.resolve())])
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(log,indent=2)))
     def run(args,cwd=None,success=True):
-        r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True)
-        log.append(dict(command=list(map(str,args)),exit=r.returncode,stdout=r.stdout,stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(log,indent=2))
+        # Commands with an explicit working directory retain that directory's
+        # semantics. Executions and expected failures always run afresh.
+        r=compile_step(args,tools) if success and cwd is None else None
+        if r is None:r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True)
+        log.append(dict(command=list(map(str,args)),exit=r.returncode,cache_hit=getattr(r,'cache_hit',False),stdout=r.stdout,stderr=r.stderr))
         assert (r.returncode==0)==success,r.stdout+r.stderr
         return r
     proof=prove(b,b/'provider-closure170',a.game.resolve(),a.lowerer.resolve(),out/'state')

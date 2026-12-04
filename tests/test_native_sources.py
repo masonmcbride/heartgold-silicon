@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace, load_json
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,34 @@ def expected_common_storage(relative, text):
         text = text.replace('DWC_Free(4, gDwcNasLoginWork, 7712)',
                             'DWC_Free(4, gDwcNasLoginWork, sizeof(NetAuthWork))')
     return text
+
+
+def easy_chat_resource(member):
+    import struct
+    archive = (GAME / 'files/a/0/7/6').read_bytes()
+    cursor = 16
+    while cursor < len(archive):
+        tag, size = struct.unpack_from('<4sI', archive, cursor)
+        if tag == b'BTAF':
+            start, end = struct.unpack_from('<II', archive, cursor + 12 + member * 8)
+        if tag == b'GMIF':
+            asset = archive[cursor + 8 + start:cursor + 8 + end]
+        cursor += size
+    if asset[0] != 0x10:
+        return asset
+    length = int.from_bytes(asset[1:4], 'little')
+    image, cursor = bytearray(), 4
+    while len(image) < length:
+        flags = asset[cursor]; cursor += 1
+        for bit in range(7, -1, -1):
+            if len(image) == length: break
+            if flags & (1 << bit):
+                a, b = asset[cursor:cursor+2]; cursor += 2
+                distance = ((a & 15) << 8 | b) + 1
+                for _ in range((a >> 4) + 3): image.append(image[-distance])
+            else:
+                image.append(asset[cursor]); cursor += 1
+    return bytes(image)
 
 
 class NativeSourceAdaptations(unittest.TestCase):
@@ -91,12 +120,12 @@ int main(void) {
  assert(pumps==201 && work.timer==49);
 }
 '''.replace('PREFIX', prefix)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'browser_wait.c'
             executable = Path(directory) / 'browser_wait'
             source.write_text(fixture)
-            subprocess.run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
-            subprocess.run([str(executable)], check=True)
+            fixture_run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
+            fixture_run([str(executable)], check=True)
 
     def test_gamespy_availability_uses_shared_socket_and_original_retry(self):
         relative = 'lib/NitroDWC/src/available_check_poll.c'
@@ -131,13 +160,13 @@ int main(void) {
  clockMs=4002; assert(GSIAvailableCheckThink()==1 && sent==1 && closed==1);
 }
 '''.replace('SOURCE', adapted)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'availability.c'
             executable = Path(directory) / 'availability'
             source.write_text(fixture)
             for optimization in ('-O0', '-O2'):
-                subprocess.run(['cc', optimization, '-fno-common', '-Werror', str(source), '-o', str(executable)], check=True)
-                subprocess.run([str(executable)], check=True)
+                fixture_run(['cc', optimization, '-fno-common', '-Werror', str(source), '-o', str(executable)], check=True)
+                fixture_run([str(executable)], check=True)
 
     def test_native_nintendo_trust_key_is_the_original_game_key(self):
         original = (GAME / 'lib/NitroDWC/asm/dwc_lib_data.s').read_text()
@@ -208,19 +237,19 @@ int main(void) {
  route=1; started=0; assert(DWCi_Auth_FormatFields(&fields,&info)==0);
 }
 '''.replace('FUNCTION', function)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'auth.c'
             executable = Path(directory) / 'auth'
             source.write_text(fixture)
-            subprocess.run(['cc', '-O2', '-Werror', str(source), '-o', str(executable)], check=True)
-            subprocess.run([str(executable)], check=True)
+            fixture_run(['cc', '-O2', '-Werror', str(source), '-o', str(executable)], check=True)
+            fixture_run([str(executable)], check=True)
 
     def test_linked_auth_labels_share_the_original_states(self):
         report = json.loads((WORK / 'dwc-native/manifest.json').read_text())
         states = [region for region in report['regions']
                   if region.get('bss') in ('gDwcNetCheckState', 'gDwcAuthState')]
         self.assertEqual(len(states), 2)
-        output = subprocess.run(['nm', '-n', str(WORK / 'heartgold')],
+        output = fixture_run(['nm', '-n', str(WORK / 'heartgold')],
                                 check=True, capture_output=True, text=True).stdout
         symbols = {}
         for line in output.splitlines():
@@ -262,13 +291,13 @@ CHECKS
  free(base);
 }
 '''.replace('CHECKS', checks)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'wifi.c'
             executable = Path(directory) / 'wifi'
             source.write_text(fixture)
             for optimization in ('-O0', '-O2'):
-                subprocess.run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
-                subprocess.run([str(executable)], check=True)
+                fixture_run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
+                fixture_run([str(executable)], check=True)
 
     def test_comm_work_alignment_preserves_native_pointer(self):
         relative = 'src/communication_core.c'
@@ -295,13 +324,13 @@ ASSIGNMENT
  free(base);
 }
 '''.replace('ASSIGNMENT', assignment)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'alignment.c'
             executable = Path(directory) / 'alignment'
             source.write_text(fixture)
             for optimization in ('-O0', '-O2'):
-                subprocess.run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
-                subprocess.run([str(executable)], check=True)
+                fixture_run(['cc', optimization, '-Werror', str(source), '-o', str(executable)], check=True)
+                fixture_run([str(executable)], check=True)
 
     def test_native_menu_does_not_poll_unavailable_ds_radio(self):
         for filename, name, data_type, inactive in (
@@ -335,12 +364,12 @@ int main(void) {{
  assert(data.beaconWatchState==11 && polled==1);
 }}
 '''
-            with tempfile.TemporaryDirectory() as directory:
+            with fixture_workspace(WORK,self) as directory:
                 source = Path(directory) / 'menu.c'
                 executable = Path(directory) / 'menu'
                 source.write_text(fixture)
-                subprocess.run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
-                subprocess.run([str(executable)], check=True)
+                fixture_run(['cc', '-Werror', str(source), '-o', str(executable)], check=True)
+                fixture_run([str(executable)], check=True)
 
     def test_wireless_beacon_alignment_preserves_native_pointer(self):
         relative = 'src/comm_wireless.c'
@@ -373,15 +402,15 @@ int main(void) {
  free(allocation); return 0;
 }
 '''.replace('EXPRESSION', expression)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory) / 'beacon.c'
             binary = Path(directory) / 'beacon'
             source.write_text(fixture)
             for opt in ('-O0', '-O2'):
-                result = subprocess.run(['xcrun', 'clang', opt, str(source), '-o', str(binary)],
+                result = fixture_run(['xcrun', 'clang', opt, str(source), '-o', str(binary)],
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                result = subprocess.run([str(binary)], capture_output=True, text=True)
+                result = fixture_run([str(binary)], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_bag_heap_reservation_tracks_native_pointer_width(self):
@@ -393,13 +422,233 @@ int main(void) {
         fixture = '''typedef unsigned int u32;
 _Static_assert(EXPRESSION == EXPECTED, "Bag heap ABI budget");
 '''.replace('EXPRESSION', creation)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source = Path(directory)/'budget.c'
             for target, expected in [('arm64-apple-macos', 0x84000), ('armv5te-none-eabi', 0x42000)]:
                 source.write_text(fixture.replace('EXPECTED', str(expected)))
-                result = subprocess.run(['xcrun', 'clang', '-target', target, '-fsyntax-only', str(source)],
+                result = fixture_run(['xcrun', 'clang', '-target', target, '-fsyntax-only', str(source)],
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_easy_chat_ncgr_upload_preserves_wire_bytes_and_native_pointer(self):
+        image = easy_chat_resource(9)
+        relative = 'src/gf_gfx_loader.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        function = re.search(r'static u32 GfGfxLoader_LoadImageMappingInternal\([^;{]+\) \{.*?\n\}', adapted, re.S)[0]
+        self.assertEqual(adapted.count('GfGfxLoader_LoadImageMappingInternal(data, dataSize,'), 2)
+        harness = r'''
+#include <nitro/types.h>
+#include <nitro/gx.h>
+#include <nitro/fx.h>
+#include <nnsys/g2d_internal.h>
+#include <assert.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "resource_decode.h"
+static unsigned char original[65536], vram[2][0x3340+16];
+static size_t length;
+static void *owner;
+static unsigned uploads, frees;
+static void release_image(void *p) {
+    assert(p==owner && !memcmp(p,original,length));
+    ++frees; free(p); owner=NULL;
+}
+#define Heap_Free release_image
+static void upload(const NNSG2dCharacterData *view,u32 base,NNS_G2D_VRAM_TYPE type,NNSG2dImageProxy *proxy) {
+    HG_NCGR_View wire; assert(hg_ncgr_decode(owner,length,&wire));
+    assert((uintptr_t)owner>UINT32_MAX && (uintptr_t)view->pRawData>UINT32_MAX);
+    assert((uintptr_t)view<(uintptr_t)owner || (uintptr_t)view>=(uintptr_t)owner+length);
+    assert(view->pRawData==wire.pixels && view->szByte<=wire.size);
+    assert(view->H==wire.height && view->W==wire.width && view->pixelFmt==wire.pixel_format);
+    assert(view->mapingType==wire.mapping && view->characterFmt==wire.character_format);
+    assert(base==0 && type>=1 && type<=2);
+    memcpy(vram[type-1],view->pRawData,view->szByte); ++uploads;
+}
+void NNS_G2dLoadImage1DMapping(const NNSG2dCharacterData *v,u32 b,NNS_G2D_VRAM_TYPE t,NNSG2dImageProxy *p) { upload(v,b,t,p); }
+void NNS_G2dLoadImage2DMapping(const NNSG2dCharacterData *v,u32 b,NNS_G2D_VRAM_TYPE t,NNSG2dImageProxy *p) { upload(v,b,t,p); }
+FUNCTION
+static void *copy_image(void) {
+    owner=malloc(length); assert(owner); memcpy(owner,original,length); return owner;
+}
+int main(int argc,char **argv) {
+    FILE *f=fopen(argv[1],"rb"); assert(f); length=fread(original,1,sizeof original,f); fclose(f);
+    HG_NCGR_View wire; assert(hg_ncgr_decode(original,length,&wire) && wire.size==0x3340);
+    memset(vram,0xa5,sizeof vram);
+    for(int screen=1;screen<=2;++screen) {
+        NNSG2dImageProxy proxy={0};
+        assert(GfGfxLoader_LoadImageMappingInternal(copy_image(),length,0,0,screen,0,&proxy)==0x3340);
+        assert(!memcmp(vram[screen-1],wire.pixels,wire.size));
+        for(unsigned i=0;i<16;++i) assert(vram[screen-1][wire.size+i]==0xa5);
+    }
+    assert(GfGfxLoader_LoadImageMappingInternal(copy_image(),length,1,32,1,0,NULL)==32);
+    assert(uploads==3 && frees==3);
+    assert(!GfGfxLoader_LoadImageMappingInternal(copy_image(),length,0,0x3341,1,0,NULL));
+    assert(!GfGfxLoader_LoadImageMappingInternal(copy_image(),length-1,0,0,1,0,NULL));
+    assert(!GfGfxLoader_LoadImageMappingInternal(copy_image(),length,2,0,1,0,NULL));
+    assert(!GfGfxLoader_LoadImageMappingInternal(NULL,0,0,0,1,0,NULL));
+    memset(original+44,0xff,4);
+    assert(!GfGfxLoader_LoadImageMappingInternal(copy_image(),length,0,0,1,0,NULL));
+    assert(uploads==3 && frees==7 && !owner);
+}
+'''.replace('FUNCTION', function)
+        with fixture_workspace(WORK,self) as directory:
+            work = Path(directory)
+            (work/'image.ncgr').write_bytes(image)
+            (work/'probe.c').write_text(harness)
+            result = fixture_run(['xcrun', 'clang', '-DSDK_PORT', '-DSDK_64BIT', '-DSDK_BUILD_MACOS',
+                '-DSDK_VERSION_MAJOR=4', '-DSDK_AARCH64',
+                '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                '-I'+str(ROOT/'hardware_drivers/g2d'), '-I'+str(ROOT/'upstream/libntr/include'),
+                '-I'+str(WORK/'include'),
+                '-idirafter'+str(GAME/'lib/include'), str(work/'probe.c'), '-o', str(work/'probe')],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            fixture_run([str(work/'probe'), str(work/'image.ncgr')], check=True, capture_output=True)
+
+    def test_easy_chat_palette_and_retained_animation_ownership(self):
+        relative = 'src/gf_gfx_loader.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        palette = re.search(r'static void GfGfxLoader_PartiallyLoadPaletteInternal\([^;{]+\) \{.*?\n\}', adapted, re.S)[0]
+        animation = re.search(r'static void \*GfGfxLoader_GetAnimBankInternal\([^;{]+\) \{.*?\n\}', adapted, re.S)[0]
+        self.assertEqual(adapted.count('GfGfxLoader_PartiallyLoadPaletteInternal(data, dataSize,'), 2)
+        self.assertEqual(adapted.count('GfGfxLoader_GetAnimBankInternal(data, dataSize,'), 2)
+        harness = r'''
+#include <nitro/types.h>
+#include <nitro/gx.h>
+#include <nitro/fx.h>
+#include <nnsys/g2d_internal.h>
+#include <assert.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include "resource_decode.h"
+#include "nanr_decode.h"
+enum HeapID { TEST_HEAP };
+static unsigned char original[65536];
+static size_t length;
+static void *raw;
+static unsigned live, uploads;
+static void *allocate(enum HeapID heap,u32 bytes) { assert(heap==TEST_HEAP); void *p=malloc(bytes); assert(p); ++live; return p; }
+static void release(void *p) {
+    assert(p && live);
+    if(p==raw) { assert(!memcmp(raw,original,length)); raw=NULL; }
+    --live; free(p);
+}
+#define Heap_Alloc allocate
+#define Heap_Free release
+void NNS_G2dLoadPalette(const NNSG2dPaletteData *p,u32 b,NNS_G2D_VRAM_TYPE t,NNSG2dImagePaletteProxy *v) { abort(); }
+void NNS_G2dLoadPaletteEx(const NNSG2dPaletteData *p,const NNSG2dPaletteCompressInfo *c,u32 b,NNS_G2D_VRAM_TYPE t,NNSG2dImagePaletteProxy *v) {
+    HG_NCLR_View wire; assert(hg_nclr_decode(raw,length,&wire));
+    size_t size; const unsigned char *cmp=hg_g2d_block(raw,length,"RLCN","PMCP",&size);
+    assert(cmp && c->numPalette==hg_nclr_u16(cmp));
+    assert(c->pPlttIdxTbl==cmp+hg_nclr_u32(cmp+4));
+    assert((uintptr_t)c->pPlttIdxTbl>UINT32_MAX && (uintptr_t)p->pRawData>UINT32_MAX);
+    assert(p->pRawData==wire.colors && p->szByte==wire.size && p->fmt==wire.format);
+    assert(t==1 || t==2); assert(!b); ++uploads;
+}
+PALETTE
+ANIMATION
+static void load(const char *path) { FILE *f=fopen(path,"rb"); assert(f); length=fread(original,1,sizeof original,f); fclose(f); }
+static void *copy(void) { raw=allocate(TEST_HEAP,length); memcpy(raw,original,length); return raw; }
+int main(int argc,char **argv) {
+    load(argv[1]);
+    for(int screen=1;screen<=2;++screen) {
+        GfGfxLoader_PartiallyLoadPaletteInternal(copy(),length,screen,0,NULL);
+        assert(!live && !raw);
+    }
+    assert(uploads==2);
+    size_t size; const u8 *cmp=hg_g2d_block(original,length,"RLCN","PMCP",&size); assert(cmp);
+    memset((void *)(cmp+4),0xff,4);
+    GfGfxLoader_PartiallyLoadPaletteInternal(copy(),length,1,0,NULL);
+    assert(uploads==2 && !live);
+    load(argv[2]);
+    for(unsigned repeat=0;repeat<100;++repeat) {
+        NNSG2dAnimBankData *bank=NULL;
+        void *owner=GfGfxLoader_GetAnimBankInternal(copy(),length,TEST_HEAP,&bank);
+        assert(owner && bank && live==1 && !raw && (uintptr_t)bank>UINT32_MAX);
+        assert(!memcmp(owner,original,length));
+        assert((uintptr_t)bank>=(uintptr_t)owner+length);
+        assert(bank->numSequences==28 && bank->numTotalFrames==51);
+        for(unsigned i=0;i<bank->numSequences;++i) {
+            const NNSG2dAnimSequenceData *s=bank->pSequenceArrayHead+i;
+            assert(s->pAnmFrameArray>=bank->pFrameArrayHead);
+            assert(s->pAnmFrameArray+s->numFrames<=bank->pFrameArrayHead+bank->numTotalFrames);
+            for(unsigned j=0;j<s->numFrames;++j) {
+                uintptr_t p=(uintptr_t)s->pAnmFrameArray[j].pContent;
+                assert(p>=(uintptr_t)owner && p<(uintptr_t)owner+length);
+            }
+        }
+        release(owner); assert(!live);
+    }
+    NNSG2dAnimBankData *bank=(void *)1;
+    assert(!GfGfxLoader_GetAnimBankInternal(copy(),length-1,TEST_HEAP,&bank) && !bank && !live);
+}
+'''.replace('PALETTE', palette).replace('ANIMATION', animation)
+        with fixture_workspace(WORK,self) as directory:
+            work = Path(directory)
+            for member in (8, 10): (work/f'{member}.bin').write_bytes(easy_chat_resource(member))
+            (work/'probe.c').write_text(harness)
+            result = fixture_run(['xcrun', 'clang', '-DSDK_PORT', '-DSDK_64BIT', '-DSDK_BUILD_MACOS',
+                '-DSDK_VERSION_MAJOR=4', '-DSDK_AARCH64', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                '-I'+str(ROOT/'hardware_drivers/g2d'), '-I'+str(ROOT/'upstream/libntr/include'),
+                '-I'+str(WORK/'include'), '-idirafter'+str(GAME/'lib/include'),
+                str(work/'probe.c'), str(ROOT/'hardware_drivers/g2d/nanr_decode.c'), '-o', str(work/'probe')],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            fixture_run([str(work/'probe'), str(work/'10.bin'), str(work/'8.bin')], check=True, capture_output=True)
+
+    def test_soundplate_volume_restore_stays_in_decibel_table(self):
+        relative = 'lib/NitroSystem/src/snd_player.c'
+        adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        move = native.span(adapted, 'void NNS_SndPlayerMoveVolume(',
+                           '\n#pragma force_active off').removesuffix('\n#pragma force_active off')
+        header = (GAME / 'lib/include/nnsys/snd_internal.h').read_text()
+        fader_type = native.span(header, 'typedef struct SndFader {', '} SndFader;')
+        fader = (GAME / 'lib/NitroSystem/src/snd_fader.c').read_text()
+        fader = re.sub(r'^#include[^\n]*\n', '', fader, flags=re.M)
+        fixture = '''#include <assert.h>
+#include <limits.h>
+#include <stddef.h>
+typedef int s32; typedef int BOOL;
+FADER_TYPE
+typedef struct { SndFader fader; int status; } NNSSndSeqPlayer;
+typedef struct { NNSSndSeqPlayer *player; } NNSSndHandle;
+#define SND_HANDLE_PLAYER(handle) ((handle)->player)
+#define SND_SEQ_PLAYER_STATUS_FADEOUT 2
+s32 NNSi_SndFaderGet(SndFader *fader);
+FADER
+MOVE
+int main(void) {
+    NNSSndSeqPlayer player={0}; NNSSndHandle handle={&player};
+    // Field soundplates use 128 to restore full BGM after water ambience.
+    // Every intermediate and final value must index the 128-entry table.
+    int targets[]={128, INT_MAX, 0, -1, INT_MIN, 127, 64, 128};
+    for(unsigned i=0;i<sizeof(targets)/sizeof(*targets);++i) {
+        int expected=targets[i]<0?0:(targets[i]>127?127:targets[i]);
+        NNS_SndPlayerMoveVolume(&handle,targets[i],15);
+        for(int frame=0;frame<=15;++frame) {
+            int volume=NNSi_SndFaderGet(&player.fader)>>8;
+            assert(volume>=0 && volume<128);
+            NNSi_SndFaderUpdate(&player.fader);
+        }
+        assert(NNSi_SndFaderGet(&player.fader)==expected*256);
+    }
+    // Instant fades, detached handles, and a pending stop retain their behavior.
+    NNS_SndPlayerMoveVolume(&handle,128,0);
+    assert(NNSi_SndFaderGet(&player.fader)==127*256);
+    player.status=SND_SEQ_PLAYER_STATUS_FADEOUT;
+    NNS_SndPlayerMoveVolume(&handle,0,0);
+    assert(NNSi_SndFaderGet(&player.fader)==127*256);
+    handle.player=0; NNS_SndPlayerMoveVolume(&handle,128,15);
+}
+'''.replace('FADER_TYPE', fader_type).replace('FADER', fader).replace('MOVE', move)
+        with fixture_workspace(WORK,self) as directory:
+            source, exe = Path(directory)/'sound_fade.c', Path(directory)/'sound_fade'
+            source.write_text(fixture)
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+                                     '-fsanitize=address,undefined', str(source), '-o', str(exe)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_sound_attribute_slots_own_native_handles(self):
         relative = 'src/sound.c'
@@ -445,13 +694,13 @@ int main(void) {
     assert(data.queuedBankInfo==0xabc);
 }
 '''.replace('RECORD', record).replace('GETTER', getter)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'sound.c', Path(directory)/'sound'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_battle_owned_tasks_survive_native_teardown(self):
         header = native.adapt('include/battle/battle.h',
@@ -482,13 +731,13 @@ CLEANUP
     assert(destroyed==2);
 }
 '''.replace('FIELDS', fields).replace('ASSIGNMENTS', assignments).replace('CLEANUP', cleanup)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'tasks.c', Path(directory)/'tasks'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_font_oam_sprite_array_preserves_adjacent_heap_header(self):
         relative = 'src/font_sprite.c'
@@ -534,13 +783,13 @@ int main(void) {
     for (unsigned i=extent;i<sizeof arena;i++) assert(arena[i]==0xa5);
 }
 '''.replace('RECORD', record).replace('WRITER', writer).replace('OLD_ALLOCATION', old_allocation).replace('ALLOCATION', allocation)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'font.c', Path(directory)/'font'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_battle_bag_page_number_window_keeps_pointer_width(self):
         relative = 'src/battle/battle_bag_menu.c'
@@ -561,13 +810,13 @@ int main(void) {
     assert(windows[25].pixels == windows);
 }
 '''.replace('MACRO', macro)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'bag.c', Path(directory)/'bag'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_battle_input_callbacks_keep_native_function_pointers(self):
         relative = 'src/battle/battle_controller_opponent.c'
@@ -603,13 +852,13 @@ static unsigned seen;
                 fixture += f'assert((uintptr_t){name} > UINT32_MAX); assert(data.inputTasks[{index}] == {name});\n'
                 fixture += f'data.inputTasks[{index}](&data, &data); assert(seen == {index + 1});\n'
         fixture += 'assert(data.marker == 0xabc); }\n'
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'callbacks.c', Path(directory)/'callbacks'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_battle_hp_bar_vram_pointer_width(self):
         relative = 'src/battle/battle_hp_bar.c'
@@ -644,13 +893,13 @@ static unsigned seen;
                 fixture += f'assert(({expression}) == base + ({delta}));\n'
         # Exact LLDB reproducer: 0x011cde20 must retain the upper 32 bits.
         fixture += 'assert((uintptr_t)(void *)0x1011cc600ULL + 0x1820 == 0x1011cde20ULL);\n}\n'
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'hp_bar.c', Path(directory)/'hp_bar'
             source.write_text(fixture)
-            result = subprocess.run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
+            result = fixture_run(['xcrun', 'clang', '-std=c11', '-Wall', '-Werror',
                                      str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_mailbox_icon_resources_match_archive_types(self):
         text = native.adapt('src/application/mailbox_app_sprites.c',
@@ -722,13 +971,13 @@ int main(void) {
         entry = next(e for e in entries if e['file'].endswith('/src/intro_movie.c'))
         flags = arguments(entry)
         flags.remove('-fsyntax-only')
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             source, exe = Path(directory)/'cleanup.c', Path(directory)/'cleanup'
             source.write_text(fixture)
-            result = subprocess.run(flags + ['-UNDEBUG', str(source), '-o', str(exe)],
+            result = fixture_run(flags + ['-UNDEBUG', str(source), '-o', str(exe)],
                 cwd=entry['directory'], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            subprocess.run([str(exe)], check=True, capture_output=True)
+            fixture_run([str(exe)], check=True, capture_output=True)
         exit_code = native.span(adapted, 'BOOL OptionsMenu_Exit(', '\nBOOL OptionsMenu_Main(')
         self.assertIn('enum HeapID heapID = data->heapID;', exit_code)
         self.assertNotIn('Heap_Destroy(data->heapID)', exit_code)
@@ -800,12 +1049,12 @@ int main(void) {
                 'static void callback(void) { ++observed; }\n'
                 'SDK_FORCE_EXPORT static void (*NitroStaticInit_[])(void) '
                 '__attribute__((section("__DATA,__ntr_sinit"))) = { callback };\n')
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             obj = Path(directory) / 'sinit.o'
-            subprocess.run(['clang', '-x', 'c', '-O2', '-DSDK_PORT', '-DSDK_AARCH64', '-DSDK_64BIT',
+            fixture_run(['clang', '-x', 'c', '-O2', '-DSDK_PORT', '-DSDK_AARCH64', '-DSDK_64BIT',
                 '-DSDK_CW_FORCE_EXPORT_SUPPORT', '-I' + str(ROOT / 'upstream/libntr/include'),
                 '-c', '-', '-o', str(obj)], input=code, text=True, capture_output=True, check=True)
-            symbols = subprocess.run(['nm', '-m', str(obj)], text=True, capture_output=True, check=True).stdout
+            symbols = fixture_run(['nm', '-m', str(obj)], text=True, capture_output=True, check=True).stdout
             line = next(line for line in symbols.splitlines() if line.endswith('_NitroStaticInit_'))
             self.assertIn('__ntr_sinit', line)
             self.assertIn('no dead strip', line)
@@ -819,7 +1068,7 @@ int main(void) {
                 '_Static_assert(__alignof__(b) == 4, "inline placement alignment");\n'
                 'void f(void) { ALIGN(4) static const unsigned short c[2] = {1,2};\n'
                 '_Static_assert(__alignof__(c) == 4, "block static alignment"); }\n')
-        subprocess.run(['clang', '-x', 'c', '-std=c11', '-I' + str(GAME / 'lib/include'), '-fsyntax-only', '-'],
+        fixture_run(['clang', '-x', 'c', '-std=c11', '-I' + str(GAME / 'lib/include'), '-fsyntax-only', '-'],
                        input=code, text=True, capture_output=True, check=True)
 
     def test_private_function_declarations(self):
@@ -886,7 +1135,7 @@ int main(void) {
         self.assertIn('using ::va_list;', result)
         with self.assertRaises(ValueError):
             native.adapt(relative, original.replace('using std::va_list;', '/* drift */'), GAME)
-        subprocess.run(['clang++', '-x', 'c++', '-fsyntax-only', '-'],
+        fixture_run(['clang++', '-x', 'c++', '-fsyntax-only', '-'],
             input='#include <stdarg.h>\nusing ::va_list;\n'
                   'void f(int n, ...) { va_list args; va_start(args, n); va_end(args); }\n',
             text=True, capture_output=True, check=True)
@@ -938,12 +1187,12 @@ int main(void) {
         self.assertIn("#ifndef SDK_64BIT\n" + "typedef char DwcTreeIteratorSize4[sizeof(Iterator)==4?1:-1];", adapted)
         with self.assertRaisesRegex(ValueError, "Iterator layout changed"):
             native.adapt(relative, original.replace("void *current;", "void *current; int extra;"), GAME)
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             header = Path(directory) / "iterator.h"
             header.write_text(adapted)
             for language in ("c", "c++"):
                 for target in (["-DSDK_64BIT"], ["-target", "armv5te-none-eabi"]):
-                    subprocess.run(["/usr/bin/clang", "-x", language, *target,
+                    fixture_run(["/usr/bin/clang", "-x", language, *target,
                         "-fsyntax-only", str(header)], check=True, capture_output=True)
 
     def test_native_libc_declarations_are_exact_and_calls_unchanged(self):
@@ -978,7 +1227,7 @@ int main(void) {
                 native.native_libc(relative, prepared.replace(
                     declarations[0], "/* changed declaration */", 1))
         # Compile and run genuine native libc calls with fortification still on.
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             for language, suffix in (("c", ".c"), ("c++", ".cpp")):
                 source = Path(directory) / ("libc" + suffix)
                 relative = "lib/NitroDWC/src/gt_socket.c"
@@ -1002,9 +1251,9 @@ int main(void) {
 }
 """)
                 exe = Path(directory) / ("libc-" + language)
-                subprocess.run(["/usr/bin/clang", "-x", language, "-O2", "-D_FORTIFY_SOURCE=2",
+                fixture_run(["/usr/bin/clang", "-x", language, "-O2", "-D_FORTIFY_SOURCE=2",
                     str(source), "-o", str(exe)], check=True, capture_output=True)
-                subprocess.run([str(exe)], check=True, capture_output=True)
+                fixture_run([str(exe)], check=True, capture_output=True)
 
     def test_wifi_archive_layout_and_actual_allocation(self):
         relative = "include/wifi_setup/wifi_setup_ui.h"
@@ -1028,7 +1277,7 @@ int main(void) {
         entry = next(e for e in entries if e["file"].endswith("/src/intro_movie.c"))
         flags = arguments(entry)
         flags.remove("-fsyntax-only")
-        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+        with fixture_workspace(WORK,self) as directory:
             directory = Path(directory)
             source, exe = directory / "layout.c", directory / "layout"
             source.write_text(r"""
@@ -1043,13 +1292,13 @@ int main(void) {
     return 0;
 }
 """)
-            subprocess.run(flags + [str(source), "-o", str(exe)], cwd=entry["directory"],
+            fixture_run(flags + [str(source), "-o", str(exe)], cwd=entry["directory"],
                 check=True, capture_output=True)
             size, alignment = map(int, subprocess.check_output([str(exe)], text=True).split())
             print(f"Native WifiSetupArchiveState: size={size}, alignment={alignment}")
             generated = WORK / "native" / relative
             ir = directory / "share.ll"
-            subprocess.run(flags + ["-iquote", str((GAME / relative).parent), "-S", "-emit-llvm",
+            fixture_run(flags + ["-iquote", str((GAME / relative).parent), "-S", "-emit-llvm",
                 str(generated), "-o", str(ir)], cwd=entry["directory"], check=True, capture_output=True)
             function = ir.read_text().split("define void @WifiSetupArchive_Load(", 1)[1].split("\n}", 1)[0]
             calls = re.findall(r"call ptr @WifiSetupHeap_AllocZeroed\(i32 noundef (\d+), i32 noundef (\d+)\)", function)
@@ -1139,15 +1388,15 @@ int main(void) {
             output = work / "build tree" / "canvas.c"
             command = [sys.executable, "-B", str(ROOT / "cmake/native_sources.py"),
                        "--root", str(root), "--input", str(source), "--output", str(output)]
-            subprocess.run(command, cwd=work, check=True, capture_output=True)
+            fixture_run(command, cwd=work, check=True, capture_output=True)
             self.assertTrue(output.read_text().startswith(
                 f'#line 1 {json.dumps(str(source), ensure_ascii=False)}\n'))
             stamp = output.stat().st_mtime_ns
-            subprocess.run(command, cwd=work, check=True, capture_output=True)
+            fixture_run(command, cwd=work, check=True, capture_output=True)
             self.assertEqual(output.stat().st_mtime_ns, stamp)
             # An explicit destination in upstream must fail without touching it.
             command[-1] = str(source)
-            failure = subprocess.run(command, cwd=work, capture_output=True, text=True)
+            failure = fixture_run(command, cwd=work, capture_output=True, text=True)
             self.assertNotEqual(failure.returncode, 0)
             self.assertIn("must not overwrite original upstream files", failure.stderr)
             self.assertEqual(source.read_text(), original)

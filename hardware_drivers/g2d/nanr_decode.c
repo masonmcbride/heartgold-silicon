@@ -120,10 +120,9 @@ void hg_nanr_release(HG_NANR_View *view) {
     }
 }
 
-HG_NANR_Status hg_nanr_decode(
-    const void *payload,
-    size_t size,
-    HG_NANR_View *out
+static HG_NANR_Status decode_into(
+    const void *payload, size_t size, HG_NANR_View *out,
+    void *mem, size_t capacity, size_t *required
 ) {
     if (!out)
         return HG_NANR_INVALID;
@@ -175,14 +174,12 @@ HG_NANR_Status hg_nanr_decode(
         if (status != HG_NANR_OK)
             return status;
     }
-    void *mem = calloc(1, total ? total : 1);
-
-    if (!mem)
-        return HG_NANR_OUT_OF_MEMORY;
-
-    HG_NANR_Sequence *seqs = (HG_NANR_Sequence *)mem;
-    HG_NANR_Frame *frames =
-        (HG_NANR_Frame *)((uint8_t *)mem + seqbytes);
+    if (required) *required = total;
+    if (mem && (capacity < total || (uintptr_t)mem % _Alignof(HG_NANR_Extended)))
+        return HG_NANR_INVALID;
+    if (mem) memset(mem, 0, total);
+    HG_NANR_Sequence *seqs = mem;
+    HG_NANR_Frame *frames = mem ? (void *)((uint8_t *)mem + seqbytes) : NULL;
 
     for (size_t i = 0; i < nframe; ++i) {
         const uint8_t *f = b + frameoff + i * 8;
@@ -191,13 +188,14 @@ HG_NANR_Status hg_nanr_decode(
         if (!region(size, contentoff, 0, 1)
             || co > size - contentoff
             || !region(size, contentoff + co, 1, 1)) {
-            free(mem);
             return HG_NANR_INVALID;
         }
 
-        frames[i].content = b + contentoff + co;
-        frames[i].duration = rd16(f + 4);
-        frames[i].padding = rd16(f + 6);
+        if (mem) {
+            frames[i].content = b + contentoff + co;
+            frames[i].duration = rd16(f + 4);
+            frames[i].padding = rd16(f + 6);
+        }
     }
 
     for (size_t i = 0; i < nseq; ++i) {
@@ -211,27 +209,26 @@ HG_NANR_Status hg_nanr_decode(
             || relative / 8 > nframe
             || count > nframe - relative / 8
             || (count && loop >= count)) {
-            free(mem);
             return HG_NANR_INVALID;
         }
 
-        seqs[i].frame_count = count;
-        seqs[i].loop_start = loop;
-        seqs[i].animation_type = rd32(s + 4);
-        seqs[i].play_mode = rd32(s + 8);
-        seqs[i].frames = frames + relative / 8;
+        if (mem) {
+            seqs[i].frame_count = count;
+            seqs[i].loop_start = loop;
+            seqs[i].animation_type = rd32(s + 4);
+            seqs[i].play_mode = rd32(s + 8);
+            seqs[i].frames = frames + relative / 8;
+        }
     }
 
     if (extoff) {
         size_t used = base_total;
         HG_NANR_Status status = extended(b, size, extoff, &used, mem, &extended_offset);
         if (status != HG_NANR_OK) {
-            free(mem);
             return status;
         }
-        out->bank.extended = (uint8_t *)mem + extended_offset;
+        if (mem) out->bank.extended = (uint8_t *)mem + extended_offset;
     }
-    out->allocation = mem;
     out->bank.sequence_count = nseq;
     out->bank.total_frames = nframe;
     out->bank.sequences = seqs;
@@ -240,4 +237,38 @@ HG_NANR_Status hg_nanr_decode(
     out->bank.string_bank = stringoff ? b + stringoff : NULL;
 
     return HG_NANR_OK;
+}
+
+HG_NANR_Status hg_nanr_measure(const void *payload, size_t size, size_t *required) {
+    if (!required) return HG_NANR_INVALID;
+    *required = 0;
+    HG_NANR_View view;
+    HG_NANR_Status status = decode_into(payload, size, &view, NULL, 0, required);
+    if (status != HG_NANR_OK) *required = 0;
+    return status;
+}
+
+HG_NANR_Status hg_nanr_decode_into(const void *payload, size_t size,
+    void *storage, size_t capacity, HG_NANR_Bank *bank) {
+    if (!bank) return HG_NANR_INVALID;
+    memset(bank, 0, sizeof(*bank));
+    if (!storage) return HG_NANR_INVALID;
+    HG_NANR_View view;
+    HG_NANR_Status status = decode_into(payload, size, &view, storage, capacity, NULL);
+    if (status == HG_NANR_OK) *bank = view.bank;
+    return status;
+}
+
+HG_NANR_Status hg_nanr_decode(const void *payload, size_t size, HG_NANR_View *out) {
+    if (!out) return HG_NANR_INVALID;
+    memset(out, 0, sizeof(*out));
+    size_t required;
+    HG_NANR_Status status = hg_nanr_measure(payload, size, &required);
+    if (status != HG_NANR_OK) return status;
+    void *mem = calloc(1, required ? required : 1);
+    if (!mem) return HG_NANR_OUT_OF_MEMORY;
+    status = decode_into(payload, size, out, mem, required, NULL);
+    if (status != HG_NANR_OK) { free(mem); memset(out, 0, sizeof(*out)); }
+    else out->allocation = mem;
+    return status;
 }

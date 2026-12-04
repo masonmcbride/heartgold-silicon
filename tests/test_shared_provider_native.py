@@ -6,6 +6,7 @@ import re
 import shlex
 import struct
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace, load_json
 import sys
 import tempfile
 import unittest
@@ -27,18 +28,19 @@ def block(text,start):
 class ProviderTests(unittest.TestCase):
     def setUp(self):
         self.build=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build')).resolve()
-        temp=tempfile.TemporaryDirectory(dir=self.build);self.addCleanup(temp.cleanup);self.work=Path(temp.name)
-        entry=next(e for e in json.loads((self.build/'compile_commands.json').read_text()) if e['file'].endswith('/soc_inet.c'))
-        args=entry.get('arguments') or shlex.split(entry['command']);i=args.index('-o');del args[i:i+2]
+        scope=fixture_workspace(self.build,self);self.work=Path(scope.__enter__())
+        self.addCleanup(lambda:scope.__exit__(None,None,None))
+        entry=next(e for e in load_json(self.build/'compile_commands.json') if e['file'].endswith('/soc_inet.c'))
+        args=list(entry.get('arguments') or shlex.split(entry['command']));i=args.index('-o');del args[i:i+2]
         self.flags=[a for a in args if a not in ['-c',entry['file']] and not a.startswith('-std=')]
 
     def run_code(self,text,cpp=False,extras=()):
         source=self.work/('probe.cpp' if cpp else 'probe.c');source.write_text(text.replace("int main(", "#define CHECK(x) do { if (!(x)) __builtin_trap(); } while (0)\nint main("));exe=self.work/'probe'
         # MI fixed-port sends reach native C++ geometry state even from C probes.
         command=[*self.flags,'-x','c++' if cpp else 'c','-std=c++17' if cpp else '-std=c11',str(source),'-x','none',*map(str,extras),'-lc++','-o',str(exe),'-Wl,-dead_strip','-fsanitize=address,undefined','-fno-sanitize-recover=all']
-        r=subprocess.run(command,cwd=self.build,capture_output=True,text=True)
+        r=fixture_run(command,cwd=self.build,capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
-        r=subprocess.run([str(exe)],capture_output=True,text=True)
+        r=fixture_run([str(exe)],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         return r.stdout
 
@@ -76,7 +78,7 @@ class ProviderTests(unittest.TestCase):
 }'''
         # Compile the complete original arithmetic provider, using genuine MI routines.
         obj=self.work/'cps.o'
-        r=subprocess.run([*self.flags,'-c',str(source),'-o',str(obj),'-fsanitize=address,undefined','-fno-sanitize-recover=all'],cwd=self.build,capture_output=True,text=True)
+        r=fixture_run([*self.flags,'-c',str(source),'-o',str(obj),'-fsanitize=address,undefined','-fno-sanitize-recover=all'],cwd=self.build,capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         self.run_code(code,extras=[obj,self.build/'libntr/libntr_mi.a',self.build/'libntr/libntr_sim_state.a'])
 
@@ -84,7 +86,7 @@ class ProviderTests(unittest.TestCase):
         for original in ['asm/pokedex_rodata.o','lib/NitroDWC/asm/dwc_lobby_data.o']:
             blocks=assembly.recipe(GAME,original);source=self.work/'data.S';obj=self.work/'data.o'
             source.write_text(assembly.emit_reviewed(blocks))
-            subprocess.run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
+            fixture_run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
             self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
         source=self.work/'bad.s';source.write_text('.rodata\nx:\n.byte 1\n.size other,.-x\n')
         with self.assertRaisesRegex(ValueError,'unsupported symbol size'):
@@ -174,7 +176,7 @@ int main() {
             layout={record.symbol:dict(source_size=20,pointers=[0,8,16],padding={8:4,16:4})}
             blocks=native_blocks(source,layout)
             asm=self.work/'ca.S';obj=self.work/'ca.o';asm.write_text(assembly.emit_reviewed(blocks))
-            subprocess.run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
+            fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
             self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
             self.assertEqual(sum(8 if k=='pointer' else len(v) for k,v in blocks[0]['native_items']),40)
         self.assertEqual(checked,12)

@@ -1,0 +1,67 @@
+{
+  "basis": "Current launcher defaults and runtime/server source references; environment overrides may select different paths",
+  "runtime_files": [
+    {
+      "path": "local-runtime/casesignal-browser-server.json",
+      "bytes": 70,
+      "role": "CaseSignal server-side secret configuration; contents omitted"
+    },
+    {
+      "path": "local-runtime/casesignal-plaza-auth.json",
+      "bytes": 118,
+      "role": "Game-side local authorization endpoints"
+    },
+    {
+      "path": "local-runtime/plaza-stats/profile-201863377.bin",
+      "bytes": 148,
+      "role": "Local WFC profile state"
+    },
+    {
+      "path": "local-runtime/plaza-stats/questionnaire.bin",
+      "bytes": 728,
+      "role": "Local WFC questionnaire state"
+    },
+    {
+      "path": "local-runtime/plaza-stats/schedule.bin",
+      "bytes": 32,
+      "role": "Local WFC schedule state"
+    },
+    {
+      "path": "local-runtime/plaza-stats/survey-201863377.bin",
+      "bytes": 44,
+      "role": "Local WFC survey state"
+    },
+    {
+      "path": "local-runtime/runtime-firmware.bin",
+      "bytes": 262144,
+      "role": "Alternate firmware referenced by documented story launch"
+    },
+    {
+      "path": "local-runtime/source-cartridge.nds",
+      "bytes": 123263996,
+      "role": "Active cartridge: run_cmd"
+    },
+    {
+      "path": "local-runtime/source-cartridge.nds.sav",
+      "bytes": 524288,
+      "role": "Active canonical save: run_cmd"
+    },
+    {
+      "path": "local-runtime/wvr_plaza_firmware.bin",
+      "bytes": 262144,
+      "role": "Active firmware: run_cmd"
+    }
+  ],
+  "external_service_binary": {
+    "path": "/Users/mason/w/cs/fun/casesignal/CaseSignal.Api/bin/Debug/net10.0/CaseSignal.Api.dll",
+    "exists": true,
+    "override": "CASESIGNAL_ROOT"
+  },
+  "secret_values_included": false,
+  "cleanup_removed": [
+    "local-runtime/crash-debug/firmware.bin",
+    "local-runtime/music-debug/firmware.bin",
+    "tools/run_local_plaza.sh"
+  ],
+  "retained_connection_files": "Authorization configuration and plaza server state remain required by the current server workflow."
+}

@@ -493,11 +493,10 @@ if(TARGET heartgold_guest32_provider_closure)
         "${PROJECT_SOURCE_DIR}/tests/test_guest32_admission.py" --build "${PROJECT_BINARY_DIR}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
     set_tests_properties(guest32_network_admission_rejection PROPERTIES
-        FIXTURES_REQUIRED guest32_network_admission FIXTURES_SETUP guest32_network_candidates)
+        FIXTURES_REQUIRED guest32_network_admission)
     add_test(NAME guest32_general_rules COMMAND "${Python3_EXECUTABLE}" -B
         "${PROJECT_SOURCE_DIR}/tests/test_guest32_rules.py" --build "${PROJECT_BINARY_DIR}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
-    set_tests_properties(guest32_general_rules PROPERTIES FIXTURES_REQUIRED guest32_network_candidates)
 endif()
 
 # Original ARM9 Wireless Manager link-level implementation and native state.

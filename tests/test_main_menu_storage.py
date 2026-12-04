@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import unittest
@@ -25,10 +26,10 @@ class MainMenuStorage(unittest.TestCase):
                    if '/heartgold_main.dir/' in e.get('command','') and e['file'].endswith('/system.c'))
         flags=shlex.split(entry['command']);index=flags.index('-o');del flags[index:index+2]
         flags=[x for x in flags if x not in ('-c',entry['file'])]
-        with tempfile.TemporaryDirectory(dir=build) as temp:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temp:
             work=Path(temp)
             def run(args):
-                r=subprocess.run(list(map(str,args)),capture_output=True,text=True)
+                r=fixture_run(list(map(str,args)),capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             objects=[]
             original=work/'original-layout.c'

@@ -8,6 +8,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -15,8 +16,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'compiler/guest32'), str(ROOT/'cmake')]
-from native_image_graph import parse_manifest, source_record
-from incremental import run as cached_run, snapshot_tools, verify_tools
+from native_image_graph import parse_manifest, source_record, source_records
+from incremental import run as cached_run, snapshot_tools, verify_tools, digest
 
 
 def main():
@@ -35,7 +36,7 @@ def main():
     assert len(inventory) == 176
     assert set(re.findall(r'^### \d+\. `([^`]+)`', ledger, re.M)) == set(inventory)
     manifest = parse_manifest(game/'main.lsf')['main']['objects']
-    sources = {r['source']: m for m in manifest for r in [source_record(game, m)] if 'source' in r}
+    sources = {r['source']:r['object'] for r in source_records(game,manifest,b/'native-graph/source-records.json') if 'source' in r}
     selected = {d['source'] for v in inventory.values() for d in v['original_definitions'] if d['owner']=='main' and d['kind']=='C function definition text'}
     selected.update('lib/NitroSystem/src/'+n+'.c' for n in ('fnd_heapcommon', 'fnd_list'))
     selected.update('lib/libVCT/src/'+n+'.c' for n in ('vct_audio_queue','vct_decoder','vct_packet_buffer'))
@@ -46,6 +47,22 @@ def main():
              '-Wno-error=incompatible-pointer-types',
              *['-I'+str(d) for d in (b/'include',game/'include',game/'include/library',game/'lib/include',game/'lib/NitroSDK/include',b/'generated/files')],
              '-O0','-g','-Xclang','-disable-O0-optnone','-Xclang','-disable-llvm-passes']
+    if os.environ.get('HEARTGOLD_TEST_STATE')=='consume':
+        state_path=b/'test-state/provider-census.json'
+        snapshot=json.loads((b/'test-state/inputs.json').read_text())['inputs']
+        for path in (state_path,lowerer,llvm/'clang',*map(Path,json.loads((b/'guest32-compiler/codegen-inputs.json').read_text())['libraries'])):
+            expected=snapshot.get(str(path))
+            if expected is None or digest(path)!=expected['sha256']:
+                raise RuntimeError('Prepared provider census is missing or stale: '+str(path))
+        result=json.loads(state_path.read_text())
+        assert result['inventory_sha256']==digest(ROOT/'tests/fixtures/provider-176.json')
+        assert {m['source'] for m in result['members']}==selected
+        for member in result['members']:
+            assert digest(game/member['source'])==member['sha256'],member['source']
+        print('Prepared original-provider census reused; execution and negative controls run fresh')
+        print(json.dumps(result['counts']))
+        if a.execute:execute_cases(a,b,llvm,lowerer,out,game,flags)
+        return
     def run(args, outputs=(), inputs=(), depfile=None):
         command=list(map(str,args))
         r = cached_run(command,list(outputs),inputs=list(inputs),tool_snapshot=tools[command[0]],
@@ -186,20 +203,25 @@ def main():
     print(json.dumps(result['counts']))
     print('Members',len(members),'frontend',sum(m['frontend'] for m in members),'compiled',sum(m.get('compiled',False) for m in members))
     verify_tools(tools)
-    if a.execute:
-        def execute(args):subprocess.run(list(map(str,args)),check=True)
+    if a.execute:execute_cases(a,b,llvm,lowerer,out,game,flags)
+
+
+def execute_cases(a,b,llvm,lowerer,out,game,flags):
+    def execute(args):subprocess.run(list(map(str,args)),check=True)
+    preparing=os.environ.get('HEARTGOLD_TEST_STATE')!='consume'
+    if preparing:
         execute([sys.executable,'-B',ROOT/'compiler/guest32/data.py','--game',game,'--out',out/'main-data','--llvm-bin',llvm,'--owner','main',
                  '--member','lib/MSL_C/asm/MSL_Common_ctype.o','--member','lib/MSL_C/asm/MSL_Common_errno.o','--member','lib/asm/wifi_bss.o'])
         execute([sys.executable,'-B',ROOT/'compiler/guest32/member.py','--game',game,'--build',b,'--out',out/'string-provider','--llvm-bin',llvm,'--lowerer',lowerer,
                  '--owner','main','--member','lib/MSL_C/src/msl_string_extras.o','--catalog',out/'other/catalog.json'])
-        incomplete=json.loads((out/'other/catalog.json').read_text());incomplete['c_globals']={}
-        bad=out/'missing-storage.json';bad.write_text(json.dumps(incomplete))
-        rejected=subprocess.run(list(map(str,[sys.executable,'-B',ROOT/'compiler/guest32/member.py','--game',game,'--build',b,'--out',out/'rejected-rng','--llvm-bin',llvm,'--lowerer',lowerer,
-                                             '--owner','main','--member','lib/MSL_C/src/rand.o','--catalog',bad])),capture_output=True,text=True)
-        (out/'missing-storage-rejection.log').write_text(rejected.stdout+rejected.stderr)
-        assert rejected.returncode and 'shared catalog lacks defined storage' in rejected.stderr
-        execute([sys.executable,'-B',ROOT/'tests/provider_software_execution.py','--build',b,'--llvm-bin',llvm,'--lowerer',lowerer])
-        execute([sys.executable,'-B',ROOT/'tests/provider_data_execution.py','--build',b,'--llvm-bin',llvm,'--lowerer',lowerer])
-        execute([llvm/'clang',*flags,'-fsyntax-only',ROOT/'tests/provider_soc_layout_guest.c'])
+    incomplete=json.loads((out/'other/catalog.json').read_text());incomplete['c_globals']={}
+    bad=out/'missing-storage.json';bad.write_text(json.dumps(incomplete))
+    rejected=subprocess.run(list(map(str,[sys.executable,'-B',ROOT/'compiler/guest32/member.py','--game',game,'--build',b,'--out',out/'rejected-rng','--llvm-bin',llvm,'--lowerer',lowerer,
+                                         '--owner','main','--member','lib/MSL_C/src/rand.o','--catalog',bad])),capture_output=True,text=True)
+    (out/'missing-storage-rejection.log').write_text(rejected.stdout+rejected.stderr)
+    assert rejected.returncode and 'shared catalog lacks defined storage' in rejected.stderr
+    execute([sys.executable,'-B',ROOT/'tests/provider_software_execution.py','--build',b,'--llvm-bin',llvm,'--lowerer',lowerer])
+    execute([sys.executable,'-B',ROOT/'tests/provider_data_execution.py','--build',b,'--llvm-bin',llvm,'--lowerer',lowerer])
+    if preparing:execute([llvm/'clang',*flags,'-fsyntax-only',ROOT/'tests/provider_soc_layout_guest.c'])
 
 if __name__=='__main__':main()

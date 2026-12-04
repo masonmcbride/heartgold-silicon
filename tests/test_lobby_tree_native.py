@@ -3,6 +3,7 @@ import argparse
 import importlib.util
 from pathlib import Path
 import subprocess
+from fixture_state import run as fixture_run, session as fixture_session
 
 p = argparse.ArgumentParser()
 p.add_argument('--root', type=Path, required=True)
@@ -60,6 +61,7 @@ code += 'extern "C" {\n' + block('void *PPWLobbyPlayerSet_Destroy(') + '}\n'
 code += (root / 'tests/test_lobby_tree_native.cpp').read_text()
 out = build / 'lobby-tree-native'
 out.mkdir(parents=True, exist_ok=True)
+fixture_session(build,'test_lobby_tree_native',out)
 source, exe = out / 'tree.cpp', out / 'tree'
 source.write_text(code)
 flags = ['-g', '-O1', '-UNDEBUG', '-fsanitize=address,undefined',
@@ -94,11 +96,11 @@ for rel, signatures in (
 c_source, c_object = out / 'player_set.c', out / 'player_set.o'
 c_source.write_text(producer)
 # Use the same sanitizer and include flags, with an explicit C language mode.
-subprocess.run([a.compiler, '-x', 'c', '-std=c11', *flags,
+fixture_run([a.compiler, '-x', 'c', '-std=c11', *flags,
                 '-c', str(c_source), '-o', str(c_object)], check=True)
 cmd = [a.compiler, '-std=c++11', *flags, str(source), str(c_object), '-o', str(exe)]
-subprocess.run(cmd, check=True)
-subprocess.run([str(exe)], check=True)
+fixture_run(cmd, check=True)
+fixture_run([str(exe)], check=True)
 
 # Sensitivity check: reverting only the native parent conversion must fail at
 # the C producer/C++ consumer boundary, even though the struct size is unchanged.
@@ -107,12 +109,12 @@ assert producer.count(assignment) == 1
 mutant_source = out / 'player_set_truncated.c'
 mutant_object, mutant_exe = out / 'player_set_truncated.o', out / 'tree_truncated'
 mutant_source.write_text(producer.replace(assignment, '*parentField = (u32)(uintptr_t)parent;'))
-subprocess.run([a.compiler, '-x', 'c', '-std=c11', *flags,
+fixture_run([a.compiler, '-x', 'c', '-std=c11', *flags,
                 '-c', str(mutant_source), '-o', str(mutant_object)], check=True)
 mutant_cmd = [str(mutant_object) if arg == str(c_object) else
               str(mutant_exe) if arg == str(exe) else arg for arg in cmd]
-subprocess.run(mutant_cmd, check=True)
-result = subprocess.run([str(mutant_exe)], capture_output=True, text=True)
+fixture_run(mutant_cmd, check=True)
+result = fixture_run([str(mutant_exe)], capture_output=True, text=True)
 assert result.returncode != 0, 'truncated parent unexpectedly survived native traversal'
 assert ('AddressSanitizer' in result.stderr or 'runtime error:' in result.stderr
         or 'Assertion failed:' in result.stderr), result.stderr

@@ -72,4 +72,11 @@ HG_NANR_Status hg_nanr_decode(
 
 void hg_nanr_release(HG_NANR_View *view);
 
+/* A retained resource can put all native records in its own allocation.
+ * Measure validates the complete payload. Storage must be pointer aligned;
+ * its lifetime and the payload lifetime must cover every returned bank view. */
+HG_NANR_Status hg_nanr_measure(const void *payload, size_t size, size_t *required);
+HG_NANR_Status hg_nanr_decode_into(const void *payload, size_t size,
+    void *storage, size_t capacity, HG_NANR_Bank *bank);
+
 #endif

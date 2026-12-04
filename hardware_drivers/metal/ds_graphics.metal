@@ -131,15 +131,22 @@ float4 texture_color(float2 uv,Draw d,constant Registers &r,const device uchar *
 }
 // Tile-local ordered attachments retain the DS attribute buffer. Fixed-function
 // float depth/blending cannot express its depth tolerance or polygon-ID rules.
+// Preserve all DS state exactly in 64 bits rather than four 32-bit lanes:
+// depth[23:0] in X; opaque ID[5:0], translucent ID/sentinel[12:6],
+// fog/translucent/shadow/edge flags[16:13] in Y.
+uint2 pack_attributes(uint4 a) { return uint2(a.x,a.y|(a.z<<6)|(a.w<<13)); }
+uint4 unpack_attributes(uint2 a) { return uint4(a.x,a.y&63,(a.y>>6)&127,(a.y>>13)&15); }
 struct PixelState {
+
     float4 color [[color(0), raster_order_group(0)]];
-    uint4 attributes [[color(1), raster_order_group(0)]];
+    uint2 attributes [[color(1), raster_order_group(0)]];
 };
 uint3 expand5(uint3 c) { return c*2+select(uint3(0),uint3(1),c>0); }
 fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *draws [[buffer(1)]],
     const device uchar *vram [[buffer(2)]],constant Registers &r [[buffer(3)]],
     float4 destination [[color(0), raster_order_group(0)]],
-    uint4 attributes [[color(1), raster_order_group(0)]]) {
+    uint2 packedAttributes [[color(1), raster_order_group(0)]]) {
+    uint4 attributes=unpack_attributes(packedAttributes);
     Draw d=draws[in.draw_index];
     float3 step=max(abs(dfdx(in.triangle)),abs(dfdy(in.triangle)));
     bool3 border=in.triangle<=step;
@@ -156,7 +163,7 @@ fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *
     uint mode=(d.polygon>>4)&3, id=(d.polygon>>24)&63;
     if(mode==3 && id==0) {
         if(!passes)attributes.w|=4; // Shadow volume mask marks depth failures.
-        return {destination,attributes};
+        return {destination,pack_attributes(attributes)};
     }
     if(!passes)discard_fragment();
     if(mode==3 && (!(attributes.w&4) || attributes.y==id))discard_fragment();
@@ -197,7 +204,7 @@ fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *
     }
     // Decide from the TEXEL alpha, not merely the polygon's alpha field.
     if(!translucent || (d.polygon&(1<<11)))attributes.x=depth;
-    return {float4(float3(c)/63.0f,float(a)/31.0f),attributes};
+    return {float4(float3(c)/63.0f,float(a)/31.0f),pack_attributes(attributes)};
 }
 
 kernel void g3_clear_image(constant Registers &r [[buffer(0)]],
@@ -211,7 +218,7 @@ kernel void g3_clear_image(constant Registers &r [[buffer(0)]],
     uint address=(y*256+x)*2;
     uint c=texword(vram,r,0x40000+address),d=texword(vram,r,0x60000+address),z=d&32767;
     color.write(float4(float3(expand5(rgb5(c)))/63.0f,(c&0x8000)?1.0f:0.0f),p);
-    attributes.write(uint4((z<<9)+(z==32767?511:0),(r.clear_color>>24)&63,64,(d>>15)&1),p);
+    attributes.write(uint4(pack_attributes(uint4((z<<9)+(z==32767?511:0),(r.clear_color>>24)&63,64,(d>>15)&1)),0,0),p);
 }
 
 kernel void g3_resolve(texture2d<float,access::read> color [[texture(0)]],
@@ -222,30 +229,30 @@ kernel void g3_resolve(texture2d<float,access::read> color [[texture(0)]],
     uint2 group [[threadgroup_position_in_grid]]) {
     // Host dispatches 16x8 threads. Load an 18x10 halo once, sharing neighbors
     // across the tile without reordering a single polygon or depth operation.
-    threadgroup uint4 neighborhood[180];
+    threadgroup uint2 neighborhood[180];
     uint width=color.get_width(),height=color.get_height();
     bool edges=(r.control&32)!=0;
     if(edges) {
         int2 origin=int2(group)*int2(16,8)-1;
         uint z=r.clear_depth&32767;
-        uint4 border=uint4((z<<9)+(z==32767?511:0),(r.clear_color>>24)&63,64,0);
+        uint2 border=pack_attributes(uint4((z<<9)+(z==32767?511:0),(r.clear_color>>24)&63,64,0));
         for(uint i=tid;i<180;i+=128) {
             int2 q=origin+int2(i%18,i/18);
             neighborhood[i]=(q.x>=0 && q.x<int(width) && q.y>=0 && q.y<int(height))
-                ? attributes.read(uint2(q)) : border;
+                ? attributes.read(uint2(q)).xy : border;
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     if(p.x>=width || p.y>=height)return;
     uint center=(local.y+1)*18+local.x+1;
-    uint4 meta=edges?neighborhood[center]:attributes.read(p);
+    uint4 meta=unpack_attributes(edges?neighborhood[center]:attributes.read(p).xy);
     float4 value=color.read(p);
     uint3 c=uint3(round(value.rgb*63.0f));
     uint a=uint(round(value.a*31.0f));
     if(edges && (meta.w&8)) {
         const int steps[]={-1,1,-18,18};
         for(uint i=0;i<4;++i) {
-            uint4 other=neighborhood[int(center)+steps[i]];
+            uint4 other=unpack_attributes(neighborhood[int(center)+steps[i]]);
             if(meta.y!=other.y && meta.x<other.x) {
                 c=expand5(rgb5(r.edges[meta.y>>3]));break;
             }
@@ -330,12 +337,11 @@ bool window_range(uint p,uint bounds) {
 }
 float3 color8(uint c) { return floor((float3(rgb5(c))*527.0f+23.0f)/64.0f); }
 struct ComposeParameters { uint has3d,scale; };
-kernel void g2_compose(constant G2Layers &layers [[buffer(0)]],
-    const device G2Line *lines [[buffer(1)]],device uchar4 *output [[buffer(2)]],
-    constant ComposeParameters &parameters [[buffer(3)]],texture2d<float,access::read> g3 [[texture(0)]],
-    uint2 p [[thread_position_in_grid]]) {
+// Shared arithmetic for the native compute path, the diagnostic materialized
+// compositor, and direct presentation. All paths quantize to the same RGBA8.
+uchar4 compose_pixel(constant G2Layers &layers,const device G2Line *lines,
+    constant ComposeParameters &parameters,texture2d<float,access::read> g3,uint2 p) {
     uint scale=parameters.scale;
-    if(p.x>=256*scale || p.y>=384*scale)return;
     uint2 pixel=p/scale;
     uint y=pixel.y%192;
     bool top=pixel.y<192,sub=(lines[y].power>>15) ? !top : top;
@@ -369,7 +375,7 @@ kernel void g2_compose(constant G2Layers &layers [[buffer(0)]],
             }
             float f=min(16u,e.fade&31)/16.0f;
             float3 rgb=float3(s.rgb);
-            if(!sub&&n==0&&(e.display&8)&&s.a<255&&(mask&32)&&(e.blend&(1<<(8+current))))c=min(float3(255),rgb*a+c*b);
+            if(!sub&&n==0&&(e.display&8)&&s.a<255&&(e.blend&(1<<(8+current))))c=min(float3(255),rgb*a+c*b);
             else if(mode==1&&(e.blend&(1<<n))&&(e.blend&(1<<(8+current))))c=min(float3(255),rgb*a+c*b);
             else if(mode==2&&(e.blend&(1<<n)))c=rgb+(255-rgb)*f;
             else if(mode==3&&(e.blend&(1<<n)))c=rgb*(1-f);
@@ -393,9 +399,42 @@ kernel void g2_compose(constant G2Layers &layers [[buffer(0)]],
     float f=min(16u,e.brightness&31)/16.0f;
     if((e.brightness>>14)==1)c+=(255-c)*f;
     else if((e.brightness>>14)==2)c*=1-f;
-    output[p.y*(256*scale)+p.x]=uchar4(uchar3(clamp(c,0.0f,255.0f)),255);
+    return uchar4(uchar3(clamp(c,0.0f,255.0f)),255);
+}
+uchar4 compose_display_pixel(constant G2Layers &layers,const device G2Line *lines,
+    const device uchar4 *native,constant ComposeParameters &parameters,
+    texture2d<float,access::read> g3,uint2 p) {
+    uint2 pixel=p/parameters.scale;
+    uint y=pixel.y%192;
+    bool top=pixel.y<192,sub=(lines[y].power>>15) ? !top : top;
+    uint display=lines[y].engine[sub].display;
+    // A screen without 3D repeats exactly the already completed logical UI.
+    if(sub || !parameters.has3d || (display&264)!=264 || (display&128) || ((display>>16)&3)==0)
+        return native[pixel.y*256+pixel.x];
+    return compose_pixel(layers,lines,parameters,g3,p);
+}
+kernel void g2_compose(constant G2Layers &layers [[buffer(0)]],
+    const device uchar4 *native [[buffer(4)]],
+    const device G2Line *lines [[buffer(1)]],device uchar4 *output [[buffer(2)]],
+    constant ComposeParameters &parameters [[buffer(3)]],texture2d<float,access::read> g3 [[texture(0)]],
+    uint2 p [[thread_position_in_grid]]) {
+    uint scale=parameters.scale;
+    if(p.x>=256*scale || p.y>=384*scale)return;
+    output[p.y*(256*scale)+p.x]=scale==1 ? compose_pixel(layers,lines,parameters,g3,p)
+        : compose_display_pixel(layers,lines,native,parameters,g3,p);
 }
 
+
+// Differential oracle deliberately performs the complete original blend at
+// every internal pixel, bypassing logical-UI reuse and direct presentation.
+kernel void g2_compose_reference(constant G2Layers &layers [[buffer(0)]],
+    const device G2Line *lines [[buffer(1)]],device uchar4 *output [[buffer(2)]],
+    constant ComposeParameters &parameters [[buffer(3)]],texture2d<float,access::read> g3 [[texture(0)]],
+    uint2 p [[thread_position_in_grid]]) {
+    uint scale=parameters.scale;
+    if(p.x>=256*scale || p.y>=384*scale)return;
+    output[p.y*(256*scale)+p.x]=compose_pixel(layers,lines,parameters,g3,p);
+}
 
 struct PresentedVertex { float4 position [[position]];float2 uv; };
 vertex PresentedVertex present_vertex(uint id [[vertex_id]]) {
@@ -406,4 +445,16 @@ fragment float4 present_fragment(PresentedVertex in [[stage_in]],
     texture2d<float> image [[texture(0)]]) {
     constexpr sampler pixels(coord::normalized,address::clamp_to_edge,filter::nearest);
     return float4(image.sample(pixels,in.uv).rgb,1);
+}
+
+// Compose only the raster samples actually presented. Quantize to the same
+// internal pixel that nearest sampling of a materialized composite selected.
+// The 3D source still contains every high-resolution raster sample.
+fragment float4 present_composed_fragment(PresentedVertex in [[stage_in]],
+    constant G2Layers &layers [[buffer(0)]],const device G2Line *lines [[buffer(1)]],
+    const device uchar4 *native [[buffer(2)]],constant ComposeParameters &parameters [[buffer(3)]],
+    texture2d<float,access::read> g3 [[texture(0)]]) {
+    uint2 dimensions=uint2(256,384)*parameters.scale;
+    uint2 p=uint2(clamp(in.uv*float2(dimensions),float2(0),float2(dimensions-1)));
+    return float4(compose_display_pixel(layers,lines,native,parameters,g3,p))/255.0f;
 }

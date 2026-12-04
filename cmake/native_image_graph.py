@@ -80,15 +80,16 @@ def source_record(game, original):
     return dict(object=original, source=str(path.relative_to(game)), kind=kind)
 
 
-def source_records(game, originals, model_path=None):
+def source_records(game, originals, model_path=None, *, model=None):
     """Consume configure's source selection instead of probing three extensions.
 
     Synthetic fixtures without the production graph select their own sources
     once at their entry boundary. The public single-source query stays usable
     for configuration and standalone source-audit tools.
     """
-    if model_path is not None and model_path.is_file():
+    if model is None and model_path is not None and model_path.is_file():
         model=json.loads(model_path.read_text())
+    if model is not None:
         if model.get('source_root')==str(game):
             return [{key:record[key] for key in ('object','source','kind','candidates') if key in record}
                     for original in originals for record in [model['members'][original]]]

@@ -6,6 +6,7 @@ import re
 import argparse
 import copy
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import tempfile
 
 sys.path.insert(
@@ -14,6 +15,7 @@ sys.path.insert(
 )
 from closure import original_root_owners,declared_execution_members
 from image import compiler_catalog
+from abi_buffers import image_buffer
 
 LOWERER = BUILD = None
 
@@ -90,9 +92,9 @@ class LLVMReader(unittest.TestCase):
     def setUp(self):
         if LOWERER is None:
             self.skipTest('requires --lowerer and --build')
-        temp = tempfile.TemporaryDirectory(dir=BUILD, prefix='catalog-reader-')
-        self.addCleanup(temp.cleanup)
-        self.work = pathlib.Path(temp.name)
+        scope=fixture_workspace(BUILD,self)
+        self.work=pathlib.Path(scope.__enter__())
+        self.addCleanup(lambda:scope.__exit__(None,None,None))
         self.input = self.work/'input.ll'
         self.input.write_text('target datalayout = "e-p:32:32"\n'
                               'define i32 @entry() { ret i32 0 }\n')
@@ -102,8 +104,8 @@ class LLVMReader(unittest.TestCase):
 
     def lower(self, content, *options):
         path = self.work/'catalog.json'
-        path.write_text(content)
-        result = subprocess.run([str(LOWERER), str(self.input),
+        path.write_bytes(content) if isinstance(content,bytes) else path.write_text(content)
+        result = fixture_run([str(LOWERER), str(self.input),
             str(self.work/'output.ll'), '--image', str(path), *options],
             capture_output=True, text=True)
         return result
@@ -111,11 +113,28 @@ class LLVMReader(unittest.TestCase):
     def test_both_representations_emit_identical_ir(self):
         outputs = []
         for content in (json.dumps(self.catalog), compiler_catalog(self.catalog),
-                        compiler_catalog(self.catalog, direct_calls_only=True)):
+                        compiler_catalog(self.catalog, direct_calls_only=True),
+                        image_buffer(self.catalog),image_buffer(self.catalog,direct_calls_only=True)):
             result = self.lower(content)
             self.assertEqual(result.returncode, 0, result.stderr)
             outputs.append((self.work/'output.ll').read_bytes())
         self.assertTrue(all(output == outputs[0] for output in outputs))
+
+    def test_binary_reader_rejects_malformed_and_conflicting_catalogs(self):
+        wire=image_buffer(self.catalog)
+        import struct
+        variants=[wire[:7],wire[:-1],wire+b'junk',
+                  wire[:7]+struct.pack('<I',2)+wire[11:],
+                  wire[:11]+struct.pack('<I',0xffffffff)+wire[15:],
+                  image_buffer(dict(codes=[self.catalog['codes'][0],self.catalog['codes'][0]])),
+                  image_buffer(dict(codes=[dict(self.catalog['codes'][0],address=0)])),
+                  image_buffer(dict(codes=[dict(self.catalog['codes'][0],return_arguments=[9])]))]
+        for content in variants:
+            result=self.lower(content)
+            self.assertNotEqual(result.returncode,0,result.stderr)
+            self.assertIn('unsupported',result.stderr)
+        with self.assertRaises(ValueError):image_buffer(dict(codes=[dict(self.catalog['codes'][0],address=True)]))
+        with self.assertRaises(ValueError):image_buffer(dict(codes=[dict(self.catalog['codes'][0],overlay_owner=None)]))
 
     def test_direct_view_rejects_actual_indirect_call(self):
         self.input.write_text('target datalayout = "e-p:32:32"\n'
@@ -206,19 +225,19 @@ int main(int argc,char **argv){
                 source=self.work/(name+'.ll');output=self.work/(name+'.native.ll')
                 source.write_text('source_filename = "'+name+'.c"\ntarget datalayout = "e-p:32:32"\n'
                     'define i32 @'+name+'(ptr %fp,i32 %x){ %v=call i32 %fp(i32 %x)\nret i32 %v }\n')
-                r=subprocess.run([str(LOWERER),str(source),str(output),'--image',str(path),'--guest-externals',
+                r=fixture_run([str(LOWERER),str(source),str(output),'--image',str(path),'--guest-externals',
                     '--prefix','guest32_'],capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stderr);irs.append(output)
             for level in ('0','2'):
                 exe=self.work/('dispatch-'+str(shared)+'-O'+level)
-                r=subprocess.run(list(map(str,['clang','-O'+level,'-I'+str(root/'hardware_drivers'),
+                r=fixture_run(list(map(str,['clang','-O'+level,'-I'+str(root/'hardware_drivers'),
                     '-I'+str(root/'upstream/libntr/include'),
                     host,*runtime,*irs,'-o',exe])),capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stderr)
-                r=subprocess.run([str(exe)],capture_output=True,text=True)
+                r=fixture_run([str(exe)],capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stderr)
                 for case in ('unknown','signature','unloaded','arena'):
-                    r=subprocess.run([str(exe),case],capture_output=True,text=True)
+                    r=fixture_run([str(exe),case],capture_output=True,text=True)
                     self.assertNotEqual(r.returncode,0,case)
                     self.assertIn('unknown identity or incompatible indirect signature',r.stderr)
 

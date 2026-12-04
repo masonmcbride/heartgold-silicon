@@ -3,6 +3,7 @@ import sys
 import json
 import os
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import tempfile
 from pathlib import Path
 import unittest
@@ -24,16 +25,16 @@ class SymbolInventoryTests(unittest.TestCase):
         cache=(build/'CMakeCache.txt').read_text()
         objcopy=Path(next(line.split('=',1)[1] for line in cache.splitlines() if line.startswith('HG_ASSET_OBJCOPY:')))
         ar=objcopy.with_name('llvm-ar')
-        with tempfile.TemporaryDirectory(dir=build,prefix='archive ownership # ') as temp:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temp:
             work=Path(temp);archives={};references={}
             for i in range(3):
                 directory=work/f'provider {i}';directory.mkdir()
                 source=directory/'member.c';obj=directory/('long member name with spaces.o' if i==2 else 'native.o')
                 source.write_text(f'int owner_{i}(void){{return {i};}}\n')
-                subprocess.run(['clang','-c',str(source),'-o',str(obj)],check=True)
+                fixture_run(['clang','-c',str(source),'-o',str(obj)],check=True)
                 if i==1:obj.chmod(0o755)
                 reference=directory/'reference.a'
-                subprocess.run([str(ar),'rcsD',str(reference),str(obj)],check=True)
+                fixture_run([str(ar),'rcsD',str(reference),str(obj)],check=True)
                 archives[obj]=directory/'provider.a';references[obj]=reference
             read,_=object_symbol_reader(archives,LOWERER,work,set(),archives)
             for obj,archive in archives.items():
@@ -66,8 +67,7 @@ class SymbolInventoryTests(unittest.TestCase):
         if LOWERER is None:self.skipTest('requires the source-built LLVM inventory tool')
         from native_overlay_link import symbols, object_symbol_reader
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', root/'build'),
-                                         prefix='symbols: with spaces ') as temp:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temp:
             work = Path(temp)
             source = work/'member with spaces.c'
             obj = source.with_suffix('.o')
@@ -76,13 +76,13 @@ class SymbolInventoryTests(unittest.TestCase):
                 '__attribute__((visibility("hidden"))) int private_definition(void){return 2;}\n'
                 'static int local_definition(void){return 3;}\n'
                 'int strong_definition(void){return missing()+local_definition();}\n')
-            subprocess.run(['clang', '-c', str(source), '-o', str(obj)], check=True)
+            fixture_run(['clang', '-c', str(source), '-o', str(obj)], check=True)
             archive = work/'provider: with spaces.a'
-            subprocess.run(['ar', 'rcs', str(archive), str(obj)], check=True)
+            fixture_run(['ar', 'rcs', str(archive), str(obj)], check=True)
             dylib_source = work/'linked.c'
             dylib_source.write_text('extern int puts(const char *); int linked(void){return puts("test");}')
             dylib = work/'linked.dylib'
-            subprocess.run(['clang', '-dynamiclib', str(dylib_source), '-o', str(dylib)], check=True)
+            fixture_run(['clang', '-dynamiclib', str(dylib_source), '-o', str(dylib)], check=True)
             paths = [obj, archive, dylib]
             # Keep distinct artifact owners even when their bytes/symbols match.
             for i in range(33):
@@ -99,7 +99,7 @@ class SymbolInventoryTests(unittest.TestCase):
             self.assertNotIn('_private_definition', read(archive))
             self.assertIn('_missing', read(archive, True))
             for path in [archive, obj]:
-                single = subprocess.run(['nm', '-gU', str(path)], capture_output=True,
+                single = fixture_run(['nm', '-gU', str(path)], capture_output=True,
                                         text=True, check=True).stdout
                 rows = lambda lines: [line.split()[-2:] for line in lines
                                       if len(line.split()) >= 3 and
@@ -149,7 +149,7 @@ class ResidentContractsTests(unittest.TestCase):
     def test_resident_code_uses_main_interface_and_original_logical_owner(self):
         from native_overlay_link import generate_contracts
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', root/'build')) as temporary:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temporary:
             work = Path(temporary)
             resident = work/'resident.a'
             sdk = work/'sdk.a'
@@ -162,12 +162,13 @@ class ResidentContractsTests(unittest.TestCase):
                 path = work/(name+'.c')
                 obj = path.with_suffix('.o')
                 path.write_text(source)
-                subprocess.run(['clang', '-arch', 'arm64', '-c', str(path), '-o', str(obj)], check=True)
-                subprocess.run(['ar', 'rcs', str(archive), str(obj)], check=True)
+                fixture_run(['clang', '-arch', 'arm64', '-c', str(path), '-o', str(obj)], check=True)
+                fixture_run(['ar', 'rcs', str(archive), str(obj)], check=True,
+                            env=dict(os.environ,ZERO_AR_DATE='1'))
             partial = work/'partial.c'
             partial.write_text('extern int callback(void), mic(void); int partial(void){return callback()+mic();}')
             partial_object = partial.with_suffix('.o')
-            subprocess.run(['clang', '-arch', 'arm64', '-c', str(partial), '-o', str(partial_object)], check=True)
+            fixture_run(['clang', '-arch', 'arm64', '-c', str(partial), '-o', str(partial_object)], check=True)
             out = work/'contracts'
             exports = out/'exports.txt'
             generate_contracts([resident, sdk], [consumer], out, exports_path=exports,
@@ -193,7 +194,7 @@ class ResidentContractsTests(unittest.TestCase):
             entry = work/'main.c'
             entry.write_text('int main(void){return 0;}')
             executable = work/'program'
-            subprocess.run(['clang', '-arch', 'arm64', str(entry), str(resident), str(sdk),
+            fixture_run(['clang', '-arch', 'arm64', str(entry), str(resident), str(sdk),
                             '-Wl,-dead_strip',
                             '-Wl,-exported_symbols_list,'+str(exports),
                             '-o', str(executable)], check=True)

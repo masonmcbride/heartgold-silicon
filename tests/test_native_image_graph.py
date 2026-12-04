@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import os
@@ -17,7 +18,7 @@ class GraphTests(unittest.TestCase):
     def test_prepared_source_records_do_not_probe_extensions(self):
         from unittest.mock import patch
         from native_image_graph import source_records
-        with tempfile.TemporaryDirectory() as name:
+        with fixture_workspace(ROOT/'build/game',self) as name:
             game=Path(name);index=game/'source-records.json'
             record=dict(object='src/sample.o',source='src/sample.c',kind='C')
             index.write_text(json.dumps(dict(source_root=str(game),members={'src/sample.o':record})))
@@ -59,7 +60,7 @@ class GraphTests(unittest.TestCase):
     def test_empty_classification_rejects_missing_independent_evidence(self):
         game=ROOT/'upstream/pokeheartgold'
         images=parse_manifest(game/'main.lsf')
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build')) as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             copy=Path(directory)
             for relative in ('global.inc','heartgold.us/main.sha1','soulsilver.us/main.sha1'):
                 target=copy/relative
@@ -117,7 +118,7 @@ class GraphTests(unittest.TestCase):
         self.assertTrue(any('1848' in r['reason'] for r in blocked))
 
     def test_report_uses_existing_objects_and_does_not_invent_missing_imports(self):
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build')) as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             base=Path(directory);game=base/'source checkout';build=base/'binary directory'
             (game/'src').mkdir(parents=True);build.mkdir()
             (game/'main.lsf').write_text('Static main\n{\n}\nOverlay OVY_0\n{\nAfter main\nObject src/a.o\n}\nOverlay OVY_1\n{\nAfter main\nObject src/b.o\n}\n')
@@ -127,7 +128,7 @@ class GraphTests(unittest.TestCase):
             for name in ('a','b'):
                 source=game/f'src/{name}.c';obj=build/f'{name}.o'
                 args=['clang','-arch','arm64','-c',str(source),'-o',str(obj)]
-                subprocess.run(args,check=True,capture_output=True)
+                fixture_run(args,check=True,capture_output=True)
                 commands.append(dict(file=str(source),directory=str(build),arguments=args))
             (build/'compile_commands.json').write_text(json.dumps(commands))
             link=build/'CMakeFiles/heartgold.dir/link.txt';link.parent.mkdir(parents=True)
@@ -135,7 +136,7 @@ class GraphTests(unittest.TestCase):
             old=build/'native-graph/link-failures/image_1.log';old.parent.mkdir(parents=True)
             old.write_text('Undefined symbols for architecture arm64:\n  "_old", referenced from:\n')
             image=build/'native-overlays/libheartgold_image_1.dylib';image.parent.mkdir()
-            subprocess.run(['clang','-arch','arm64','-dynamiclib',str(build/'b.o'),'-o',str(image)],
+            fixture_run(['clang','-arch','arm64','-dynamiclib',str(build/'b.o'),'-o',str(image)],
                            check=True,capture_output=True)
             report(game,build,build/'report')
             first=json.loads((build/'report/graph.json').read_text())
@@ -152,7 +153,7 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(second['images']['OVY_1']['imports'],[])
 
     def test_configuration_is_deterministic_in_empty_binary_directory(self):
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build')) as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             out=Path(directory)/'binary directory'/'native-graph'
             configure(ROOT/'upstream/pokeheartgold',out)
             before={p.name:(p.read_bytes(),p.stat().st_mtime_ns) for p in out.iterdir()}

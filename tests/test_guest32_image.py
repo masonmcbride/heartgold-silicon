@@ -4,6 +4,7 @@ The coverage gate is separately authoritative: this test never labels the
 incomplete image complete, nor links a partial OVY_0 provider interface.
 """
 import argparse
+import atexit
 import copy
 import hashlib
 import json
@@ -15,6 +16,8 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
 from native_data_ir import parse,raw_layout,integer
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 def check_argument_liveness():
     sys.path.insert(0,str(ROOT/'compiler/guest32'))
@@ -58,10 +61,12 @@ def main():
     out=build/'guest32-image-tests';out.mkdir(parents=True,exist_ok=True)
     tool=a.lowerer.resolve();llvm=a.llvm_bin.resolve();clang=llvm/'clang'
     game=ROOT/'upstream/pokeheartgold';commands=[]
+    tools=snapshot_tools([str(clang),str(tool)])
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
     def run(args,ok=True):
-        r=subprocess.run(list(map(str,args)),capture_output=True,text=True)
-        commands.append(dict(command=list(map(str,args)),returncode=r.returncode,stdout=r.stdout,stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        r=compile_step(args,tools) if ok is True else None
+        if r is None:r=subprocess.run(list(map(str,args)),capture_output=True,text=True)
+        commands.append(dict(command=list(map(str,args)),returncode=r.returncode,cache_hit=getattr(r,'cache_hit',False),stdout=r.stdout,stderr=r.stderr))
         if ok is not None:assert (r.returncode==0)==ok,r.stdout+r.stderr
         return r.stdout+r.stderr
     if not (image/'coverage.json').exists():

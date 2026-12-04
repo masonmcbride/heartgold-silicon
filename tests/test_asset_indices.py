@@ -1,8 +1,11 @@
 """Check real original archive/index outputs, manifest drift and a clean consumer."""
 import argparse
 import fnmatch
+import fcntl
+import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -180,25 +183,53 @@ class AssetIndices(unittest.TestCase):
                 native.asset_types('zukan-enc-template', original, template)
 
     def test_clean_build_generates_before_consumer(self):
-        # A fresh parent project uses the real recipes and compiles all generated headers.
-        # No prior build outputs are copied or referenced by the consumer.
-        with tempfile.TemporaryDirectory(prefix='index dependencies ', dir=BUILD) as directory:
-            directory = Path(directory)
+        # Keep the configured graph and host tools, but remove every generated
+        # resource and consumer object. Every run still tests real production
+        # recipes producing fresh headers before a freshly compiled consumer.
+        directory = BUILD / 'asset-index-clean-fixture'
+        directory.mkdir(exist_ok=True)
+        with (directory / 'lock').open('w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
             headers = [relative + '.naix' for relative in manifest.ARCHIVES]
             headers.append('application/zukanlist/zkn_data/zukan_enc.naix')
-            (directory / 'consumer.c').write_text(''.join('#include "' + h + '"\n' for h in headers) + 'int main(void) { return 0; }\n')
-            (directory / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.20)
+            consumer = ''.join('#include "' + h + '"\n' for h in headers) + 'int main(void) { return 0; }\n'
+            project = '''cmake_minimum_required(VERSION 3.20)
 project(IndexDependencyCheck C CXX)
 add_subdirectory("''' + ROOT.as_posix() + '''" heartgold)
 add_executable(index_consumer consumer.c)
 target_include_directories(index_consumer PRIVATE "${CMAKE_BINARY_DIR}/heartgold/generated/files")
 add_dependencies(index_consumer heartgold_overlay_index_assets)
-''')
+'''
+            for name, content in [('consumer.c', consumer), ('CMakeLists.txt', project)]:
+                path = directory / name
+                if not path.exists() or path.read_text() != content:
+                    path.write_text(content)
+            # Reconfigure from scratch when the production toolchain/context
+            # changes. CMake/Ninja track ordinary recipe/source changes itself.
+            context = hashlib.sha256((BUILD/'CMakeCache.txt').read_bytes() +
+                json.dumps({k: os.environ.get(k) for k in ('SDKROOT','PATH','CC','CXX')},
+                           sort_keys=True).encode()).hexdigest()
+            stamp = directory / 'context'
+            if not stamp.exists() or stamp.read_text() != context:
+                shutil.rmtree(directory / 'out', ignore_errors=True)
+            outputs = directory / 'out/heartgold/generated/files'
+            if outputs.exists():
+                for path in outputs.rglob('*'):
+                    # .narcorder/.narcignore are configuration inputs, not
+                    # generated resources; preserve the configured metadata.
+                    if path.is_file() and not path.name.startswith('.'):
+                        path.unlink()
+            for name in ('index_consumer', 'CMakeFiles/index_consumer.dir/consumer.c.o'):
+                (directory / 'out' / name).unlink(missing_ok=True)
             log = BUILD / 'asset-index-clean-build.log'
             with log.open('w') as output:
-                for command in ([ 'cmake', '-S', str(directory), '-B', str(directory / 'out'), '-G', 'Ninja' ],
-                                [ 'cmake', '--build', str(directory / 'out'), '--target', 'index_consumer', '-j8' ]):
+                commands = []
+                if not (directory / 'out/CMakeCache.txt').is_file():
+                    commands.append(['cmake', '-S', str(directory), '-B', str(directory / 'out'), '-G', 'Ninja'])
+                commands.append(['cmake', '--build', str(directory / 'out'), '--target', 'index_consumer', '-j8'])
+                for command in commands:
                     subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, check=True)
+            stamp.write_text(context)
             self.assertEqual(len(re.findall(r'Generating [^\n]*zukan_hw_data_gold\.narc,', log.read_text())), 1)
             for relative in manifest.ARCHIVES:
                 plan=manifest.plan(GAME,relative)

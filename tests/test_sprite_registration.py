@@ -5,12 +5,14 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+from fixture_state import run as fixture_run, session as fixture_session
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build', type=Path, required=True)
 build = p.parse_args().build.resolve()
 work = build / 'sprite-registration-test'
 work.mkdir(parents=True, exist_ok=True)
+fixture_session(build,'test_sprite_registration',work)
 entries = json.loads((build / 'compile_commands.json').read_text())
 
 def arguments(entry):
@@ -48,7 +50,7 @@ for enabled in (True, False):
     output = work / ('production.ll' if enabled else 'without-asserts.ll')
     cmd = [args[0], *flags, *([] if enabled else ['-UPM_KEEP_ASSERTS']),
            '-O0', '-S', '-emit-llvm', entry['file'], '-o', str(output)]
-    subprocess.run(cmd, cwd=entry['directory'], check=True, capture_output=True, text=True)
+    fixture_run(cmd, cwd=entry['directory'], check=True, capture_output=True, text=True)
     ir = output.read_text()
     for batch, single in pairs.items():
         body = re.search(r'^define[^\n]*@' + batch + r'\(.*?^}', ir, re.M | re.S)

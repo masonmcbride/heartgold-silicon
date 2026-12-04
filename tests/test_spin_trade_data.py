@@ -2,6 +2,7 @@
 from pathlib import Path
 import struct
 import subprocess
+from fixture_state import run as fixture_run
 import sys
 import unittest
 import test_shared_provider_native as provider
@@ -21,7 +22,7 @@ class DataTests(unittest.TestCase):
             blocks=assembly.recipe(game,original)
             source=self.work/(Path(original).stem+'.S');source.write_text(assembly.emit_reviewed(blocks))
             obj=source.with_suffix('.o')
-            subprocess.run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
+            fixture_run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
             self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
             if original=='asm/spin_trade_data.o':
                 old_sections,labels,_=raw_layout(parse(game/'asm/spin_trade_data.s'))

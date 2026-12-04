@@ -31,6 +31,9 @@ success does not establish gameplay correctness. See the
 [Build optimization](docs/BUILD_CONTROLLABLE_WORK.md) ·
 [Local network support](docs/GLOBAL_TERMINAL_NATIVE.md)
 
+Bluetooth or USB DualSense controllers can connect while the game is running.
+[Pairing and controls](docs/BUILD.md#dualsense-controller).
+
 The optimization direction: prepare shared data once, give it compact identities,
 and pass it through the build without rediscovering or reconstructing it.
 

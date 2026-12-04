@@ -22,12 +22,36 @@ static const void *image_anchor(int id)
 
 int HG_PrepareGameOverlays(void);
 
+/* These images are dyld-resident for the process lifetime. Cache image
+ * metadata, while still validating every individual binding slot. */
+static int image_info(int id, Dl_info *info)
+{
+    static struct { int id; Dl_info info; int ready; } cache[] = {
+        { -1, {0}, 0 },
+#define HG_NATIVE_OVERLAY(id) { id, {0}, 0 },
+#include "registry.inc"
+#undef HG_NATIVE_OVERLAY
+    };
+    for (unsigned i = 0; i < sizeof(cache) / sizeof(cache[0]); ++i) {
+        if (cache[i].id != id) continue;
+        if (!cache[i].ready) {
+            const void *anchor = id == -1 ? (const void *)&HG_PrepareGameOverlays : image_anchor(id);
+            if (!anchor || !dladdr(anchor, &cache[i].info)) return 0;
+            cache[i].ready = 1;
+        }
+        *info = cache[i].info;
+        return 1;
+    }
+    return 0;
+}
+
+
 static int check_binding(int importer, uintptr_t offset, const char *name, int provider, uintptr_t addend)
 {
     Dl_info source, expected, actual;
     uintptr_t slot = 0;
     void *resolved = dlsym(RTLD_DEFAULT, name);
-    if (!resolved || !dladdr(image_anchor(importer), &source)) goto fail;
+    if (!resolved || !image_info(importer, &source)) goto fail;
     /* Read dyld's actual GOT/data slot, not merely its import permission or
      * dlsym's global lookup. Dylibs use the default zero preferred TEXT base. */
     memcpy(&slot, (const char *)source.dli_fbase + offset, sizeof(slot));
@@ -84,8 +108,7 @@ static int check_binding(int importer, uintptr_t offset, const char *name, int p
         if (strcmp(base, expected_name) != 0)
             goto fail;
     } else if (provider != -2) {
-        const void *anchor = provider == -1 ? (const void *)&HG_PrepareGameOverlays : image_anchor(provider);
-        if (!anchor || !dladdr(anchor, &expected) || !dladdr(resolved, &actual) ||
+        if (!image_info(provider, &expected) || !dladdr(resolved, &actual) ||
             expected.dli_fbase != actual.dli_fbase) goto fail;
     }
     return 1;

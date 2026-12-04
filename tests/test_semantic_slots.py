@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from fixture_state import run as fixture_run, session as fixture_session
 import re
 import shlex
 import subprocess
@@ -54,6 +55,7 @@ a = p.parse_args()
 build = a.build.resolve()
 out = build / 'semantic-slot-tests'
 out.mkdir(parents=True, exist_ok=True)
+fixture_session(build,'test_semantic_slots',out)
 lowerer = a.lowerer.resolve()
 production = json.loads((build / 'semantic-slots/plan.json').read_text())
 db = json.loads((build / 'compile_commands.json').read_text())
@@ -133,7 +135,7 @@ else:
 db = json.loads((build / 'compile_commands.json').read_text())
 
 def run(command):
-    r = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+    r = fixture_run(list(map(str, command)), capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(' '.join(map(str, command)) + '\n' + r.stdout + r.stderr)
     return r.stdout

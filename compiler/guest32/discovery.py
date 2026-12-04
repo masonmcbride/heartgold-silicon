@@ -134,10 +134,10 @@ def discover(record, source, cache, destination, clang, lowerer, flags,
     return record
 
 
-def prepare_lower(source_ir, cache, lowerer, abi, image, native, tools, inputs):
+def prepare_lower(source_ir, cache, lowerer, abi, image, native, tools, inputs, extra_args=()):
     from incremental import prepare
     return prepare(list(map(str,[lowerer,source_ir,cache/'native.ll','--abi',abi,
-        '--native-ir',native,'--image',image,'--guest-externals','--prefix','guest32_'])),
+        '--native-ir',native,'--image',image,'--guest-externals','--prefix','guest32_',*extra_args])),
         [cache/'native.ll'],inputs=[source_ir,abi,native,image],
         tool_snapshot=tools[str(lowerer)],input_snapshot=inputs)
 
@@ -152,7 +152,7 @@ def prepare_object(cache, clang, tools, inputs, extra_inputs=()):
 def publish_object(member, cache, destination, result, observe):
     observe(member,'codegen',result)
     (destination/'object.log').write_text(result.stdout+result.stderr)
-    if not result.returncode:
+    if not result.returncode and Path(cache)!=Path(destination):
         for file in ('abi.json','native.ll','native.o'):
             copy_artifact(cache/file,destination/file)
     return dict(member=member,compiled=not result.returncode,reason=result.stderr)
@@ -224,7 +224,7 @@ def compile_backends(jobs, workspace, lowerer, clang, tools, inputs, observe, *,
     pending=[]
     for job in jobs:
         result=prepare_lower(job['source_ir'],job['cache'],lowerer,job['abi'],
-            job['image'],job['native'],tools,inputs)
+            job['image'],job['native'],tools,inputs,job.get('extra_args',()))
         if isinstance(result,Pending):pending.append((job,result))
         else:
             observe(job['member'],'lower',result)

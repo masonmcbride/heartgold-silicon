@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "evidence_inputs": {"lib/NitroSystem/src/g2d_load.c": "b407d09b3d091d24d1d98f0ae831cc49e1a3d204c49f820b67db394d11ac9a15"},
+  "fusion_evidence": "The original character and BG-character unpackers both find CHAR, return FALSE with a null output when missing, and add the same record-relative pRawData offset. Existing retained getters decode that format into native fields. Fusion excludes every raw owner observer; returned or stored ownership needs its own closed graph proof.",
+  "allocations": [
+    {"function": "Heap_Alloc", "size_argument": 1, "minimum_alignment": 4},
+    {"function": "Heap_AllocAtEnd", "size_argument": 1, "minimum_alignment": 4}
+  ],
+  "owners": [{
+    "source": "src/bg_window.c",
+    "source_sha256": "6178416960681f9926ad5459ea31e8e1a52f9eb796aa8650ad4e86d47eeb8cab",
+    "events": [
+      {"function": "InitBgFromTemplateEx", "effect": "conditional-acquire", "owner_argument": 0, "key_argument": 1, "domain": "bg-tilemap", "premise": "tilemap storage exists only when the template bufferSize is nonzero"},
+      {"function": "FreeBgTilemapBuffer", "effect": "destroy", "owner_argument": 0, "key_argument": 1, "domain": "bg-tilemap", "cancel_before_destroy": {"type": "struct.BgConfig", "mask_field": 2, "release": "Heap_Free"}},
+      {"function": "ScheduleBgTilemapBufferTransfer", "effect": "schedule", "owner_argument": 0, "key_argument": 1, "domain": "bg-tilemap"},
+      {"function": "DoScheduledBgGpuUpdates", "effect": "execute", "owner_argument": 0, "domain": "bg-tilemap"}
+    ]
+  }],
+  "fusion_owners": [{"source": "src/gf_gfx_loader.c", "source_sha256": "221f321a6c86a3f2e3e8a30f9305597c5942e6b51b48d30748c0a6877a70ec07"}],
+  "fusions": [
+    {"unpack": "NNS_G2dGetUnpackedCharacterData", "load": "GfGfxLoader_LoadFromOpenNarc", "get": "GfGfxLoader_GetCharDataFromOpenNarc", "release": "Heap_Free", "arguments": [0,1,2,"output",3], "require_zero_arguments": [4]},
+    {"unpack": "NNS_G2dGetUnpackedBGCharacterData", "load": "GfGfxLoader_LoadFromOpenNarc", "get": "GfGfxLoader_GetCharDataFromOpenNarc", "release": "Heap_Free", "arguments": [0,1,2,"output",3], "require_zero_arguments": [4]},
+    {"unpack": "NNS_G2dGetUnpackedCharacterData", "load": "GfGfxLoader_LoadFromNarc", "get": "GfGfxLoader_GetCharData", "release": "Heap_Free", "arguments": [0,1,2,"output",3], "require_zero_arguments": [4]},
+    {"unpack": "NNS_G2dGetUnpackedBGCharacterData", "load": "GfGfxLoader_LoadFromNarc", "get": "GfGfxLoader_GetCharData", "release": "Heap_Free", "arguments": [0,1,2,"output",3], "require_zero_arguments": [4]},
+    {"unpack": "NNS_G2dGetUnpackedPaletteData", "load": "GfGfxLoader_LoadFromOpenNarc", "get": "GfGfxLoader_GetPlttDataFromOpenNarc", "release": "Heap_Free", "arguments": [0,1,"output",3], "require_zero_arguments": [2,4]},
+    {"unpack": "NNS_G2dGetUnpackedPaletteData", "load": "GfGfxLoader_LoadFromNarc", "get": "GfGfxLoader_GetPlttData", "release": "Heap_Free", "arguments": [0,1,"output",3], "require_zero_arguments": [2,4]}
+  ],
+  "observations": [
+    {"function": "NNS_G2dGetUnpackedCharacterData", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NCGR"},
+    {"function": "NNS_G2dGetUnpackedBGCharacterData", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NCGR"},
+    {"function": "NNS_G2dGetUnpackedPaletteData", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NCLR"},
+    {"function": "NNS_G2dGetUnpackedCellBank", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NCER"},
+    {"function": "NNS_G2dGetUnpackedAnimBank", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NANR"},
+    {"function": "NNS_G2dGetUnpackedMCAnimBank", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NMAR"},
+    {"function": "NNS_G2dGetUnpackedMultiCellBank", "effect": "external-view", "owner_argument": 0, "domain": "serialized-NMCR"}
+  ]
+}

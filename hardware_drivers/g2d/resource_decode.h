@@ -49,7 +49,35 @@ static inline bool hg_nclr_decode(const void *bytes, size_t length, HG_NCLR_View
     const unsigned char *payload=hg_g2d_block(bytes,length,"RLCN","TTLP",&size);
     if (!payload || size<16) return false;
     size_t offset=hg_nclr_u32(payload+12), raw=hg_nclr_u32(payload+8);
-    if (offset<16 || offset>size || raw>size-offset || (offset&1) || (raw&1)) return false;
+    if (offset<16 || offset>size || (offset&1) || (raw&1))
+        return false;
+
+    // NCLR compressed palette resources distinguish declared palette
+    // capacity from the physically stored palette entries.
+    if (raw > size-offset) {
+        size_t cmpSize = 0;
+        const unsigned char *cmp =
+            hg_g2d_block(bytes,length,"RLCN","PMCP",&cmpSize);
+
+        if (!cmp || cmpSize < 8)
+            return false;
+
+        const size_t count = hg_nclr_u16(cmp);
+        const size_t tableOffset = hg_nclr_u32(cmp+4);
+        const uint32_t format = hg_nclr_u32(payload);
+        const size_t paletteBytes =
+            format == 3 ? 32 : format == 4 ? 512 : 0;
+
+        if (!paletteBytes || !count ||
+            tableOffset < 8 || (tableOffset & 1) ||
+            tableOffset > cmpSize ||
+            count > (cmpSize-tableOffset)/2 ||
+            count > (size-offset)/paletteBytes ||
+            count > raw/paletteBytes)
+            return false;
+
+        raw = count * paletteBytes;
+    }
     out->format=hg_nclr_u32(payload);out->extended=hg_nclr_u32(payload+4);
     out->size=(uint32_t)raw;out->colors=payload+offset;return true;
 }

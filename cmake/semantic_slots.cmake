@@ -49,6 +49,11 @@ add_custom_command(OUTPUT "${hg_slot_dir}/complete.stamp"
         "${PROJECT_BINARY_DIR}/guest32-compiler/codegen-inputs.json"
         ${hg_slot_sources}
         "${PROJECT_SOURCE_DIR}/compiler/guest32/semantic_slot_lifetimes.json"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/native_tables.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/native_resource_contracts.json"
+        "${PROJECT_SOURCE_DIR}/cmake/data/native_data_layouts.json"
+        "${PROJECT_SOURCE_DIR}/cmake/native_data_layouts.py"
+        "${PROJECT_SOURCE_DIR}/cmake/native_data_ir.py"
         heartgold_native_headers heartgold_overlay_native_sources
         fx_constants ${heartgold_compile_asset_targets}
     DEPFILE "${hg_slot_dir}/census.d"
@@ -72,6 +77,10 @@ add_test(NAME semantic_pointer_slots COMMAND "${Python3_EXECUTABLE}" -B
     --lowerer $<TARGET_FILE:guest32-lower> --llvm-bin "${guest32_tools}")
 heartgold_test_fixture(semantic_slots_production heartgold_main heartgold_overlay_12 heartgold_image_1)
 set_tests_properties(semantic_pointer_slots PROPERTIES FIXTURES_REQUIRED semantic_slots_production)
+add_test(NAME native_semantic_rules COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_native_semantics.py" --build "${PROJECT_BINARY_DIR}"
+    --lowerer $<TARGET_FILE:guest32-lower> --llvm-bin "${guest32_tools}")
+set_tests_properties(native_semantic_rules PROPERTIES FIXTURES_REQUIRED semantic_slots_production)
 add_test(NAME native_codegen_dependencies COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_native_codegen_dependencies.py" --build "${PROJECT_BINARY_DIR}"
     --lowerer $<TARGET_FILE:guest32-lower>)

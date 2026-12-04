@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import unittest
@@ -33,10 +34,10 @@ class SocketStorage(unittest.TestCase):
         self.assertEqual(region['native_size'],128)
         selected=[b for b in blocks['OVY_0'] if b['symbol'] in region['native_aliases']]
         self.assertEqual(len(selected),6)
-        with tempfile.TemporaryDirectory(dir=build) as temp:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temp:
             work=Path(temp)
             def run(args):
-                r=subprocess.run(list(map(str,args)),capture_output=True,text=True)
+                r=fixture_run(list(map(str,args)),capture_output=True,text=True)
                 self.assertEqual(r.returncode,0,r.stdout+r.stderr)
             assembly=work/'storage.S';assembly.write_text(emit_reviewed(selected))
             obj=work/'storage.o';run(['clang','-c',assembly,'-o',obj]);validate_object(obj,selected)

@@ -5,6 +5,7 @@ production provider. The AC ABI rejection regression remains separate.
 """
 import re
 import subprocess
+from fixture_state import run as fixture_run
 import unittest
 from unittest.mock import patch
 
@@ -26,7 +27,7 @@ class NativeExtentTests(unittest.TestCase):
         source = self.work / 'status.S'
         source.write_text(native.adapt(relative, text, GAME))
         obj = self.work / 'status.o'
-        subprocess.run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)],
+        fixture_run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)],
                        check=True, capture_output=True)
         result = validate_object(obj, blocks)
         self.assertTrue(result['validated'])
@@ -118,7 +119,7 @@ int main(void){
             self.assertEqual(actual, expected)
             source = self.work / (relative.rsplit('/', 1)[1])
             source.write_text(actual)
-            r = subprocess.run([*self.flags, '-Werror=incompatible-function-pointer-types',
+            r = fixture_run([*self.flags, '-Werror=incompatible-function-pointer-types',
                                 '-c', str(source), '-o', str(source.with_suffix('.o'))],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -302,7 +303,7 @@ int main(void) {
                 source.write_text(native.adapt(relative, (GAME / relative).read_text(), GAME))
                 for source in (source, ROOT / 'hardware_drivers/wireless/dwc_common_state.c'):
                     obj = self.work / (source.stem + '.o')
-                    result = subprocess.run([*self.flags, '-fsanitize=address,undefined',
+                    result = fixture_run([*self.flags, '-fsanitize=address,undefined',
                                              '-fno-sanitize-recover=all', '-c', str(source),
                                              '-o', str(obj)], capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)

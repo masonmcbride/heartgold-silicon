@@ -5,11 +5,14 @@
 ./build.sh --verbose
 ```
 
-Use Apple Silicon macOS with Homebrew, Git and Xcode Command Line Tools installed.
+Use Apple Silicon macOS with Homebrew, Git and Xcode with its Metal compiler
+and library linker installed.
 The entrypoint selects LLVM 23 for C/C++, Apple's Objective-C++/Metal tools,
 Ninja, CMake 3.30+, PNG and ZLIB. It bootstraps uv and managed CPython 3.12.12
 under `build/game/bootstrap`; generators need no pip packages.
-Repository tools use uv with the pinned, managed CPython 3.12.12.
+Repository tools use uv with the pinned, managed CPython 3.12.12. Xcode's Metal
+compiler and library linker compile the renderer shaders during the build;
+the executable embeds that library and does not compile Metal source at launch.
 
 ## Build contract
 
@@ -26,6 +29,30 @@ The final program is `build/game/heartgold`. A passing build establishes the
 checked compiler/runtime contracts; it does not establish complete gameplay.
 Current runtime limits and observed fixes are in the
 [runtime ledger](NATIVE_RUNTIME_PATTERNS.md).
+
+Force every test to execute when measuring the harness:
+
+```sh
+HEARTGOLD_FULL_TESTS=1 ./build.sh
+```
+
+Tests reuse content-checked compiled fixtures and asset-tool configuration.
+Executables, sanitizer checks and expected failures still run. Clearing
+`build/game` also clears those fixtures, so report cold and warm runs separately.
+An unchanged build may reuse the previous complete test result; its timing is
+not a fresh suite measurement.
+
+Tests share a worker budget based on the CPU count, including declared internal
+worker pools. Required fixture and producer dependencies still apply.
+`CTEST_PARALLEL_LEVEL=0` starts every dependency-ready test at once; a positive
+value sets an explicit budget. Total time follows the longest dependency chain
+under the available CPU and memory capacity.
+
+`heartgold_test_state`, included in the normal build, prepares shared native
+fixtures under `build/game/test-state`. Its input snapshot reuses unchanged
+compiler/library/header fingerprints. Consumer tests run assertions and sanitizer
+binaries afresh, reject stale positive fixtures, and rerun deliberate compiler
+rejections. O0/O2 and sanitizer variants retain separate compiled artifacts.
 
 ## Run your story save
 
@@ -124,6 +151,28 @@ in both banks, repairs checksums, and preserves menu unlock state and all other
 save data. Already redeemed Pokemon remain in your party or PC. Invalid saves
 are rejected before writing. Only the migrated native save layout is supported.
 
+## DualSense controller
+
+Pair once in macOS **System Settings → Bluetooth**: with the controller off and
+USB unplugged, hold **Create + PS** until its light bar flashes, then connect
+**DualSense Wireless Controller**. See [Sony's pairing guide](https://www.playstation.com/en-us/support/hardware/pair-dualsense-controller-bluetooth/).
+
+The game detects controllers already connected at launch and controllers connected
+later. After pairing, press **PS** to reconnect, then focus the HeartGold window.
+Disconnecting or turning the controller off releases its inputs; reconnecting
+does not require restarting the game. USB controllers work through the same path.
+
+| DualSense | DS input |
+| --- | --- |
+| D-pad / left stick | Movement |
+| Cross / Circle | A (confirm) / B (back, run) |
+| Triangle / Square | X (menu) / Y (registered item) |
+| L1 / R1 | L / R |
+| Options / Create | Start / Select |
+
+Keyboard and mouse/touch controls remain available. The left stick has a dead
+zone; controller inputs are ignored while the game window is unfocused.
+
 ## Source ownership
 
 `CMakeLists.txt` records repository URLs and exact revisions. HeartGold stays
@@ -157,6 +206,7 @@ file/path discovery, description parsing, dependency reconstruction, overlapping
 hashes and intermediate publication. Prepare one authoritative snapshot and reuse
 compact shared data. Compiler time and orchestration time need separate accounting.
 
-The latest folder reorganization has matching outputs for eight SDK adapter
-variants. A complete build rerun remains pending; the earlier 136-test pass
-predates that reorganization.
+The folder reorganization and shared lowering-catalog snapshot pass all 136
+maintained tests. Eight SDK adapter variants and all 595 replayed production
+lowering outputs match their previous bytes. Runtime gameplay was not exercised
+by that build. Measurement details are in the optimization ledger.

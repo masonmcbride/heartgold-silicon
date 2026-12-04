@@ -12,15 +12,15 @@ import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
 from native_data_ir import parse,raw_layout
-from incremental import run as compile_command, snapshot_tools
+from incremental import prepare as prepare_command, Pending, snapshot_tools
 
 
-def compile_step(command, tools):
+def compile_step(command, tools, *, execute=True, deadline=None):
     """Reuse successful fixture compilation, never execution or rejection checks."""
     command=list(map(str,command));tool=command[0]
     if tool not in tools:
         return None
-    if Path(tool).name=='clang':
+    if Path(tool).name in ('clang','clang++','cc'):
         if '-o' not in command:
             return None
         output=Path(command[command.index('-o')+1]);depfile=None
@@ -32,17 +32,30 @@ def compile_step(command, tools):
             while i<len(command):
                 arg=command[i]
                 if arg=='-o':i+=2;continue
+                if arg in ('-include','-imacros','-isysroot','-I','-iquote','-isystem','-ivfsoverlay'):
+                    compile_flags.extend(command[i:i+2]);i+=2;continue
                 if arg not in sources and not Path(arg).is_file() and arg!='-dynamiclib' and not arg.startswith('-Wl,'):
                     compile_flags.append(arg)
                 i+=1
             for source in sources:
                 obj=output.with_name(output.name+'.'+hashlib.sha256(source.encode()).hexdigest()[:16]+'.o')
-                result=compile_step([tool,*compile_flags,'-c',source,'-o',str(obj)],tools)
+                result=compile_step([tool,*compile_flags,'-c',source,'-o',str(obj)],tools,execute=execute,deadline=deadline)
+                if isinstance(result,Pending):return result
                 if result.returncode:return result
                 command=[str(obj) if arg==source else arg for arg in command]
+            if sources:
+                # Explicit source languages must not make the linker parse
+                # the newly compiled Mach-O objects as C/C++ source text.
+                linked=[];i=0
+                while i<len(command):
+                    if command[i]=='-x':i+=2;continue
+                    linked.append(command[i]);i+=1
+                command=linked
         if any(Path(x).suffix in ('.c','.cpp') for x in command):
             depfile=Path(str(output)+'.d')
             command += ['-MD','-MF',str(depfile)]
+    elif Path(tool).name in ('llvm-extract','llvm-link'):
+        output=Path(command[command.index('-o')+1]);depfile=None
     else:
         if '--diagnose' in command:
             output=Path(command[command.index('--diagnose')+1])
@@ -50,7 +63,18 @@ def compile_step(command, tools):
             output=Path(command[2])
         depfile=None
     inputs=[Path(x) for x in command[1:] if Path(x) not in (output,depfile) and Path(x).is_file()]
-    return compile_command(command,[output],inputs,depfile,tool_snapshot=tools[tool])
+    virtual_files={}
+    for i,arg in enumerate(command[:-1]):
+        if arg!='-ivfsoverlay':continue
+        overlay=json.loads(Path(command[i+1]).read_text())
+        def files(rows,parent=Path('/')):
+            for row in rows:
+                name=parent/row['name']
+                if 'external-contents' in row:virtual_files[str(name)]=row['external-contents']
+                files(row.get('contents',[]),name)
+        files(overlay['roots'])
+    result=prepare_command(command,[output],inputs,depfile,tool_snapshot=tools[tool],virtual_files=virtual_files)
+    return result.execute(timeout=max(0,deadline-time.monotonic()) if deadline is not None else None) if execute and isinstance(result,Pending) else result
 
 
 def main():

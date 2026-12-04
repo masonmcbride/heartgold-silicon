@@ -21,20 +21,23 @@ def finish(stage):
  closure_args.out=out;closure_args.reuse_discovery=True;closure_args.discover_only=False
  for name in ('game','build','llvm_bin','lowerer','codegen','image_root'):
   setattr(closure_args,name,getattr(closure_args,name).resolve())
- build_closure(closure_args)
+ snapshot=build_closure(closure_args)
  checkpoint("main_provider_closure")
- run([*py,driver/'data.py','--game',a.game,'--out',out/'data','--llvm-bin',a.llvm_bin,'--owner','main',*[x for m in ('lib/MSL_C/asm/MSL_Common_ctype.o','lib/MSL_C/asm/MSL_Common_errno.o','lib/asm/wifi_data.o','lib/asm/wifi_bss.o') for x in ('--member',m)]])
+ from data import main as build_data
+ build_data(list(map(str,['--game',a.game,'--out',out/'data','--llvm-bin',a.llvm_bin,'--owner','main',*[x for m in ('lib/MSL_C/asm/MSL_Common_ctype.o','lib/MSL_C/asm/MSL_Common_errno.o','lib/asm/wifi_data.o','lib/asm/wifi_bss.o') for x in ('--member',m)]])),snapshot=snapshot)
  (out/'shared.json').write_bytes((out/'catalog.json').read_bytes())
  checkpoint("main_data")
  from image import build_overlays
- build_overlays(a.game,a.build,out,a.llvm_bin,a.lowerer,out/'catalog.json')
+ overlays=build_overlays(a.game,a.build,out,a.llvm_bin,a.lowerer,out/'catalog.json',snapshot=snapshot)
  checkpoint("overlay_frontend_lowering_codegen_archives")
- run([*py,ROOT/'cmake/guest32_closure.py','--build',a.build,'--compiler',a.compiler,'--lowerer',a.lowerer,'--image-root',out,'--out',out/'links',*[x for m in ('providers.json','data/providers.json','runtime-providers.json') for x in ('--provider-manifest',out/m)]])
+ from guest32_closure import main as link_images
+ link_images(list(map(str,['--build',a.build,'--compiler',a.compiler,'--lowerer',a.lowerer,'--image-root',out,'--out',out/'links',*[x for m in ('providers.json','data/providers.json','runtime-providers.json') for x in ('--provider-manifest',out/m)]])),snapshot=snapshot,overlays=overlays)
  checkpoint("global_links")
  for ident in (0,38):
   result=json.loads((out/f'links/OVY_{ident}-global.json').read_text())
   if result['returncode'] or result['unresolved']:raise SystemExit('Original image link incomplete: OVY_'+str(ident))
-  run([*py,ROOT/'cmake/native_overlay_preflight.py','--otool','/usr/bin/otool',out/f'links/OVY_{ident}-global.dylib'])
+  from native_overlay_preflight import validate as validate_overlay
+  validate_overlay(out/f'links/OVY_{ident}-global.dylib')
  # Verify actual Mach-O imports against emitted original-provider evidence.
  registry=json.loads((out/'links/contracts/provider-registry.json').read_text())
  exports={row['native_exported_identity']:row for row in registry['definitions']}

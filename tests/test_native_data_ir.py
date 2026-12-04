@@ -8,6 +8,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
 from native_data_ir import parse, raw_layout, native_blocks
 from native_assembly_data import reviewed_layout, emit_reviewed, validate_object
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 
 
 class DataIRTests(unittest.TestCase):
@@ -36,9 +37,10 @@ class DataIRTests(unittest.TestCase):
             with self.assertRaises(ValueError):integer(expr)
 
     def source(self, text):
-        directory=tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',Path(__file__).resolve().parents[1]/'build'))
-        self.addCleanup(directory.cleanup)
-        path=Path(directory.name)/'original.s';path.write_text(text)
+        scope=fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self)
+        directory=scope.__enter__()
+        self.addCleanup(lambda:scope.__exit__(None,None,None))
+        path=Path(directory)/'original.s';path.write_text(text)
         return path
 
     def test_migrated_layouts_match_pre_refactor_objects(self):
@@ -70,7 +72,7 @@ class DataIRTests(unittest.TestCase):
                 blocks=recipe(root/'upstream/pokeheartgold',original)
                 native=self.source(emit_reviewed(blocks)).with_suffix('.S')
                 native.write_text(emit_reviewed(blocks));obj=native.with_suffix('.o')
-                subprocess.run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
+                fixture_run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
                 self.assertTrue(validate_object(obj,blocks)['validated'])
                 if original.endswith('pokewalker_ir_bss.o'):
                     self.assertEqual([sum(len(v) for k,v in b['native_items']) for b in blocks],[80,8,132])
@@ -97,7 +99,7 @@ class DataIRTests(unittest.TestCase):
         p=self.source('.public r\n.data\nr:\n.word external\n')
         b=native_blocks(p,{'r':dict(kind='native_pointer_array',expected_entries=1)})
         native=p.with_suffix('.S');obj=p.with_suffix('.o');native.write_text(emit_reviewed(b))
-        subprocess.run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
+        fixture_run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
         data,sections,symbols=read_object(obj)
         section=next(x for x in sections if x['nreloc'])
         missing=copy.deepcopy(sections)
@@ -128,7 +130,7 @@ class DataIRTests(unittest.TestCase):
         spec=dict(kind='native_pointer_array',expected_entries=2,pointer_addends={'0':4,'4':-8})
         b=native_blocks(p,{'r':spec})
         native=p.with_suffix('.S');obj=p.with_suffix('.o');native.write_text(emit_reviewed(b))
-        subprocess.run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
+        fixture_run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
         self.assertTrue(validate_object(obj,b)['validated'])
         del spec['pointer_addends']
         with self.assertRaises(ValueError):native_blocks(p,{'r':spec})
@@ -156,9 +158,9 @@ class DataIRTests(unittest.TestCase):
                 if args[i] in ('-c',entry['file']):i+=1;continue
                 filtered.append(args[i]);i+=1
             source=Path(entry['file']).read_text()+'\n'+''.join(abi_assertions(n) for n in names)
-            result=subprocess.run(filtered+['-fsyntax-only','-x','c','-'],input=source,text=True,capture_output=True,cwd=entry['directory'])
+            result=fixture_run(filtered+['-fsyntax-only','-x','c','-'],input=source,text=True,capture_output=True,cwd=entry['directory'])
             self.assertEqual(result.returncode,0,result.stderr)
-            result=subprocess.run(filtered+['-fsyntax-only','-x','c','-'],input=source+'\n_Static_assert(sizeof(void*)==4,"wrong ABI");',text=True,capture_output=True,cwd=entry['directory'])
+            result=fixture_run(filtered+['-fsyntax-only','-x','c','-'],input=source+'\n_Static_assert(sizeof(void*)==4,"wrong ABI");',text=True,capture_output=True,cwd=entry['directory'])
             self.assertNotEqual(result.returncode,0)
 
     def test_original_dwc_members_parse_and_unsafe_layouts_remain_blocked(self):
@@ -205,7 +207,7 @@ class DataIRTests(unittest.TestCase):
         self.assertEqual(layout['__data']['data'],bytes(8)+bytes([7])+bytes(15))
         self.assertEqual(layout['__data']['relocations'],{0:'_callback'})
         obj=p.with_suffix('.o');native=p.with_suffix('.S');native.write_text(emit_reviewed(blocks))
-        subprocess.run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
+        fixture_run(['clang','-arch','arm64','-c',str(native),'-o',str(obj)],check=True,capture_output=True)
         self.assertTrue(validate_object(obj,blocks)['validated'])
 
     def test_strict_failure_context(self):

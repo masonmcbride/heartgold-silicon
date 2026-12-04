@@ -4,6 +4,7 @@ Standalone optional compiler milestone; no probe objects enter game inventories.
 Requires LLVM 23 (llvm-config on PATH or --llvm-config). All output is in --build.
 """
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -14,6 +15,8 @@ import shutil
 import statistics
 import subprocess
 import time
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,14 +32,16 @@ def main():
     out = a.build.resolve()/'guest32'
     out.mkdir(parents=True, exist_ok=True)
     commands = []
+    tools = {}
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
 
     def run(args, expected=0):
         args = list(map(str, args))
         t = time.perf_counter()
-        r = subprocess.run(args, text=True, capture_output=True)
+        r = compile_step(args, tools) if expected == 0 else None
+        if r is None:r = subprocess.run(args, text=True, capture_output=True)
         commands.append(dict(command=args, seconds=time.perf_counter()-t,
-                             returncode=r.returncode, stdout=r.stdout, stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(commands, indent=2)+'\n')
+                             returncode=r.returncode, cache_hit=getattr(r,'cache_hit',False),stdout=r.stdout, stderr=r.stderr))
         if expected is not None and r.returncode != expected:
             raise AssertionError(f'{shlex.join(args)}\n{r.stdout}{r.stderr}')
         return r.stdout+r.stderr
@@ -49,6 +54,7 @@ def main():
     if not a.lowerer:
         flags = shlex.split(config('--cxxflags', '--ldflags', '--libs', 'core', 'irreader', 'transformutils', 'analysis'))
         run([bindir/'clang++', ROOT/'compiler/guest32/lower.cpp', '-O2', '-o', tool, *flags])
+    tools.update(snapshot_tools([str(clang),str(tool)]))
     game = ROOT/'upstream/pokeheartgold'
     header = (game/'lib/include/dwc/match_internal.h').read_text()
     original = (game/'lib/NitroDWC/src/match_browse.c').read_text()

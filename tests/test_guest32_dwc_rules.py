@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, session as fixture_session
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,7 @@ def main():
     b, llvm, lowerer = a.build.resolve(), a.llvm_bin.resolve(), a.lowerer.resolve()
     out = b/'dwc-rule-tests'
     out.mkdir(parents=True, exist_ok=True)
+    fixture_session(b,'test_guest32_dwc_rules',out)
     game = ROOT/'upstream/pokeheartgold'
     catalog_path = b/'provider-closure170/catalog.json'
     catalog = json.loads(catalog_path.read_text())
@@ -35,7 +37,7 @@ def main():
 
     def run(args):
         args = list(map(str, args))
-        r = subprocess.run(args, capture_output=True, text=True, timeout=120)
+        r = fixture_run(args, capture_output=True, text=True, timeout=120)
         commands.append(dict(command=args, code=r.returncode, stdout=r.stdout, stderr=r.stderr))
         (out/'commands.json').write_text(json.dumps(commands, indent=2)+'\n')
         assert r.returncode == 0, r.stdout+r.stderr

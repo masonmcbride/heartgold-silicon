@@ -1,0 +1,23 @@
+{
+  "method": "LLDB monotonic host timings; copied runtime inputs, render scale 4, capture disabled; not cold OS caches",
+  "runs": {
+    "baseline": {
+      "prepare_entry_ms": 580.117667,
+      "prepare_ms": 375.37666599999994,
+      "runtime_entry_ms": 959.5616670000002,
+      "first_frame_ms": 4553.107542000001
+    },
+    "after-first": {
+      "prepare_entry_ms": 557.3056250000002,
+      "prepare_ms": 194.000792,
+      "runtime_entry_ms": 755.588417,
+      "first_frame_ms": 2472.50675
+    },
+    "after-repeat": {
+      "prepare_entry_ms": 578.8881660000001,
+      "prepare_ms": 186.93908299999995,
+      "runtime_entry_ms": 769.251833,
+      "first_frame_ms": 2299.895958
+    }
+  }
+}

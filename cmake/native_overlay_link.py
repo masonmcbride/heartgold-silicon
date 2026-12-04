@@ -4,6 +4,7 @@ No undefined dynamic lookup fallback: only emitted providers may be imported.
 The final executable linker must still satisfy the complete dependency closure.
 """
 import argparse
+from collections import Counter
 from pathlib import Path
 import subprocess
 import json
@@ -74,10 +75,12 @@ def write_if_changed(path, text):
 
 def interface(path, install_name, exports):
     """Text-only ld64 interface. Contains no executable placeholder code/data."""
-    write_if_changed(path, '--- !tapi-tbd\ntbd-version: 4\n'
+    text=('--- !tapi-tbd\ntbd-version: 4\n'
         'targets: [ arm64-macos ]\ninstall-name: ' + json.dumps(install_name) +
         '\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ ' +
         ', '.join(json.dumps(s) for s in sorted(exports)) + ' ]\n...\n')
+    write_if_changed(path,text)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def archive_id(path):
@@ -129,9 +132,10 @@ def generate_contracts(main_paths, overlay_paths, out, nm='nm', executable_name=
     if set(resident_roots) - resident_available:
         raise ValueError('Resident root has no emitted definition: ' +
                          str(sorted(set(resident_roots) - resident_available)))
+    definition_counts=Counter(symbol for names in main_definitions.values() for symbol in names)
     for p in main_paths:
         if resolved[p] in resident_owners:
-            competing = set().union(*(v for q, v in main_definitions.items() if q != p)) & main_definitions[p]
+            competing = {symbol for symbol in main_definitions[p] if definition_counts[symbol]>1}
             if competing:
                 raise ValueError('Competing resident providers: ' + str(sorted(competing)))
     identity = lambda path: identities[str(path)] if identities is not None else archive_id(path)
@@ -143,10 +147,10 @@ def generate_contracts(main_paths, overlay_paths, out, nm='nm', executable_name=
         if overlap: raise ValueError('Competing strong providers: ' + str(sorted(overlap)))
         providers.update({s: ident for s in names})
     interfaces = {-1: out/'interfaces/main.tbd'}
-    interface(interfaces[-1], '@executable_path/' + executable_name, main)
+    published_hashes={interfaces[-1]:interface(interfaces[-1], '@executable_path/' + executable_name, main)}
     for ident, names in sorted(definitions.items()):
         interfaces[ident] = out/f'interfaces/image_{ident}.tbd'
-        interface(interfaces[ident], f'@rpath/libheartgold_image_{ident}.dylib',
+        published_hashes[interfaces[ident]]=interface(interfaces[ident], f'@rpath/libheartgold_image_{ident}.dylib',
                   names)
     owner = lambda ident: image_names.get(ident, str(ident)) if image_names else str(ident)
     records = [row(p,s,'main')
@@ -171,14 +175,16 @@ def generate_contracts(main_paths, overlay_paths, out, nm='nm', executable_name=
         dependencies = sorted({providers[s] for s in required if s in providers})
         # Unknown imports are deliberately left to ld64 (including libSystem).
         # No -U, flat namespace, dynamic lookup or partial-image fallback.
-        write_if_changed(out/f'image_{ident}.rsp',
-                         ''.join(json.dumps(str(interfaces[d])) + '\n' for d in dependencies))
+        response=out/f'image_{ident}.rsp'
+        response_text=''.join(json.dumps(str(interfaces[d])) + '\n' for d in dependencies)
+        write_if_changed(response,response_text)
+        published_hashes[response]=hashlib.sha256(response_text.encode()).hexdigest()
         # ld64 reads these interfaces through the response file. Publish their
         # content identities from this same global ownership decision so CMake
         # need not reconstruct providers or depend on every image's interface.
         link_inputs = [out/f'image_{ident}.rsp', *(interfaces[d] for d in dependencies)]
         write_if_changed(out/f'image_{ident}.link.json', json.dumps(
-            {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in link_inputs},
+            {str(p): published_hashes[p] for p in link_inputs},
             sort_keys=True, indent=2)+'\n')
     if imports_path: write_if_changed(imports_path, '# Explicit interfaces are in image_<id>.rsp\n')
     if exports_path:

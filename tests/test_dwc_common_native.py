@@ -7,6 +7,7 @@ original translation unit, with real allocation callbacks and SDK MI copies.
 import json
 from pathlib import Path
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace, load_json
 import sys
 import unittest
 
@@ -68,7 +69,7 @@ _Static_assert(offsetof(InitParam,powerMode)==offsetof(NetStartParams,one), "pow
 _Static_assert(offsetof(InitParam,profileSel)==offsetof(NetStartParams,unk_0A), "profile ABI");
 _Static_assert(offsetof(InitParam,skipNetCheck)==offsetof(NetStartParams,unk_0A)+1, "netcheck ABI");
 ''')
-        r = subprocess.run([*self.flags, '-c', str(code), '-o', str(self.work / 'layout.o')],
+        r = fixture_run([*self.flags, '-c', str(code), '-o', str(self.work / 'layout.o')],
                            cwd=self.build, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         # The global registry's complete native archives must not own any of
@@ -95,14 +96,14 @@ _Static_assert(offsetof(InitParam,skipNetCheck)==offsetof(NetStartParams,unk_0A)
                 objects = []
                 for path in [source, ROOT / 'hardware_drivers/wireless/dwc_common_state.c']:
                     obj = self.work / (path.stem + '.o')
-                    r = subprocess.run([*flags, '-c', str(path), '-o', str(obj)], cwd=self.build, capture_output=True, text=True)
+                    r = fixture_run([*flags, '-c', str(path), '-o', str(obj)], cwd=self.build, capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stderr)
                     objects.append(obj)
                 state_symbols = subprocess.check_output(['nm', '-gU', str(objects[-1])], text=True)
                 for symbol in ['gDwcNetError', 'gDwcNetAllocator', 'gDwcNetConnection', 'gDwcNasLoginWork']:
                     self.assertEqual(sum(line.endswith(' _' + symbol) for line in state_symbols.splitlines()), 1)
                 dylib = self.work / 'libdwc_common.dylib'
-                r = subprocess.run([*flags, '-dynamiclib', *map(str, objects),
+                r = fixture_run([*flags, '-dynamiclib', *map(str, objects),
                     str(self.build / 'libntr/libntr_mi.a'),
                     str(self.build / 'libntr/libntr_sim_state.a'),
                     '-lc++',
@@ -116,9 +117,9 @@ _Static_assert(offsetof(InitParam,skipNetCheck)==offsetof(NetStartParams,unk_0A)
                 test = self.work / 'execute.c'
                 test.write_text(CODE)
                 exe = self.work / 'execute'
-                r = subprocess.run([*flags, str(test), str(dylib), '-o', str(exe)], cwd=self.build, capture_output=True, text=True)
+                r = fixture_run([*flags, str(test), str(dylib), '-o', str(exe)], cwd=self.build, capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stderr)
-                r = subprocess.run([str(exe)], capture_output=True, text=True)
+                r = fixture_run([str(exe)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 results.append({'optimization': opt, 'sanitized': sanitized, 'result': r.stdout.strip()})
         out = self.build / 'dwc-common-native'

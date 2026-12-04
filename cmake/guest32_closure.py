@@ -10,10 +10,10 @@ import subprocess
 from native_overlay_link import generate_contracts,interface,object_symbol_reader
 
 
-def hardware_identities(game, codes):
+def hardware_identities(game, codes, manifest=None):
     """Check current consumer ABI against pinned, main-owned SDK definitions."""
     from native_image_graph import parse_manifest
-    manifest = parse_manifest(game / 'main.lsf')
+    if manifest is None:manifest = parse_manifest(game / 'main.lsf')
     original_root = game / 'lib/NitroSDK/src/os'
     hardware_contract={
         'os_system.c':(
@@ -49,13 +49,13 @@ def hardware_identities(game, codes):
     return required
 
 
-def main():
+def main(argv=None, *, snapshot=None, overlays=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--build',type=Path,required=True);p.add_argument('--compiler',required=True)
     p.add_argument('--image-root',type=Path,help='Jointly planned image directories named OVY_<id>')
     p.add_argument('--out',type=Path);p.add_argument('--lowerer',type=Path,required=True)
     p.add_argument('--diagnostic-stages',action='store_true',help='Reproduce the historical incomplete-provider link experiments')
     p.add_argument('--provider-manifest',type=Path,action='append',default=[],help='Additional source-owned guest providers for measured link experiments')
-    a=p.parse_args();b=a.build.resolve();out=(a.out or b/'guest32-closure').resolve();out.mkdir(parents=True,exist_ok=True)
+    a=p.parse_args(argv);b=a.build.resolve();out=(a.out or b/'guest32-closure').resolve();out.mkdir(parents=True,exist_ok=True)
     native_registry=json.loads((b/'native-overlays/provider-registry.json').read_text())
     native_paths=sorted({Path(d['artifact']) for d in native_registry['definitions'] if d['image_owner']=='main' and d['abi_representation']=='native-arm64'})
     account=b/'guest32-account/provider.a';crc=b/'guest32-crc/provider.a'
@@ -63,9 +63,9 @@ def main():
     std=b/'guest32-std/provider.a'
     archives=[(a.image_root/f'OVY_{i}' if a.image_root else b/f'guest32-ovy{i}-image')/f'libheartgold_overlay_{i}.a' for i in (0,38)]
     archives=[path.resolve() for path in archives]
-    image_catalogs={archive:json.loads((archive.parent/'image.json').read_text()) for archive in archives}
+    image_catalogs={archive:overlays[ident]['catalog'] if overlays is not None else json.loads((archive.parent/'image.json').read_text()) for ident,archive in zip((0,38),archives)}
     if a.image_root:
-        shared=json.loads((a.image_root/'shared.json').read_text())
+        shared=snapshot['catalog'] if snapshot is not None else json.loads((a.image_root/'shared.json').read_text())
         for ident,archive in zip((0,38),archives):
             c=image_catalogs[archive]
             assert c['codes']==shared['codes'] and c['static_end']==shared['static_end']
@@ -83,7 +83,7 @@ def main():
     game = Path(__file__).resolve().parents[1] / 'upstream/pokeheartgold'
     codes = [f for archive in archives
              for f in image_catalogs[archive]['codes']]
-    required = hardware_identities(game, codes)
+    required = hardware_identities(game, codes,snapshot['manifest'] if snapshot is not None else None)
     common=[str(b/'libheartgold_guest32_runtime.a'),str(b/'libheartgold_guest32_scalar_bridges.a'),str(b/'libheartgold_guest32_libc_memory.a')]
     native_interface=out/'native-main.tbd'
     manifests=[b/'guest32-account/providers.json',b/'guest32-crc/providers.json',b/'guest32-std/providers.json',b/'guest32-mi/providers.json'];catalogs=[]
@@ -96,7 +96,7 @@ def main():
             additional.append(Path(family['archive']).resolve())
     runtime.sort(key=lambda path: 'thread-entry' in path)
     runtime.extend(str(archive.resolve()) for archive in hardware)
-    coverages={archive:json.loads((archive.parent/'coverage.json').read_text()) for archive in archives}
+    coverages={archive:overlays[ident]['coverage'] if overlays is not None else json.loads((archive.parent/'coverage.json').read_text()) for ident,archive in zip((0,38),archives)}
     scan_paths=[*native_paths,account,crc,mi,std,*hardware,*archives,*additional,
                 *map(Path,common),*map(Path,runtime)]
     scan_paths.extend(archive.parent/m['object']/'native.o'

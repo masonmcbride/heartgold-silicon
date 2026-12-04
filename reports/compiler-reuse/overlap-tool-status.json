@@ -1,0 +1,19 @@
+{
+  "status": "matcher implemented; cross-game census awaiting original Bowser module bytes",
+  "tool": "tools/ds_function_overlap.py",
+  "tests": "tests/test_ds_function_overlap.py",
+  "validated": [
+    "LLVM ARM instruction decoding",
+    "consistent r4-r11 renaming",
+    "argument registers, flags, offsets and dependencies remain distinct",
+    "exact and normalized coverage counted separately",
+    "ambiguous duplicate matches retained",
+    "out-of-bounds and overlapping extents rejected"
+  ],
+  "not_validated": [
+    "whole-game overlap count",
+    "native substitution safety",
+    "function boundary recovery",
+    "automatic ROM extraction/decompression"
+  ]
+}

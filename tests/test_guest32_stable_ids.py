@@ -4,7 +4,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'cmake'), str(ROOT/'compiler/guest32')]
 from code_ids import candidate, allocate
-from shared import plan
+from shared import plan, extend
 
 
 def fn(owner, name):
@@ -42,6 +42,25 @@ class StableIDs(unittest.TestCase):
                 self.old['images'][name]['c_globals'],
                 extended['images'][name]['c_globals']
             )
+
+    def test_borrowed_extension_matches_independent_plan_without_mutating_inputs(self):
+        original=image('c',0x02003000)
+        before=copy.deepcopy(self.old);request=copy.deepcopy(original)
+        independent=extend(self.old,'OVY_44',original)
+        borrowed=extend(self.old,'OVY_44',original,borrow_base=True)
+        self.assertEqual(borrowed,independent)
+        self.assertEqual(self.old,before)
+        self.assertEqual(original,request)
+        self.assertIsNot(borrowed['globals'],self.old['globals'])
+        self.assertIsNot(borrowed['images'],self.old['images'])
+        self.assertIsNot(borrowed['register_edges'],self.old['register_edges'])
+        inherited={f['key']:f for f in borrowed['codes']}
+        for row in self.old['codes']:
+            self.assertIs(inherited[row['key']],row)
+        borrowed['globals']['extra']={'offset':0,'size':1}
+        borrowed['images']['extra']={}
+        borrowed['register_edges'].append({'extra':1})
+        self.assertEqual(self.old,before)
 
     def test_independent_clean_plans_stable(self):
         third={'OVY_44':image('c',0x02003000),**self.catalogs}

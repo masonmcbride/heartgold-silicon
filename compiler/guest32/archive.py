@@ -8,16 +8,16 @@ import subprocess
 import tempfile
 
 
-def main():
+def main(argv=None, *, coverage=None):
     p = argparse.ArgumentParser()
     p.add_argument("--coverage", type=Path, required=True)
     p.add_argument("--image-dir", type=Path, required=True)
     p.add_argument("--archive", type=Path, required=True)
     p.add_argument("--ar", required=True)
     p.add_argument("--image-name", required=True)
-    a = p.parse_args()
+    a = p.parse_args(argv)
 
-    d = json.loads(a.coverage.read_text())
+    d = coverage if coverage is not None else json.loads(a.coverage.read_text())
     summary = d["summary"]
 
     if d["image"]["name"] != a.image_name:
@@ -65,7 +65,15 @@ def main():
 
         for i, obj in enumerate(objects):
             target = temp / f"member_{i:03d}.o"
-            shutil.copyfile(obj, target)
+            # Archive reads immutable completed objects. Give ar unique member
+            # names without publishing another copy of every object's bytes.
+            try:
+                os.link(obj, target)
+            except OSError as error:
+                import errno
+                if error.errno != errno.EXDEV:
+                    raise
+                shutil.copyfile(obj, target)
             staged.append(target)
 
         archive = temp / "image.a"

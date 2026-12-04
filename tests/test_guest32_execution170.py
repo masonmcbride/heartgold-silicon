@@ -1,19 +1,25 @@
 """Original crypto and original OS worker/queue execution with genuine providers."""
-import argparse,hashlib,json,re,subprocess,sys
+import argparse,atexit,hashlib,json,re,subprocess,sys,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
 from frontend import flags
 from runtime_contracts import apply, dispatcher
 from native_sources import guest32_frontend,write_if_changed
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  for n in ('build','llvm-bin','lowerer'):p.add_argument('--'+n,type=Path,required=True)
  a=p.parse_args();b=a.build.resolve();llvm=a.llvm_bin.resolve();lowerer=a.lowerer.resolve();game=ROOT/'upstream/pokeheartgold';out=b/'guest32-execution170';out.mkdir(exist_ok=True);commands=[]
+ tools=snapshot_tools([str(llvm/'clang'),str(lowerer)])
+ atexit.register(lambda:(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
  def run(args):
-  r=subprocess.run(list(map(str,args)),capture_output=True,text=True,timeout=60);commands.append(dict(command=list(map(str,args)),returncode=r.returncode,stdout=r.stdout,stderr=r.stderr));(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n');assert r.returncode==0,r.stdout+r.stderr;return r.stdout
+  started=time.monotonic();r=compile_step(args,tools)
+  if r is None:r=subprocess.run(list(map(str,args)),capture_output=True,text=True,timeout=60)
+  commands.append(dict(command=list(map(str,args)),returncode=r.returncode,cache_hit=getattr(r,'cache_hit',False),elapsed_seconds=time.monotonic()-started,stdout=r.stdout,stderr=r.stderr));assert r.returncode==0,r.stdout+r.stderr;return r.stdout
  vfs=[]
  for relative in ('lib/include/nitro/os/context.h','lib/include/nitro/os/thread.h','lib/src/nitrocrypto_rc4_fast.c',
                   'lib/NitroSDK/src/os/os_alarm_before_handler.c','lib/NitroSDK/src/os/os_alarm_after_handler.c'):

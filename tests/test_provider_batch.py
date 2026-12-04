@@ -60,6 +60,9 @@ class ProviderBatch(unittest.TestCase):
                 verify_tools(tools);verify_tools(inputs,kind='batch input')
                 return {(m,s):hit for m,s,hit in events}
             first=build('first');self.assertFalse(any(first.values()))
+            batch_report=json.loads((root/'lower-report.json').read_text())
+            self.assertEqual(batch_report['catalog_loads'],1)
+            self.assertGreaterEqual(batch_report['catalog_prepare_seconds'],0)
             for job in jobs:
                 self.assertEqual((job['cache']/'single.ll').read_bytes(),(job['cache']/'native.ll').read_bytes())
                 self.assertEqual((job['cache']/'single.log').read_bytes(),(job['destination']/'lower.log').read_bytes())

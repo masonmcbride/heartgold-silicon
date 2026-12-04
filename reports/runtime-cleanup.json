@@ -1,0 +1,40 @@
+{
+  "cutoff_ns": 1796101660937253000,
+  "deleted": [
+    {
+      "path": "local-runtime/source-cartridge.nds.sav.backup-1796100485589327000",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/music-debug/story.nds.sav",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/heartgold_wifi_unlock_native_crc_fixed.nds.sav",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/pre-falkner-reset-20261130-011249.nds.sav",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/casesignal-plaza.nds.sav",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/crash-debug/story.nds.sav",
+      "bytes": 524288
+    },
+    {
+      "path": "local-runtime/recovery.tar.gz",
+      "bytes": 60805
+    }
+  ],
+  "protected_sha256": {
+    "local-runtime/source-cartridge.nds.sav": "91ddda1e0c7d2b88c399ad6076ce413d7f442b2d1cce17ea4cd979045c739caf",
+    "local-runtime/source-cartridge.nds": "864fe9e974b2132bd14f66bec51732f523a14de1fcaa3809d61bcd9cf654a17f",
+    "local-runtime/runtime-firmware.bin": "5834a17d12e48a98c0f2c2e94fa310d74c320695e9719e9099e753d410c903d2",
+    "local-runtime/wvr_plaza_firmware.bin": "e10447f6d4c1e27485ad1be8e6c10ccdef3dc4bc92b039f9d4eff078bb175376"
+  },
+  "historical_archives": "awaiting scope clarification"
+}

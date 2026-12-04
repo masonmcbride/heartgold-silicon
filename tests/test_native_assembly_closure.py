@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,8 @@ GAME = ROOT / 'upstream/pokeheartgold'
 sys.path.insert(0, str(ROOT / 'cmake'))
 import native_assembly_data as assembly
 from native_data_ir import parse, raw_layout, native_blocks
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 MEMBERS = (
     'pokeathlon_course_data', 'pokeathlon_event_data',
@@ -54,15 +57,22 @@ class ClosureDataTests(unittest.TestCase):
             native_blocks(source, layout)
 
     def test_original_members_emit_and_validate(self):
-        directory = self.work()
+        directory = Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR', ROOT / 'build/game')) / 'closure-assembly-fixtures'
+        directory.mkdir(exist_ok=True)
+        compiler = shutil.which('clang')
+        self.assertIsNotNone(compiler)
+        tools = snapshot_tools([compiler])
         for member in MEMBERS:
             with self.subTest(member=member):
                 original = 'asm/' + member + '.o'
                 blocks = assembly.recipe(GAME, original)
                 source = directory / (member + '.S')
                 obj = source.with_suffix('.o')
-                source.write_text(assembly.emit_reviewed(blocks))
-                subprocess.run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True)
+                text = assembly.emit_reviewed(blocks)
+                if not source.exists() or source.read_text() != text:
+                    source.write_text(text)
+                result = compile_step([compiler, '-arch', 'arm64', '-c', str(source), '-o', str(obj)], tools)
+                self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(assembly.validate_object(obj, blocks)['validated'])
 
     def test_numeric_pokeathlon_tables_retain_all_original_bytes(self):

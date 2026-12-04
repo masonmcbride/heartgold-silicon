@@ -332,3 +332,299 @@ catalog plus three derived-file rereads. Same-data replay: **150 ms to 51 ms**,
 with identical compiler-view output hashes. The canonical validation build
 passed all **136 CTests**. Evidence: `logs/controllable-steps/catalog-replay.json`
 and `catalog-validation-build.txt` under `build/game`.
+
+## Shared ownership snapshot: first consumer migration
+
+The lowering batch now loads and validates each distinct image catalog once,
+then shares the immutable ownership, registration and signature data across all
+workers. Job slots point directly to their prepared image. Signature descriptions
+contain no LLVM pointers; workers materialize types inside their own LLVMContext.
+Entry-filtered and native-boundary jobs retain private views so they cannot mutate
+another job's ownership data. Standalone lowering keeps its file-based interface.
+
+Same-input replay of 595 production jobs, eight workers, two 4.2 MiB catalogs:
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Catalog loads | 16 | 2 |
+| Batch wall time, one replay each | 1.765 s | 1.308 s |
+| Catalog handling inside jobs, summed worker time | 1.586 s | 0.015 s |
+
+The shared preparation is measured separately as `catalog_prepare_seconds` in the
+new batch report; it is included in batch wall time. These are warm filesystem
+replays, not cold-build totals. All 595 output hashes match. Reports and hashes
+are in `build/game/logs/shared-catalog/`. The ABI declaration must be refreshed
+from verified diagnoses when compiler recipes change; changing its expected
+hashes alone is insufficient evidence.
+
+The complete build is not yet backed by one shared graph. The boundaries below
+identify the remaining integration work; “already shared” means within that
+subsystem, not across independent processes.
+
+| Build boundary | Existing representation and reconstruction | Next migration |
+| --- | --- | --- |
+| Bootstrap and configure | `build.sh`, `native_image_graph.py:parse_manifest/ownership/configure`: source membership and selected source records; CMake still has its own graph | Keep initial selection authoritative; share its IDs with later phases. Tool provisioning is separate from graph work. |
+| Source/asset preparation | `native_source_batch.py`, `assets/asset_manifest.py`, assembly batches: declared jobs, per-batch dependencies and receipts | Reuse snapshot file IDs and fingerprints; retain actual transformations and codecs. |
+| Native ABI census | `compiler/guest32/semantic_slots.py:census`: command rows, shared-header fingerprints, approvals and serialized analysis plan | Consume prepared command/dependency IDs; consolidate approval publication. |
+| Guest ABI and storage planning | `provider_abi.py:load`, `shared.py:plan`, `closure.py:build_in_workspace`, `image.py`: declarations, definitions, argument dependencies, placements and catalog projections | Build one shared semantic index; preserve per-image ownership and conflicting-definition checks. |
+| Guest lowering | `image.h`, `lower_batch.h`: now one immutable catalog snapshot per batch; ABI buffers already shared | Extend IDs across batches; avoid serializing consumer projections where equivalent. |
+| Native compilation and archives | Object launcher plus Clang/codegen; LLVM types and modules remain worker-local | Feed prepared inputs directly; do not confuse orchestration savings with compiler execution. |
+| Overlay/provider link contracts | `native_overlay_link.py:generate_contracts`, `native_provider_registry.py:registry`, `guest32_closure.py`: emitted symbols, definitions and imports; registry already uses indexed resolution templates | Share emitted-symbol evidence and registry IDs across consumers. Actual emitted symbols must still be checked. |
+| Bindings and final validation | `native_overlay_bindings.py:generate`, `guest32_state.py`, `native_dynamic_closure.py`: actual Mach-O fixups, state ownership and dependency closure | Reuse verified bulk inventories; preserve checks of actual linked output. |
+| Transactional publication | `publication.py:publish/relocate`, `finish_cache.py`: declared output index, copied artifacts, text rebasing and receipt verification | Keep stable artifact identities through publication; remove intermediate copies where ownership permits. |
+| Tests and proof publication | `test_proofs.py` plus CTest fixtures: independent checks and bulk fingerprints | Reuse identities within the proof transaction; retain independent correctness checks. |
+
+The fixed-point edge scan in `image.py:private_inline_plan` now uses an adjacency
+index and work queue: each rejected identity is queued once, giving O(V+E)
+propagation. A 4,000-node reverse-chain stress case fell from 307.7 ms to 1.76 ms;
+this is not a measurement of its production critical-path contribution. Regression
+checks cover cycles without rejection seeds, edge order and input immutability.
+The image frontend also reuses each parsed diagnosis rather than reading it twice.
+
+Known algorithmic work still present includes all-pairs interval comparison in
+`whole_program.py:memory_constraints` and registration-edge scans inside lowering.
+The whole-program projection is a separate diagnostic target, so its quadratic
+comparison is not automatically part of the default production critical path.
+Full removal of the five repeated-work categories has not been achieved.
+
+Final validation on November 28, 2026: a traced cold build used the cleaned
+canonical `build/game`, retaining only bootstrap tools and historical logs.
+Native stage: **63.002 s**; configure: **13.578 s**; all **136 tests passed**
+(**49.228 s**); proof publication: **2.545 s**. Total entrypoint time was
+**131.7 s**, including bootstrap, configuration and tests. This is a new baseline,
+not a measurement isolating this patch's whole-build speedup. The cold production
+lowering batch prepared two catalogs in **125.8 ms** and completed all 595 jobs in
+**1.131 s**. Trace: `run-trace-1795903158086770000`; machine-readable result:
+`build/game/logs/shared-catalog/cold-summary.json`. Protected runtime input hashes
+were unchanged after the build and tests; gameplay was not exercised.
+
+### Autonomous elimination pass: provider pipeline
+
+The goal remains active. The following are implemented, not a claim that the
+whole build now uses one snapshot:
+
+- Provider planning returns its catalog, original membership and selected sources
+  directly to the rest of the transaction.
+- Data generation uses that membership and selected-source map. Its historical
+  placement table is parsed once per invocation rather than once per member.
+- Both overlay consumers run in process, sharing the catalog, membership,
+  source-selection model, ownership index, callback domain and tool snapshot.
+- Overlay archiving consumes the existing coverage object. Deterministic archive
+  member names use temporary hard links to completed immutable objects, avoiding
+  object-byte copies on the canonical filesystem. Cross-filesystem callers retain
+  a copy fallback. Original membership and completed-object checks remain.
+- Global link contracts consume the existing per-image catalogs, coverage,
+  shared catalog and original membership. Standalone CLI interfaces still read
+  their explicitly supplied inputs.
+- Final overlay preflight runs directly in the provider process.
+- Provider-plan source checks, ABI source checks and source-evidence construction
+  share one InputEpoch. Transaction-boundary mutation checks remain mandatory.
+
+The in-process overlay, full provider snapshot and source-model migrations each
+passed all 136 maintained tests. Logs: `overlay-inprocess-validation.txt`,
+`provider-snapshot-validation.txt`, `source-snapshot-validation.txt` under
+`build/game/logs/shared-catalog/`. The overlapping-hash migration also passed all 136 tests; its log is
+`shared-hashes-validation.txt`. Concurrent hash/path preparation now uses per-path
+locks; `singleflight-validation.txt` records another 136-test pass. An eight-worker
+regression requires exactly one shared content fingerprint. The final lock-allocation
+cleanup passes all 10 incremental tests (`singleflight-incremental-tests.txt`).
+
+`data-operations-inventory.json` in the same directory records every static
+candidate operation under `cmake/` and `compiler/` Python: 1,123 sites, including
+356 reads, 247 path resolutions, 201 publications, 155 hashes, 137 parses and 27
+discovery operations. These are candidate call sites, not execution frequencies;
+A further 104 native C++/CMake/shell candidate sites are recorded separately. Diagnostic/developer-only
+paths must be separated from production consumers before claiming elimination.
+Remaining major boundaries include native ABI census, independent admission
+batches, emitted-provider inventories, transaction publication and test proofs.
+
+### Census command facts and direct proof transport
+
+The production census now parses each participating compiler command once at
+selection. Prefix setup, compiler selection, frontend workers, approval rendering
+and object invalidation reuse its prepared flags/source/output facts. Persisted
+rows retain those facts for approval repair; legacy standalone rows retain their
+explicit fallback parser. Full builds `census-rows-validation.txt` and
+`census-prepared-validation.txt` each passed all 136 maintained tests. The first
+migration reused all 1,260 native IR modules and invalidated zero objects.
+
+Proof fingerprinting now sends the prepared request over stdin and receives the
+native report over stdout. It no longer publishes temporary request/report files.
+The durable complete-CTest receipt and all native inventory, identity, hash and
+mutation checks remain. `proof-pipe-validation.txt` records a full 136-test pass;
+`proof-stream-parity.json` confirms stream/file fingerprint parity for empty files
+and paths with spaces, and duplicate-input rejection without a success report.
+Native helpers retain their standalone file interface.
+
+This does not yet eliminate proof inventory discovery or its JSON serialization.
+The latest proof snapshot still takes 2.039 s for 40,501 files (31,227 reused
+fingerprints); receipt serialization takes 33.8 ms. These are current observations,
+not an isolated before/after speedup. Remaining work must establish the complete
+actual proof-input domain before narrowing the inventory; dropping generated
+inputs merely to make the proof faster would weaken validation.
+
+### Prepared link-contract and lowering indexes
+
+`native_overlay_link.py` now builds emitted-symbol definition counts once,
+replacing a union of every peer archive for each resident archive. Interface and
+response-file fingerprints come from the exact prepared bytes used by their
+publisher, instead of rereading shared interfaces for each consumer. Existing
+resident/strong-provider conflict checks remain. `link-index-validation.txt`
+records all 136 maintained tests passing.
+
+The shared native image catalog now prepares registration-edge indexes by source
+and function, plus its executable address-taken callback set, once per catalog.
+Lowering reuses those indexes instead of scanning unrelated function edges and
+all code definitions. Callback iteration retains canonical key order; private
+entry/native-boundary views retain independent mutable annotations. Registration
+lookup still filters the matching function's edges by call target and line; a
+full call-site index is a remaining refinement.
+
+All 595 production lowering outputs match before/after hashes. One warm replay
+fell from 1.385 s to 1.180 s; this is an isolated single-run observation, not a
+whole-build or statistical speedup claim. Evidence: `indexes-before-summary.json`,
+`indexes-after-summary.json` and reports under `build/game/logs/shared-catalog/`.
+ABI regeneration verified all 706 descriptions unchanged (`lower-index-abi-parity.json`).
+The final canonical build passed all 136 tests (`lower-index-final-validation.txt`).
+Temporary ABI regeneration IR copies were removed; parity evidence remains.
+
+Remaining larger representation work includes native catalog decoding into
+per-code objects, separate input-epoch scopes across native census/provider/proof
+boundaries, intermediate artifacts at publication boundaries and proof-domain
+inventory. The current indexes alone do not prove any of the five categories
+eliminated across the whole build.
+
+### Typed lowering catalog buffer
+
+Production image and provider lowering now consumes HGCAT1 `.hgc` buffers rather
+than JSON catalogs. The schema has an interned UTF-8 string table, interned
+integer lists, topologically ordered type records, shared immutable signatures,
+48-byte code rows, registration rows and dispatcher-owner indexes. It retains
+all original code identities and registration edges. LLVM types still belong to
+the worker's LLVMContext. The standalone JSON reader and diagnostic serializer
+remain available; they are not the production image/provider handoff.
+
+The two production catalogs shrink from 4,428,601 / 4,358,438 bytes to 2,086,629
+bytes each. On the same 595-job replay, catalog preparation falls from 137.7 ms
+to 18.9 ms. Overall batch wall time is roughly unchanged in these single runs;
+no whole-build speedup is inferred. All 595 emitted IR hashes match. Evidence:
+`binary-before-summary.json`, `binary-after-summary.json`, native reports and
+`binary-replay/sizes.json` in `build/game/logs/shared-catalog/`.
+
+Reader checks reject truncation, trailing data, invalid table extents/indices,
+invalid flags, cyclic/expanding type references, conflicting identities, invalid
+callback owners and invalid return-hook arguments. Seventeen catalog/root tests,
+including binary/JSON emission parity and malformed buffers, pass. ABI refresh
+verified all 706 descriptions unchanged (`binary-abi-parity.json`). The complete
+canonical build passes all 136 tests (`binary-catalog-validation.txt`).
+
+Publication copies only outputs still owned by the new generation, so retired
+JSON catalogs are not carried into the new provider generation. Checked evidence:
+`binary-publication-parity.json`. Temporary ABI regeneration IR copies were
+removed after parity verification.
+
+This representation still has separate full/direct views and native symbol-index
+construction. Other build phases retain separate snapshot scopes and publication
+boundaries. These remain part of the active goal rather than being declared
+eliminated by the binary format.
+
+### Whole-image overlay cohorts and transaction input scopes
+
+Overlay lowering no longer constructs or publishes per-TU compiler-catalog
+projections. A replay of all 50 frontend jobs in the shared OVY_0/OVY_38 images
+using the complete catalogs produced byte-identical IR (`overlay-full-replay/parity.json`).
+Each image now submits finite lowering and codegen cohorts, shares its complete
+catalog and immutable ABI buffers, and preserves TU-private inline arguments.
+Global catalog validation occurs inside the actual lowering batch; data-only
+images retain explicit validation. Self-publication copies are skipped when
+compiler cache and destination are the same path. Batch diagnostic files are
+explicitly owned by the publication manifest. `overlay-cohort-final-validation.txt`
+records all 136 tests passing after correcting publication declarations and
+keeping successful warnings out of the coverage failure field (warnings remain
+in object logs). Per-TU ABI artifacts remain available for independent tests.
+
+Provider planning and both overlay consumers now share an InputEpoch arena.
+Consumer scopes have separate read sets backed by common content/path facts and
+per-path preparation locks. Content is rechecked on first acceptance; later scopes
+reuse that proof only while device, inode, size, nanosecond mtime and ctime all
+match. Symlink destinations are still independently rechecked, including when
+retargeting to a hard link leaves target-file identity unchanged. Tool snapshots
+participate in the same arena. No prior build's epoch is reused.
+
+Twelve incremental tests pass, including eight concurrent scopes requiring only
+one initial content read plus one acceptance hash, independent consumer read sets,
+changed bytes with restored mtime, and cross-scope symlink retargeting. The full
+canonical build passes all 136 tests (`epoch-scopes-validation.txt`). Component
+profiles are preserved as `epoch-scopes-components.json` and accompanying backend
+and finish reports. The overlay frontend/lowering/codegen/archive phase measured
+1.832 s versus the earlier observed 2.527 s; these are single-run inclusive
+measurements, not an isolated or statistical whole-build saving.
+
+Remaining repeated work includes full/direct catalog views, transaction-local
+compiler workspaces that invalidate otherwise unchanged overlay backend receipts,
+ABI preparation/publication outside these cohorts, and the independent native
+census and proof preparation domains. These remain within the active goal.
+
+### Stable overlay backend identities across publication
+
+The provider's overlay compiler workspaces now live under the existing canonical
+`build/game/provider-compilation/overlay-backends/OVY_<id>` cache. Stable IR, ABI,
+image and native-interface paths retain their receipts independently of the
+publication generation's temporary name. Each owning image has a writer lock.
+Prepared bytes are replaced only when they change. Published ABI/IR/object files
+remain independent clones/copies, so compiler writes cannot mutate the previous
+canonical generation. Standalone image compilation retains its existing workspace.
+
+The initial canonical build passes all 136 tests
+(`stable-overlay-backends-validation.txt`). A genuinely new provider publication
+was then forced by removing only its generated completion marker and whole-
+generation reuse receipt, keeping source and compiled inputs. All 42 OVY_0 and
+8 OVY_38 lowering/codegen jobs reused their content-validated receipts. All 50 IR
+and object pairs match their pre-publication hashes. Backend validation/publication
+took 88.5 ms and 23.1 ms respectively. The new publication again passed all 136
+tests (`stable-overlay-forced-generation-validation.txt`); machine evidence is
+`stable-backend-repeat-parity.json` and per-image backend profiles.
+
+These are unchanged-input republication results, not cold-build savings. Earlier
+attempts using only an older stamp timestamp did not force the provider action;
+their test passes do not establish cross-generation backend reuse. The successful
+check used a missing completion marker and verified fresh backend operation
+profiles, including zero reexecuted lowering and codegen jobs.
+
+The cold path still plans and compiles shared overlays before extending the main
+provider catalog, then prepares the final overlay consumers. Removing duplicate
+planning and metadata handoffs across those phases is a larger remaining target;
+backend receipt reuse alone does not eliminate that cold-path work.
+
+### Prepared image planning continuations
+
+An image's plan-only entry now returns its prepared catalog and a single-use
+compilation continuation. The continuation retains source descriptions, layout
+facts, dependencies, tool/input scopes and original member identities in memory.
+Joint planning consumes those catalogs directly; compilation resumes the existing
+preparation with the merged ownership/storage bindings. It no longer launches a
+second image process, rereads plan JSON, reconstructs the same source model or
+reruns frontend/description preparation. Diagnostic plan files remain available.
+Archive publication likewise consumes the resulting coverage object directly.
+
+The initial manifest, selected-source model, tool facts and input arena are shared
+between the image planners. The storage-contract table is decoded once for the
+joint-plan guard pass. Standalone, base-catalog and shared-catalog image entry
+points keep their interfaces. Time waiting for a prepared plan to be resumed is
+excluded from its active planning/compilation profile.
+
+`shared-plan-continuation-validation.txt` and
+`shared-planner-snapshot-validation.txt` record complete 136-test passes. All 50
+shared-overlay IR outputs match the earlier full-catalog replay. Per-image
+operation counts show exactly one frontend and description event per member;
+there is no second preparation pass inside compilation. Machine evidence and
+profiles: `shared-plan-continuation-parity.json`,
+`shared-continuation-OVY_0-profile.json`, `shared-continuation-OVY_38-profile.json`.
+A final profiling-only adjustment places the pause timestamp after plan validation,
+so validation CPU time is retained in the active profile.
+
+The production provider still enters through a separate build action and consumes
+the initial shared catalog. Sharing preparation across that boundary, accounting
+for both the original joint-image test variant and final main-provider variant,
+remains part of the goal. The test-fixture aggregate is an ALL target, so moving
+its compilation to a later phase would not by itself eliminate build work.

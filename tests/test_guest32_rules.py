@@ -1,5 +1,6 @@
 """Historical DS placement, ARM register evidence and TU-local inline rules. MIT."""
 import argparse
+import atexit
 import copy
 import hashlib
 import json
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from fixture_state import run as fixture_run, session as fixture_session
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
@@ -17,17 +19,47 @@ from registration_scope import validate_machine_edges,scoped_spec
 from image import private_inline_plan
 from code_ids import allocate
 from frontend import cxx_flags
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
+
+
+def check_inline_closure():
+    # Reverse edge order used to require a full scan per rejected function.
+    count=4000
+    functions=[dict(name=str(i),definition=True,private_inline_eligible=True,
+                    origin='header.hpp',source='unit.cpp') for i in range(count)]
+    calls=[dict(function=str(i+1),target=str(i)) for i in range(count-1)]
+    # A closed cycle has no external seed and must remain private.
+    functions += [dict(name=n,definition=True,private_inline_eligible=True,
+                       origin='header.hpp',source='unit.cpp') for n in ('a','b')]
+    calls += [dict(function='a',target='b'),dict(function='b',target='a')]
+    members=[dict(object='chain',description=dict(functions=functions,calls=calls)),
+             dict(object='outside',description=dict(functions=[dict(name=str(count-1),definition=False)]))]
+    before=copy.deepcopy(members)
+    selected,unsafe=private_inline_plan(members)
+    assert unsafe==set(map(str,range(count)))
+    assert selected['chain']==['--private-inline','a','--private-inline','b']
+    reversed_members=copy.deepcopy(members)
+    reversed_members[0]['description']['calls'].reverse()
+    assert private_inline_plan(reversed_members)==(selected,unsafe)
+    assert members==before
 
 
 def main():
+    check_inline_closure()
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('build','llvm-bin','lowerer'):p.add_argument('--'+n,type=Path,required=True)
     a=p.parse_args();b=a.build.resolve();out=b/'guest32-rule-tests';out.mkdir(exist_ok=True)
+    fixture_session(b,'test_guest32_rules',out)
+    bundle_path=b/'test-state/network-fixtures.json'
+    bundle=json.loads(bundle_path.read_text()) if bundle_path.exists() else None
     llvm=a.llvm_bin;game=ROOT/'upstream/pokeheartgold';commands=[]
+    tools=snapshot_tools([str(llvm/'clang'),str(a.lowerer.resolve())])
+    atexit.register(lambda:(out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n'))
     def run(args,ok=True):
-        args=list(map(str,args));r=subprocess.run(args,capture_output=True,text=True)
-        commands.append(dict(command=args,code=r.returncode,stdout=r.stdout,stderr=r.stderr))
-        (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
+        args=list(map(str,args));r=fixture_run(args,capture_output=True,text=True) if ok else None
+        if r is None:r=subprocess.run(args,capture_output=True,text=True)
+        commands.append(dict(command=args,code=r.returncode,cache_hit=getattr(r,'cache_hit',False),stdout=r.stdout,stderr=r.stderr))
         assert (r.returncode==0)==ok,r.stdout+r.stderr
         return r.stdout+r.stderr
     manifest_owners = parse_manifest(game / 'main.lsf')
@@ -48,7 +80,9 @@ def main():
         assert len(owners) == 1, (source, owners)
         owner = owners[0]
         planned_path = b / 'native-overlays/guest32-admission' / owner / 'plan.json'
-        if not planned_path.exists():
+        if bundle is not None and owner in bundle['plans']:
+            planned=dict(original_assembly_globals=bundle['plans'][owner])
+        elif not planned_path.exists():
             # The admission batch intentionally does not produce every original
             # image. This test owns the complete source plan it additionally uses.
             planned_path = out / owner / 'plan.json'
@@ -57,7 +91,8 @@ def main():
                      '--game', game, '--build', b, '--out', planned_path.parent,
                      '--llvm-bin', llvm, '--lowerer', a.lowerer,
                      '--image', owner, '--plan-only'])
-        planned=json.loads(planned_path.read_text())
+            planned=json.loads(planned_path.read_text())
+        else:planned=json.loads(planned_path.read_text())
         for name,(section,offset) in current[1].items():
             if section not in got:continue
             span=proof['sections'][section]
@@ -83,12 +118,13 @@ def main():
     # These link only original data objects plus the existing checked arena;
     # no game callback/provider implementation is substituted.
     for ident in (39,90,91,92,93):
-        directory=b/'native-overlays/guest32-admission'/('OVY_'+str(ident))
-        coverage=json.loads((directory/'coverage.json').read_text())
-        image=json.loads((directory/'image.json').read_text())
+        saved=bundle['images'][str(ident)] if bundle is not None else None
+        directory=Path(saved['directory']) if saved is not None else b/'native-overlays/guest32-admission'/('OVY_'+str(ident))
+        coverage=saved['coverage'] if saved is not None else json.loads((directory/'coverage.json').read_text())
+        image=saved['image'] if saved is not None else json.loads((directory/'image.json').read_text())
         assert coverage['summary']['complete_compilation']
         known={f['name']:f['address'] for f in image['codes']}
-        shared=json.loads((directory/'shared.json').read_text())
+        shared=dict(globals=saved['shared_globals']) if saved is not None else json.loads((directory/'shared.json').read_text())
         known.update({n:v['offset'] for n,v in shared['globals'].items()})
         known.update({n:v['offset'] for n,v in image['assembly_globals'].items()})
         known.update({n:v['offset'] for n,v in image['c_globals'].items() if '|' not in n})

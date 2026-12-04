@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace, load_json
 import sys
 import unittest
 
@@ -115,13 +116,13 @@ int main() {
         blocks=native_blocks(source,{'generated':dict(source_size=12,member_pointers=[4],padding={4:4}),
                                     'generated_with_arg':dict(source_size=16,member_pointers=[8])})
         asm=self.work/'member.S';obj=self.work/'member.o';asm.write_text(assembly.emit_reviewed(blocks))
-        subprocess.run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
+        fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
         self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
         exe=self.work/'member-call'
-        r=subprocess.run(['clang++','-arch','arm64','-std=c++17','-O2','-fsanitize=address,undefined',
+        r=fixture_run(['clang++','-arch','arm64','-std=c++17','-O2','-fsanitize=address,undefined',
                           '-fno-sanitize-recover=all',str(cpp),str(obj),'-o',str(exe)],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
-        r=subprocess.run([str(exe)],capture_output=True,text=True)
+        r=fixture_run([str(exe)],capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.preserve(exe,'PASS native PMF bytes match Clang and both member call signatures execute\n')
 
@@ -135,7 +136,7 @@ int main() {
             layout=dict(layouts[record.symbol]);layout['padding']={int(k):v for k,v in layout.get('padding',{}).items()}
             blocks=native_blocks(source,{record.symbol:layout})
             asm=source.with_suffix('.S');obj=source.with_suffix('.o');asm.write_text(assembly.emit_reviewed(blocks))
-            subprocess.run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
+            fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
             self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
             expected,_=assembly.reviewed_layout(blocks)
             self.assertEqual(len(expected['__data']['data']),24)

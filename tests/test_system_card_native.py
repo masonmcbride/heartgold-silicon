@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ class SystemCard(unittest.TestCase):
                    if '/heartgold_main.dir/' in e.get('command','') and e['file'].endswith('/system.c'))
         flags=shlex.split(entry['command']);i=flags.index('-o');del flags[i:i+2]
         flags=[x for x in flags if x not in ('-c',entry['file'])]
-        with tempfile.TemporaryDirectory(dir=build) as temporary:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temporary:
             work=Path(temporary);source=work/'system_card.c'
             relative='src/system_card.c'
             source.write_text(adapt(relative,(game/relative).read_text(),game))
@@ -68,9 +69,9 @@ int main(void){
  return 0;
 }
 ''');exe=work/'test'
-            result=subprocess.run([*flags,'-O2','-fsanitize=address,undefined','-fno-sanitize-recover=all',source,test,'-o',exe],capture_output=True,text=True)
+            result=fixture_run([*flags,'-O2','-fsanitize=address,undefined','-fno-sanitize-recover=all',source,test,'-o',exe],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            result=subprocess.run([exe],capture_output=True,text=True)
+            result=fixture_run([exe],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 

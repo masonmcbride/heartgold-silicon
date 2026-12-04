@@ -99,11 +99,11 @@ set(guest32_frontend_inputs
     "${PROJECT_SOURCE_DIR}/cmake/data/native_pristine_compat.json")
 add_custom_command(OUTPUT "${guest32_image_dir}/complete.stamp"
     BYPRODUCTS "${guest32_image_dir}/frontend-coverage.json" "${guest32_image_dir}/inline-identities.json" "${guest32_image_dir}/ownership-conflicts.json"
-        "${guest32_image_dir}/compiler-catalog.json" "${guest32_image_dir}/compile-profile.json"
+        "${guest32_image_dir}/compiler-catalog.hgc" "${guest32_image_dir}/compile-profile.json"
     COMMAND "${Python3_EXECUTABLE}" -B "${guest32_driver}" --game "${game_source}"
         --build "${PROJECT_BINARY_DIR}" --out "${guest32_image_dir}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
-    DEPENDS guest32-lower fx_constants "${game_source}/main.lsf" ${guest32_image_inputs} ${guest32_headers}
+    DEPENDS guest32-lower guest32-codegen fx_constants "${game_source}/main.lsf" ${guest32_image_inputs} ${guest32_headers}
         "${guest32_driver}" ${guest32_frontend_inputs} "${PROJECT_SOURCE_DIR}/compiler/guest32/incremental.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/original_layout.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/original_data_layouts.json"
@@ -138,7 +138,7 @@ add_custom_target(heartgold_guest32_ovy0_coverage
     COMMAND "${Python3_EXECUTABLE}" -B "${guest32_driver}" --game "${game_source}"
         --build "${PROJECT_BINARY_DIR}" --out "${guest32_image_dir}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower> --report-only
-    DEPENDS guest32-lower fx_constants VERBATIM)
+    DEPENDS guest32-lower guest32-codegen fx_constants VERBATIM)
 add_custom_command(OUTPUT "${guest32_dir}/match_keys.functions.ll"
     COMMAND $<TARGET_FILE:guest32-lower> "${guest32_ir}" "${guest32_dir}/match_keys.functions.ll"
         --abi "${guest32_abi}" --native-ir "${guest32_native_ir}" --prefix guest32_
@@ -215,7 +215,7 @@ function(heartgold_guest_provider name member)
             --game "${game_source}" --build "${PROJECT_BINARY_DIR}" --out "${dir}"
             --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
             --owner main --member "${member}"
-        DEPENDS guest32-lower fx_constants "${game_source}/${source}" "${game_source}/main.lsf"
+        DEPENDS guest32-lower guest32-codegen fx_constants "${game_source}/${source}" "${game_source}/main.lsf"
             "${PROJECT_SOURCE_DIR}/compiler/guest32/member.py"
             "${PROJECT_SOURCE_DIR}/compiler/guest32/original_layout.py"
             "${PROJECT_SOURCE_DIR}/compiler/guest32/incremental.py"
@@ -235,11 +235,11 @@ set(guest38_dir "${PROJECT_BINARY_DIR}/guest32-ovy38-image")
 set(guest38_inputs ${hg_original_image_OVY_38_inputs})
 add_custom_command(OUTPUT "${guest38_dir}/complete.stamp"
     BYPRODUCTS "${guest38_dir}/frontend-coverage.json" "${guest38_dir}/inline-identities.json" "${guest38_dir}/ownership-conflicts.json"
-        "${guest38_dir}/compiler-catalog.json" "${guest38_dir}/compile-profile.json"
+        "${guest38_dir}/compiler-catalog.hgc" "${guest38_dir}/compile-profile.json"
     COMMAND "${Python3_EXECUTABLE}" -B "${guest32_driver}" --image OVY_38 --game "${game_source}"
         --build "${PROJECT_BINARY_DIR}" --out "${guest38_dir}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
-    DEPENDS guest32-lower fx_constants "${game_source}/main.lsf" ${guest38_inputs}
+    DEPENDS guest32-lower guest32-codegen fx_constants "${game_source}/main.lsf" ${guest38_inputs}
         "${guest32_driver}" ${guest32_frontend_inputs} "${PROJECT_SOURCE_DIR}/compiler/guest32/incremental.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/original_layout.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/original_data_layouts.json"
@@ -308,7 +308,11 @@ foreach(id IN ITEMS 0 38)
     list(APPEND guest32_shared_outputs "${dir}/libheartgold_overlay_${id}.a"
         "${dir}/plan.json" "${dir}/image.json" "${dir}/coverage.json" "${dir}/frontend-coverage.json" "${dir}/inline-identities.json" "${dir}/ownership-conflicts.json" "${dir}/data-relocations.json"
         "${dir}/cross-unit-abi.json" "${dir}/complete.stamp" "${dir}/image.d" "${dir}/native-abi.ll")
-    list(APPEND guest32_shared_outputs "${dir}/compiler-catalog.json" "${dir}/compile-profile.json")
+    list(APPEND guest32_shared_outputs "${dir}/compiler-catalog.hgc" "${dir}/compile-profile.json")
+    foreach(file IN ITEMS backend-profile.json lower-jobs.buffer lower-report.json lower-batch.log
+            codegen-jobs.json codegen-report.json codegen-batch.log)
+        list(APPEND guest32_shared_outputs "${dir}/${file}")
+    endforeach()
     set(objects ${hg_original_image_OVY_${id}_objects})
     set(inputs ${hg_original_image_OVY_${id}_inputs})
     list(LENGTH objects count)
@@ -318,7 +322,7 @@ foreach(id IN ITEMS 0 38)
         list(APPEND guest32_shared_outputs "${dir}/${obj}/native.o")
         if(obj IN_LIST hg_original_image_OVY_${id}_C_objects)
             foreach(file IN ITEMS guest.bc guest.bc.receipt.json guest.ll guest.ll.d frontend.log operations.json
-                    abi.json compiler-catalog.json native.ll native.ll.receipt.json lower.log native.o.receipt.json object.log)
+                    abi.json native.ll native.ll.receipt.json lower.log native.o.receipt.json object.log)
                 list(APPEND guest32_shared_outputs "${dir}/${obj}/${file}")
             endforeach()
         else()
@@ -335,7 +339,7 @@ add_custom_command(OUTPUT "${guest32_shared_dir}/complete.stamp"
     COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/compiler/guest32/shared.py"
         --game "${game_source}" --build "${PROJECT_BINARY_DIR}" --out "${guest32_shared_dir}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
-    DEPENDS guest32-lower fx_constants heartgold_native_headers ${guest32_image_inputs} ${guest38_inputs} ${guest32_headers}
+    DEPENDS guest32-lower guest32-codegen fx_constants heartgold_native_headers ${guest32_image_inputs} ${guest38_inputs} ${guest32_headers}
         "${game_source}/main.lsf" "${guest32_driver}" ${guest32_frontend_inputs}
         "${PROJECT_SOURCE_DIR}/compiler/guest32/shared.py"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/archive.py"
@@ -458,8 +462,8 @@ set(guest32_provider_completion_outputs
         "${guest32_provider_dir}/thread-entry.json" "${guest32_provider_dir}/bindings.json"
         "${guest32_provider_dir}/providers.json" "${guest32_provider_dir}/runtime-providers.json"
         "${guest32_provider_dir}/catalog.json" "${guest32_provider_dir}/thread-entry.c"
-        "${guest32_provider_dir}/compiler-catalog.json"
-        "${guest32_provider_dir}/direct-catalog.json"
+        "${guest32_provider_dir}/compiler-catalog.hgc"
+        "${guest32_provider_dir}/direct-catalog.hgc"
         "${guest32_provider_dir}/provider-profile.json" "${guest32_provider_dir}/finish-profile.json"
         "${guest32_provider_dir}/backend-profile.json"
         "${guest32_provider_dir}/frontend-profile.json"

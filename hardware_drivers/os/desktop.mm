@@ -3,6 +3,7 @@
  * the main thread; the device callback drives the original ARM7 PCM source. */
 #import <AppKit/AppKit.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <GameController/GameController.h>
 #include "desktop_metal.h"
 #include <ntr_host.h>
 #include <algorithm>
@@ -17,10 +18,56 @@
 @property CAMetalLayer *metalSurface;
 @property unsigned short buttons;
 @property unsigned short pendingButtons;
+@property GCController *controller;
+@property uint64_t controllerGeneration;
+@property unsigned short controllerButtons;
+@property unsigned short pendingControllerButtons;
 @property unsigned short touchX;
 @property unsigned short touchY;
 @property BOOL touching;
+- (void)useController:(GCController *)controller;
+- (void)updateController;
 @end
+static void watchGamepadButtons(HGScreen *target,GCExtendedGamepad *pad)
+{
+    if(!pad)return;
+    GCControllerButtonInput *inputs[]={pad.buttonA,pad.buttonB,pad.buttonOptions,pad.buttonMenu,
+        pad.dpad.right,pad.dpad.left,pad.dpad.up,pad.dpad.down,
+        pad.rightShoulder,pad.leftShoulder,pad.buttonY,pad.buttonX};
+    const unsigned short masks[]={1,2,4,8,16,32,64,128,256,512,1024,2048};
+    __weak HGScreen *view=target;
+    __weak GCExtendedGamepad *watched=pad;
+    const uint64_t generation=target.controllerGeneration;
+    for(unsigned i=0;i<12;++i) {
+        if(!target){inputs[i].pressedChangedHandler=nil;continue;}
+        unsigned short mask=masks[i];
+        inputs[i].pressedChangedHandler=^(GCControllerButtonInput *,float,BOOL pressed) {
+            HGScreen *current=view;
+            if(pressed && current.window.isKeyWindow &&
+               current.controllerGeneration==generation &&
+               current.controller.extendedGamepad==watched)
+                current.pendingControllerButtons|=mask;
+        };
+    }
+}
+static unsigned short gamepadButtons(GCExtendedGamepad *pad)
+{
+    if(!pad)return 0;
+    unsigned short bits=0;
+    if(pad.buttonA.pressed)bits|=1;       // Cross: DS A / confirm
+    if(pad.buttonB.pressed)bits|=2;       // Circle: DS B / back
+    if(pad.buttonOptions.pressed)bits|=4; // Create: Select
+    if(pad.buttonMenu.pressed)bits|=8;    // Options: Start
+    if(pad.dpad.right.pressed || pad.leftThumbstick.xAxis.value>0.35f)bits|=16;
+    if(pad.dpad.left.pressed || pad.leftThumbstick.xAxis.value< -0.35f)bits|=32;
+    if(pad.dpad.up.pressed || pad.leftThumbstick.yAxis.value>0.35f)bits|=64;
+    if(pad.dpad.down.pressed || pad.leftThumbstick.yAxis.value< -0.35f)bits|=128;
+    if(pad.rightShoulder.pressed)bits|=256;
+    if(pad.leftShoulder.pressed)bits|=512;
+    if(pad.buttonY.pressed)bits|=1024;    // Triangle: DS X / menu
+    if(pad.buttonX.pressed)bits|=2048;    // Square: DS Y / registered item
+    return bits;
+}
 static unsigned short button(unsigned short key)
 {
     switch(key) {
@@ -42,7 +89,35 @@ static unsigned short button(unsigned short key)
     self.buttons |= pressed;
 }
 - (void)keyUp:(NSEvent *)event { self.buttons &= ~button(event.keyCode); }
-- (void)windowDidResignKey:(NSNotification *)note { self.buttons=0;self.pendingButtons=0;self.touching=NO; }
+- (void)windowDidResignKey:(NSNotification *)note {
+    self.buttons=0;self.pendingButtons=0;self.touching=NO;
+    self.controllerButtons=0;self.pendingControllerButtons=0;
+}
+- (void)updateController {
+    if(!self.window.isKeyWindow){self.controllerButtons=0;self.pendingControllerButtons=0;return;}
+    unsigned short pressed=gamepadButtons(self.controller.extendedGamepad);
+    self.pendingControllerButtons|=pressed & ~self.controllerButtons;
+    self.controllerButtons=pressed;
+}
+- (void)useController:(GCController *)controller {
+    ++self.controllerGeneration;
+    watchGamepadButtons(nil,self.controller.extendedGamepad);
+    self.controller.extendedGamepad.valueChangedHandler=nil;
+    self.controller=controller;
+    self.controllerButtons=0;self.pendingControllerButtons=0;
+    if(!controller)return;
+    controller.handlerQueue=dispatch_get_main_queue();
+    __weak HGScreen *view=self;
+    const uint64_t generation=self.controllerGeneration;
+    controller.extendedGamepad.valueChangedHandler=^(GCExtendedGamepad *pad,GCControllerElement *) {
+        HGScreen *current=view;
+        if(current.controllerGeneration==generation &&
+           current.controller.extendedGamepad==pad)
+            [current updateController];
+    };
+    watchGamepadButtons(self,controller.extendedGamepad);
+    [self updateController];
+}
 - (void)mouseDown:(NSEvent *)event { [self mouseDragged:event]; }
 - (void)mouseDragged:(NSEvent *)event {
     NSPoint p=[self convertPoint:event.locationInWindow fromView:nil];
@@ -65,6 +140,9 @@ static unsigned short button(unsigned short key)
 @end
 namespace {
 HGScreen *screen; NSWindow *window; bool active;
+id controllerConnected,controllerDisconnected;
+NSNotificationCenter *controllerNotifications;
+NSArray<GCController *> *(^controllerEnumeration)(void);
 AudioQueueRef audio;
 std::mutex captureLock;
 HG_PCMRender pcmRender;
@@ -102,7 +180,10 @@ void wavHeader(FILE *f,uint32_t bytes)
     rewind(f);fwrite(header,1,sizeof header,f);
 }
 }
-extern "C" int HG_RuntimeInitialize(HG_PCMRender render)
+int HG_RuntimeInitializeWithControllerSource(
+    HG_PCMRender render,
+    NSNotificationCenter *notifications,
+    NSArray<GCController *> *(^enumerate)(void))
 {
     @autoreleasepool {
         if(active)return 1;
@@ -119,6 +200,20 @@ extern "C" int HG_RuntimeInitialize(HG_PCMRender render)
         window.contentAspectRatio=NSMakeSize(256,384);
         [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:screen];
         [NSApp finishLaunching];[NSApp activateIgnoringOtherApps:YES];
+        controllerNotifications=notifications;
+        controllerEnumeration=enumerate;
+        controllerConnected=[notifications addObserverForName:GCControllerDidConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            GCController *controller=note.object;
+            if(!screen.controller && controller.extendedGamepad)[screen useController:controller];
+        }];
+        controllerDisconnected=[notifications addObserverForName:GCControllerDidDisconnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            if(screen.controller!=note.object)return;
+            [screen useController:nil];
+            for(GCController *controller in controllerEnumeration())
+                if(controller!=note.object && controller.extendedGamepad){[screen useController:controller];break;}
+        }];
+        for(GCController *controller in controllerEnumeration())
+            if(controller.extendedGamepad){[screen useController:controller];break;}
         capture=getenv("HEARTGOLD_CAPTURE_DIR");
         if(capture){char path[4096];snprintf(path,sizeof path,"%s/audio.wav",capture);wav=fopen(path,"wb+");if(!wav){perror(path);HG_RuntimeShutdown();return 0;}wavHeader(wav,0);}
         AudioStreamBasicDescription format={};
@@ -133,14 +228,29 @@ extern "C" int HG_RuntimeInitialize(HG_PCMRender render)
         error=AudioQueueStart(audio,nullptr);
         if(error){fprintf(stderr,"HeartGold AudioQueue start failed: %d\n",(int)error);HG_RuntimeShutdown();return 0;}
         deadline=now();active=true;atexit(HG_RuntimeShutdown);
-        fprintf(stderr,"HeartGold desktop ready: two 256x192 screens, stereo 44100 Hz, keyboard/touch input\n");
+        fprintf(stderr,"HeartGold desktop ready: two 256x192 screens, stereo 44100 Hz, keyboard/touch/controller input\n");
         return 1;
     }
+}
+extern "C" int HG_RuntimeInitialize(HG_PCMRender render)
+{
+    return HG_RuntimeInitializeWithControllerSource(
+        render,
+        NSNotificationCenter.defaultCenter,
+        ^NSArray<GCController *> *(void) {
+            return GCController.controllers;
+        });
 }
 extern "C" int HG_RuntimeActive(){return active;}
 extern "C" void HG_RuntimeShutdown()
 {
     if(!active && !audio && !window && !wav)return;active=false;
+    [screen useController:nil];
+    if(controllerConnected)[controllerNotifications removeObserver:controllerConnected];
+    if(controllerDisconnected)[controllerNotifications removeObserver:controllerDisconnected];
+    controllerConnected=nil;controllerDisconnected=nil;
+    controllerNotifications=nil;
+    controllerEnumeration=nil;
     if(audio){AudioQueueStop(audio,true);AudioQueueDispose(audio,true);audio=nullptr;}
     if(wav){wavHeader(wav,(uint32_t)(pcmFrames*4));fclose(wav);wav=nullptr;}
     [window close];window=nil;screen=nil;
@@ -153,8 +263,10 @@ extern "C" uint16_t HG_RuntimePollInput(uint16_t *x,uint16_t *y,int *touch)
         if(!window.visible)exit(0);
         *x=screen.touchX;*y=screen.touchY;*touch=screen.touching;
         // Retain a short press even when down/up both arrive between frames.
-        uint16_t buttons=screen.buttons|screen.pendingButtons;
+        [screen updateController];
+        uint16_t buttons=screen.buttons|screen.pendingButtons|screen.controllerButtons|screen.pendingControllerButtons;
         screen.pendingButtons=0;
+        screen.pendingControllerButtons=0;
         return buttons;
     }
 }

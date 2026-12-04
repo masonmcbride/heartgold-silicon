@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import struct
 import tempfile
 import unittest
@@ -116,7 +117,7 @@ int main(int argc,char **argv) {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             work = Path(directory)
             fixtures = []
             for i,asset in enumerate(assets):
@@ -128,10 +129,10 @@ int main(int argc,char **argv) {
             fixtures.extend(str(GAME/'files/data/namein'/f'namein_{i:08d}.NCER')
                             for i in (12, 13))
             (work/'probe.c').write_text(harness)
-            subprocess.run(['clang', '-Werror', '-fsanitize=address,undefined',
+            fixture_run(['clang', '-Werror', '-fsanitize=address,undefined',
                             '-I'+str(ROOT/'hardware_drivers/g2d'), str(work/'probe.c'),
                             '-o', str(work/'probe')], check=True)
-            subprocess.run([str(work/'probe'), *fixtures], check=True)
+            fixture_run([str(work/'probe'), *fixtures], check=True)
 
     def test_animation_frame_index_uses_native_element_stride(self):
         relative = 'lib/NitroSystem/src/g2d_animation.c'
@@ -169,15 +170,15 @@ int main(void) {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             work = Path(directory)
             (work/'probe.c').write_text(harness)
-            subprocess.run(['clang', '-DSDK_PORT', '-DSDK_64BIT', '-DSDK_BUILD_MACOS',
+            fixture_run(['clang', '-DSDK_PORT', '-DSDK_64BIT', '-DSDK_BUILD_MACOS',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 '-I'+str(ROOT/'upstream/libntr/include'),
                 '-idirafter'+str(GAME/'lib/include'), str(work/'probe.c'),
                 '-o', str(work/'probe')], check=True)
-            subprocess.run([str(work/'probe')], check=True)
+            fixture_run([str(work/'probe')], check=True)
 
     def test_summary_backgrounds_load_real_decoded_extents(self):
         archive = (GAME/'files/a/1/6/2').read_bytes()
@@ -242,16 +243,16 @@ int main(int argc,char **argv) {
     assert(copies==3);
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             work = Path(directory)
             paths = []
             for i, asset in enumerate(assets):
                 path = work/f'{i}.ncgr';path.write_bytes(asset);paths.append(str(path))
             (work/'probe.c').write_text(harness)
-            subprocess.run(['clang', '-Werror', '-fsanitize=address,undefined',
+            fixture_run(['clang', '-Werror', '-fsanitize=address,undefined',
                 '-I'+str(ROOT/'hardware_drivers/g2d'), str(work/'probe.c'),
                 '-o', str(work/'probe')], check=True)
-            subprocess.run([str(work/'probe'), *paths], check=True)
+            fixture_run([str(work/'probe'), *paths], check=True)
 
     def test_signpost_frame_loads_real_asset_extent(self):
         archive = (GAME/'files/a/0/3/6').read_bytes()
@@ -318,13 +319,13 @@ int main(int argc,char **argv) {
     assert(graphicTile==2+30);
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             work = Path(directory)
             (work/'frame.ncgr').write_bytes(frame)
             (work/'probe.c').write_text(harness)
-            subprocess.run(['clang', '-Werror', '-I'+str(ROOT/'hardware_drivers/g2d'),
+            fixture_run(['clang', '-Werror', '-I'+str(ROOT/'hardware_drivers/g2d'),
                             str(work/'probe.c'), '-o', str(work/'probe')], check=True)
-            subprocess.run([str(work/'probe'), str(work/'frame.ncgr')], check=True)
+            fixture_run([str(work/'probe'), str(work/'frame.ncgr')], check=True)
 
     def test_native_script_backward_call_and_jump(self):
         relative = 'src/scrcmd_c.c'
@@ -368,12 +369,12 @@ int main(void) {
     }
 }
 '''
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_workspace(ROOT/'build/game',self) as directory:
             source = Path(directory)/'script.c'
             executable = Path(directory)/'script'
             source.write_text(harness)
-            subprocess.run(['clang', '-Werror', str(source), '-o', str(executable)], check=True)
-            subprocess.run([str(executable)], check=True)
+            fixture_run(['clang', '-Werror', str(source), '-o', str(executable)], check=True)
+            fixture_run([str(executable)], check=True)
 
     def test_fail_closed_and_reproducible(self):
         for relative, record in batch.SOURCES.items():

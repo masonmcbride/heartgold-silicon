@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+from fixture_state import run as fixture_run, workspace as fixture_workspace
 import sys
 import tempfile
 import unittest
@@ -28,13 +29,12 @@ class DynamicClosureTests(unittest.TestCase):
 
     def test_checks_designated_provider(self):
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', root/'build/game'),
-                                         prefix='dynamic closure ') as temporary:
+        with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as temporary:
             work = Path(temporary)
             def compile(name, source, *options):
                 path = work/(name+'.c')
                 path.write_text(source)
-                subprocess.run(['clang', '-arch', 'arm64', str(path), *map(str, options)], check=True)
+                fixture_run(['clang', '-arch', 'arm64', str(path), *map(str, options)], check=True)
             interface(work/'main.tbd', '@executable_path/heartgold', {'_shared'})
             actual = work/'libactual.dylib'
             consumer = work/'libconsumer.dylib'

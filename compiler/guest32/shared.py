@@ -273,8 +273,13 @@ def plan(catalogs, previous=None):
     return result
 
 
-def extend(base, owner, original):
-    """Retain existing DS storage/identities; never guess assembly placement."""
+def extend(base, owner, original, *, borrow_base=False):
+    """Retain existing DS storage/identities; never guess assembly placement.
+
+    Image compilation only reads inherited rows. With borrow_base=True those
+    rows share the input catalog; all containers edited here remain private.
+    Other clients retain the independent deep-copy result by default.
+    """
     # A caller's old-style declaration is not a new provider signature. Keep
     # the existing actual definition; lower.cpp checks the actual call operands
     # against it, including missing observable arguments. Never repin an ABI to
@@ -303,7 +308,9 @@ def extend(base, owner, original):
                  if f['definition'] and f['key'] in known and not known[f['key']]['definition']]
     pins=dict(base,codes=list(merge_main_overlay_pins(base['codes'],refinements).values()))
     extra = plan({owner: request}, pins)
-    result = copy.deepcopy(base)
+    result = (dict(base, globals=dict(base['globals']), images=dict(base['images']),
+                   register_edges=list(base['register_edges']))
+              if borrow_base else copy.deepcopy(base))
     codes = {f['key']:f for f in result['codes']}
     for f in extra['codes']:
         old = codes.get(f['key'])
@@ -340,11 +347,19 @@ def main():
     (a.out/'complete.stamp').unlink(missing_ok=True)
     driver=Path(__file__).with_name('image.py');archive=driver.with_name('archive.py')
     common=['--game',str(a.game),'--build',str(a.build),'--llvm-bin',str(a.llvm_bin),'--lowerer',str(a.lowerer)]
-    catalogs={};manifest=parse_manifest(a.game/'main.lsf')
+    from image import main as prepare_image
+    from archive import main as archive_image
+    catalogs={};prepared_images={};manifest=parse_manifest(a.game/'main.lsf')
+    from incremental import InputEpoch,snapshot_tools
+    epoch=InputEpoch()
+    model_path=a.build/'native-graph/source-records.json'
+    source_model=json.loads(model_path.read_text()) if model_path.is_file() else None
+    initial=dict(images=manifest,source_model=source_model,input_epoch=epoch,
+                 tools=snapshot_tools([a.lowerer,a.llvm_bin/'clang',a.llvm_bin/'clang++'],epoch=epoch))
     for owner in a.images:
         directory=a.out/owner
-        subprocess.run([sys.executable,'-B',str(driver),*common,'--image',owner,'--out',str(directory),'--plan-only'],check=True)
-        catalogs[owner]=json.loads((directory/'plan.json').read_text())
+        prepared_images[owner]=prepare_image([*common,'--image',owner,'--out',str(directory),'--plan-only'],prepared=initial)
+        catalogs[owner]=prepared_images[owner]['catalog']
     catalog=a.out/'shared.json'
     prior_path=a.prior_catalog or catalog
     if a.prior_catalog and not prior_path.is_file():
@@ -353,20 +368,20 @@ def main():
     merged=plan(catalogs, previous)
     # These are native-layout blockers, not permission to widen guest memory.
     # Reuse their source guards while leaving native recipe admission blocked.
-    guarded={}
+    guarded={};storage_contracts=contracts()
     for owner in a.images:
         for member in manifest[owner]['objects']:
-            if member not in contracts():continue
-            contract=contracts()[member];validate_inputs(a.game,contract)
+            if member not in storage_contracts:continue
+            contract=storage_contracts[member];validate_inputs(a.game,contract)
             guarded.update(contract['inputs'])
     merged['source_guards']=guarded
     catalog.write_text(json.dumps(merged,indent=2)+'\n')
     for owner in a.images:
         directory=a.out/owner
-        subprocess.run([sys.executable,'-B',str(driver),*common,'--image',owner,'--out',str(directory),'--shared-catalog',str(catalog)],check=True)
-        subprocess.run([sys.executable,'-B',str(archive),'--coverage',str(directory/'coverage.json'),
+        result=prepared_images[owner]['compile'](merged,catalog)
+        archive_image(['--coverage',str(directory/'coverage.json'),
                         '--image-dir',str(directory),'--archive',str(directory/f'libheartgold_overlay_{manifest[owner]["id"]}.a'),
-                        '--ar',str(a.llvm_bin/'llvm-ar'),'--image-name',owner],check=True)
+                        '--ar',str(a.llvm_bin/'llvm-ar'),'--image-name',owner],coverage=result['coverage'])
     dependencies={Path(__file__).resolve(),Path(__file__).with_name('code_ids.py').resolve(),driver,archive,a.game/'main.lsf'}
     if a.prior_catalog and prior_path.resolve()!=catalog.resolve():
         dependencies.add(prior_path.resolve())

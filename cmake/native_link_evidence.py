@@ -188,8 +188,9 @@ def recorded_link_tokens(build: Path, target: str) -> list[str]:
         raise FileNotFoundError('Expected configured Ninja build: '+str(build))
     output = subprocess.run(['ninja', '-C', str(build), '-t', 'commands', target],
                             capture_output=True, text=True, check=True).stdout
-    candidates = []
-    for line in output.splitlines():
+    # The last qualifying action is authoritative. Do not tokenize thousands
+    # of unrelated prerequisite compile commands to rediscover it.
+    for line in reversed(output.splitlines()):
         tokens = shlex.split(line)
         if tokens[:2] == [':', '&&']:
             tokens = tokens[2:]
@@ -198,10 +199,8 @@ def recorded_link_tokens(build: Path, target: str) -> list[str]:
         if '-o' in tokens and '-c' not in tokens:
             index = tokens.index('-o')
             if index+1 < len(tokens):
-                candidates.append(tokens)
-    if not candidates:
-        raise ValueError('No Ninja linker invocation for '+target)
-    return candidates[-1]
+                return tokens
+    raise ValueError('No Ninja linker invocation for '+target)
 
 
 def parse_link_command(link: Path, build: Path) -> tuple[list[LinkInput], list[str]]:

@@ -1,3 +1,7 @@
+#include <unistd.h>
+#include <sys/wait.h>
+#include <signal.h>
+#include <errno.h>
 /* Actual slot callback and SPL init/load over a real native ExpHeap. */
 #include "global.h"
 #include "particle_system_internal.h"
@@ -37,20 +41,94 @@ void TestBattleParticleWorkspace(const char *path) {
         offset+=size;
     }
     CHECK(fat && data && count);
-    // Reproduce the original corruption before testing the translated owner.
-    NNSFndHeapHandle oldHeap=NNS_FndCreateExpHeapEx(arena,sizeof arena,0);CHECK(oldHeap);
-    unsigned char *oldWork=NNS_FndAllocFromExpHeapEx(oldHeap,0x4800,8);CHECK(oldWork);
-    unsigned char *oldVictim=NNS_FndAllocFromExpHeapEx(oldHeap,0x58a20,8);CHECK(oldVictim);
-    CHECK((unsigned char *)((ExpHeapBlock *)oldVictim-1)==oldWork+0x4800);
-    ParticleSystem oldSystem={0};oldSystem.heapStart=oldSystem.heapCurrent=oldWork;
-    oldSystem.heapEnd=oldWork+0x4800;sParticleSystems[0]=&oldSystem;
-    SPL_Init(ParticleSystem_AllocSlot0,20,200,5,6,63);
-    CHECK(slotOverflows==1);
-    CHECK(((ExpHeapBlock *)oldVictim)[-1].signature==0);
-    CHECK((unsigned char *)oldSystem.heapCurrent-oldWork-0x4800==1864);
-    puts("Original 0x4800 arena reproduced: particle callback crosses end by 1864 bytes and zeros adjacent USED header");
-    // Its lists are intentionally destroyed: discard the heap, never free it.
-    NNS_FndDestroyExpHeap(oldHeap);slotOverflows=0;
+
+    // HG_SPL_EXPECT_SAFE_REJECTION
+    // Exercise the actual production allocator with the old
+    // insufficient capacity. It must abort before corruption.
+    NNSFndHeapHandle oldHeap =
+        NNS_FndCreateExpHeapEx(arena, sizeof arena, 0);
+    CHECK(oldHeap);
+
+    unsigned char *oldWork =
+        NNS_FndAllocFromExpHeapEx(oldHeap, 0x4800, 8);
+    CHECK(oldWork);
+
+    unsigned char *oldVictim =
+        NNS_FndAllocFromExpHeapEx(oldHeap, 0x58a20, 8);
+    CHECK(oldVictim);
+
+    CHECK((unsigned char *)((ExpHeapBlock *)oldVictim - 1)
+          == oldWork + 0x4800);
+
+    ParticleSystem oldSystem = {0};
+    oldSystem.heapStart = oldSystem.heapCurrent = oldWork;
+    oldSystem.heapEnd = oldWork + 0x4800;
+    sParticleSystems[0] = &oldSystem;
+
+    int diagnostic[2];
+    CHECK(pipe(diagnostic) == 0);
+
+    pid_t child = fork();
+    CHECK(child >= 0);
+
+    if (child == 0) {
+        close(diagnostic[0]);
+
+        if (dup2(diagnostic[1], STDERR_FILENO) < 0)
+            _exit(2);
+
+        close(diagnostic[1]);
+
+        SPL_Init(ParticleSystem_AllocSlot0,
+                 20, 200, 5, 6, 63);
+
+        // Returning normally is a test failure.
+        _exit(0);
+    }
+
+    close(diagnostic[1]);
+
+    char message[4096] = {0};
+    size_t received = 0;
+
+    for (;;) {
+        char buffer[512];
+        ssize_t n = read(diagnostic[0], buffer, sizeof buffer);
+
+        if (n < 0 && errno == EINTR)
+            continue;
+
+        CHECK(n >= 0);
+        if (n == 0)
+            break;
+
+        size_t available = sizeof message - received - 1;
+        size_t copy = (size_t)n < available
+                    ? (size_t)n : available;
+
+        memcpy(message + received, buffer, copy);
+        received += copy;
+    }
+
+    close(diagnostic[0]);
+
+    int status = 0;
+    pid_t waited;
+
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+
+    CHECK(waited == child);
+    CHECK(WIFSIGNALED(status));
+    CHECK(WTERMSIG(status) == SIGABRT);
+    CHECK(strstr(message, "SPL arena overflow: slot=0") != NULL);
+
+    puts("PASS: original undersized SPL arena safely rejected");
+
+    sParticleSystems[0] = NULL;
+    NNS_FndDestroyExpHeap(oldHeap);
+    slotOverflows = 0;
     size_t maximum=0;unsigned loaded=0;
     unsigned char *smallEligible=calloc(count,1);CHECK(smallEligible);
     const u32 capacities[]={HG_BATTLE_PARTICLE_WORK_BYTES,HG_BATTLE_PARTICLE_SMALL_WORK_BYTES};

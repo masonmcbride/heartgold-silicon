@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, session as fixture_session
 import sys
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -21,9 +22,10 @@ def main():
     for name in ('build','image-root','llvm-bin','lowerer'):p.add_argument('--'+name,type=Path,required=True)
     a=p.parse_args();b=a.build.resolve();images=a.image_root.resolve();llvm=a.llvm_bin.resolve()
     out=b/'guest32-shared-tests';out.mkdir(parents=True,exist_ok=True)
+    fixture_session(b,'test_guest32_shared',out)
     game=ROOT/'upstream/pokeheartgold';commands=[]
     def run(args,ok=True):
-        r=subprocess.run(list(map(str,args)),capture_output=True,text=True)
+        r=fixture_run(list(map(str,args)),capture_output=True,text=True)
         commands.append(dict(command=list(map(str,args)),returncode=r.returncode,stdout=r.stdout,stderr=r.stderr))
         (out/'commands.json').write_text(json.dumps(commands,indent=2)+'\n')
         assert (r.returncode==0)==ok,r.stdout+r.stderr

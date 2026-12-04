@@ -6,9 +6,12 @@ sys.path.insert(0, str(ROOT / 'cmake'))
 import subprocess
 import os
 import tempfile
+import shutil
 import unittest
 from unittest.mock import patch
 import native_assembly_data as assembly
+from provider_software_execution import compile_step
+from incremental import snapshot_tools
 
 GAME=ROOT/'upstream/pokeheartgold'
 
@@ -25,13 +28,19 @@ class NativeDataTests(unittest.TestCase):
         self.assertEqual(sorted(data['relocations']),[i*8 for i in range(57) if i!=47])
 
     def test_every_complete_reviewed_member(self):
+        fixtures=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build/game'))/'reviewed-assembly-fixtures'
+        fixtures.mkdir(exist_ok=True)
+        compiler=shutil.which('clang');self.assertIsNotNone(compiler)
+        tools=snapshot_tools([compiler])
         with tempfile.TemporaryDirectory(dir=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',ROOT/'build'))) as directory:
             for original in assembly.REVIEWED_INPUTS:
                 with self.subTest(original=original):
                     blocks=assembly.recipe(GAME,original)
-                    source=Path(directory)/'data.S';obj=source.with_suffix('.o')
-                    source.write_text(assembly.emit(GAME,original))
-                    subprocess.run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
+                    source=fixtures/(Path(original).stem+'.S');obj=source.with_suffix('.o')
+                    text=assembly.emit(GAME,original)
+                    if not source.exists() or source.read_text()!=text:source.write_text(text)
+                    result=compile_step([compiler,'-arch','arm64','-c',str(source),'-o',str(obj)],tools)
+                    self.assertEqual(result.returncode,0,result.stderr)
                     evidence=assembly.validate_object(obj,blocks)
                     self.assertTrue(evidence['validated'])
                     # Independent object corruption must be rejected.
@@ -55,9 +64,11 @@ class NativeDataTests(unittest.TestCase):
                                 break
                             cursor+=size
                         expected_error='storage section type'
-                    obj.write_bytes(raw)
+                    # Negative validation gets its own copy; preserve the
+                    # content-checked compiler output for the next execution.
+                    corrupt=Path(directory)/'corrupt.o';corrupt.write_bytes(raw)
                     with self.assertRaisesRegex(ValueError,expected_error):
-                        assembly.validate_object(obj,blocks)
+                        assembly.validate_object(corrupt,blocks)
 
     def test_mixed_native_records_preserve_numeric_fields(self):
         blocks={b['symbol']:b for b in assembly.recipe(GAME,'asm/field_move_effects_data.o')}

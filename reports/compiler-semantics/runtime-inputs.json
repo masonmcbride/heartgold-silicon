@@ -1,0 +1,15 @@
+{
+  "work": "/var/folders/s3/k2gp2w6s5q1c1qlxwg9sp9qc0000gn/T/hg-semantic-runtime.qmm38p1z",
+  "inputs": [
+    {
+      "source": "/Users/mason/w/cs/fun/heartgold-silicon/local-runtime/source-cartridge.nds.sav",
+      "isolated": "/var/folders/s3/k2gp2w6s5q1c1qlxwg9sp9qc0000gn/T/hg-semantic-runtime.qmm38p1z/source-cartridge.nds.sav",
+      "sha256": "b2e44cb59f59837e81f4949cd6ec57c0143e806f75348c0f9dbec27f25cf77a4"
+    },
+    {
+      "source": "/Users/mason/w/cs/fun/heartgold-silicon/local-runtime/runtime-firmware.bin",
+      "isolated": "/var/folders/s3/k2gp2w6s5q1c1qlxwg9sp9qc0000gn/T/hg-semantic-runtime.qmm38p1z/runtime-firmware.bin",
+      "sha256": "5834a17d12e48a98c0f2c2e94fa310d74c320695e9719e9099e753d410c903d2"
+    }
+  ]
+}

@@ -52,7 +52,8 @@ def include_environment():
     return {key: os.environ.get(key) for key in ('CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH')}
 
 
-def load(path, game, build, records, adapted, flags, clang, output):
+def load(path, game, build, records, adapted, flags, clang, output, *, input_epoch=None):
+    fingerprint=input_epoch.fingerprint if input_epoch is not None else lambda path:sha(Path(path).read_bytes())
     raw = gzip.decompress(Path(path).read_bytes())
     raw = raw.replace(b'$GAME', encoded(game)).replace(b'$BUILD', encoded(build))
     data = json.loads(raw)
@@ -61,7 +62,7 @@ def load(path, game, build, records, adapted, flags, clang, output):
         raise ValueError('Unsupported declared provider ABI version')
     if contract['flags'] != list(flags):
         raise ValueError('Declared ABI frontend flags changed; regenerate ABI data explicitly')
-    actual_recipes = {name:sha((ROOT/name).read_bytes()) for name in contract['recipes']}
+    actual_recipes = {name:fingerprint(ROOT/name) for name in contract['recipes']}
     if contract['compiler'] != compiler_version(clang) or contract['recipes'] != actual_recipes:
         raise ValueError('Declared ABI compiler contract changed; regenerate ABI data explicitly')
     if contract['include_environment'] != include_environment():
@@ -72,10 +73,10 @@ def load(path, game, build, records, adapted, flags, clang, output):
     for scope, files in contract['inputs'].items():
         for relative, expected in files.items():
             source = roots[scope]/relative
-            actual = generated_hash(source, build) if scope == 'build' else sha(source.read_bytes())
+            actual = generated_hash(source, build) if scope == 'build' else fingerprint(source)
             if actual != expected:
                 raise ValueError('Declared ABI input changed: '+scope+'/'+relative)
-    virtual = {str(Path(entry['name']).relative_to(game)): sha(Path(entry['external-contents']).read_bytes())
+    virtual = {str(Path(entry['name']).relative_to(game)): fingerprint(Path(entry['external-contents']))
                for entry in adapted}
     if virtual != contract['virtual']:
         raise ValueError('Declared ABI adaptations changed; regenerate ABI data explicitly')

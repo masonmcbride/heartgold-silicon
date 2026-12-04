@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from fixture_state import run as fixture_run, session as fixture_session
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,11 +21,12 @@ def main():
     args = parser.parse_args()
     out = args.build.resolve()/'guest32-call-result-tests'
     out.mkdir(parents=True, exist_ok=True)
+    fixture_session(args.build.resolve(),'test_guest32_call_results',out)
     commands = []
 
     def run(command, succeeds=True):
         command = list(map(str, command))
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = fixture_run(command, capture_output=True, text=True)
         commands.append(dict(command=command, returncode=result.returncode,
                              stdout=result.stdout, stderr=result.stderr))
         (out/'commands.json').write_text(json.dumps(commands, indent=2)+'\n')

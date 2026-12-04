@@ -1,0 +1,57 @@
+{
+  "bowser_repository": "https://github.com/istornz/bowsers-inside-story-decomp",
+  "revision": "c161ec5009545a66ef797679ed21867a750f82b6",
+  "scope": "Main-image symbol comparison and one allocator frontend probe; not a port or full overlap measurement",
+  "main_image_function_entries": 1875,
+  "main_image_non_address_names": 32,
+  "exact_name_intersection_with_heartgold_provider_definitions": [
+    "FS_LoadOverlay",
+    "FS_LoadOverlayInfo",
+    "FS_StartOverlay",
+    "FS_UnloadOverlay"
+  ],
+  "overlay_symbol_files": 141,
+  "allocator_probe": {
+    "result": "ARM32 LLVM IR emitted successfully; lowering/link/execution not tested",
+    "defined_functions": [
+      "func_ov002_02069820",
+      "func_ov002_02069a88",
+      "func_ov002_02069bbc",
+      "func_ov002_02069bdc",
+      "func_ov002_02069c98"
+    ],
+    "target_data_layout": "\"e-m:o-p:32:32-Fi8-f64:32:64-v64:32:64-v128:32:128-a:0:32-n32-S32\"",
+    "warning": "Host macOS sysroot differs from ARMv5 target; probe is not an ABI compatibility proof"
+  },
+  "inputs": {
+    "symbols.txt": "d1ffeeed98ebeb512f9e95c3392418e44dd6962147ef424e9b7f795644024b36",
+    "types.h": "7a30590b6367a50cd44d954f209a607b125c7fc3f98870778dada45c6394347f",
+    "config.yaml": "16d002c0cb7cb232b9e36c5a7f214cce6bd81354ef36df0f84b7e4afede46836",
+    "sample.cpp": "8b284abd9b0cb4eab454d68a506d992c307fcd794241bcee847d89a795b78c76",
+    "delinks.txt": "dabb2f49346291a3a1d1e7afe4ad4daec72bbfbd682d71f422118160bace3d7a",
+    "ov002.cpp": "60dea2099c96cc6593cbdec8876c7c8a1ee972dcec3521c20e759cb718deea35"
+  },
+  "reuse_assessment": {
+    "candidate_shared_core": [
+      "LLVM guest32 lowering and code generation, subject to unsupported-IR checks",
+      "content-validated build receipts and batched frontend infrastructure",
+      "overlay ownership/generation lifecycle",
+      "Metal DS graphics, desktop input and audio host services, behind verified SDK bindings"
+    ],
+    "adaptation_required": [
+      "dsd config/symbol/relocation importer instead of HeartGold main.lsf and address-label conventions",
+      "game-specific frontend flags/include paths and original C++ ABI policy",
+      "provider ownership, callback roots, layouts and SDK binding evidence per game"
+    ],
+    "not_reusable_as_proof": [
+      "HeartGold source hashes and layout exceptions",
+      "function-name matches as implementation or ABI equivalence",
+      "HeartGold gameplay and renderer regression results as Bowser compatibility"
+    ],
+    "major_missing_work": [
+      "ARM/Thumb machine-code translation for unavailable source",
+      "Bowser hardware-service binding, boot and gameplay verification",
+      "exception tables/constructors and DS protection handling audit"
+    ]
+  }
+}

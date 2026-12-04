@@ -7,6 +7,7 @@ _Static_assert(sizeof(HG_NANR_SequenceAttr) == sizeof(NNSG2dUserExAnimSequenceAt
 _Static_assert(sizeof(HG_NANR_FrameAttr) == sizeof(NNSG2dUserExAnimFrameAttr), "frame ABI");
 #endif
 #include <assert.h>
+#include <stdlib.h>
 #ifdef HG_NANR_TEST_SDK
 #include <stdlib.h>
 #undef assert
@@ -56,6 +57,25 @@ static void test_taau(void) {
     memcpy(saved, raw, sizeof(raw));
     for (unsigned repeat = 0; repeat < 100; ++repeat) {
         assert(hg_nanr_decode(raw, sizeof(raw), &v) == HG_NANR_OK);
+        if (repeat & 1) {
+            size_t required;
+            assert(hg_nanr_measure(raw, sizeof(raw), &required) == HG_NANR_OK && required);
+            void *arena = malloc(required + 16);
+            assert(arena);
+            memset(arena, 0xa5, required + 16);
+            HG_NANR_Bank bank;
+            assert(hg_nanr_decode_into(raw, sizeof(raw), arena, required - 1, &bank) == HG_NANR_INVALID);
+            assert(!bank.sequences);
+            assert(hg_nanr_decode_into(raw, sizeof(raw), (uint8_t *)arena + 1, required, &bank) == HG_NANR_INVALID);
+            assert(hg_nanr_decode_into(raw, sizeof(raw), arena, required, &bank) == HG_NANR_OK);
+            assert((uintptr_t)bank.sequences >= (uintptr_t)arena);
+            assert((uintptr_t)bank.frames < (uintptr_t)arena + required);
+            for (unsigned k = 0; k < 16; ++k) assert(((uint8_t *)arena)[required + k] == 0xa5);
+            hg_nanr_release(&v);
+            // Run the same nested-attribute assertions on caller-owned storage.
+            v.bank = bank;
+            v.allocation = arena;
+        }
         const HG_NANR_Extended *ex = v.bank.extended;
 #ifdef HG_NANR_TEST_SDK
         const NNSG2dUserExAnimAttrBank *bank = NNS_G2dGetUserExAnimAttrBank(

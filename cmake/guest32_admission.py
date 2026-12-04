@@ -19,18 +19,10 @@ from native_link_evidence import recorded_link_tokens
 
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    for n in ('build','closure','out','llvm-bin','lowerer'):
-        p.add_argument('--'+n, type=Path, required=True)
-    a = p.parse_args()
+def admit(a, report):
     b, closure, out = a.build.resolve(), a.closure.resolve(), a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     game = ROOT/'upstream/pokeheartgold'
-    report = dict(admitted=False, images={}, consumers={}, barriers=[], scope='production admission, not name-based ABI substitution')
-
-    def save():
-        (out/'admission.json').write_text(json.dumps(report, indent=2)+'\n')
 
     def run(args, log):
         r = subprocess.run(list(map(str,args)), capture_output=True, text=True)
@@ -71,7 +63,6 @@ def main():
             run([sys.executable,ROOT/'cmake/native_overlay_preflight.py','--otool','/usr/bin/otool',image],f'{owner}-preflight.log').check_returncode()
             actual = bindings(image, owners)
             report['images'][owner] = dict(path=str(image), sha256=hashlib.sha256(image.read_bytes()).hexdigest(),summary=coverage['summary'],bindings=actual,exact_members=True)
-        save()
 
     # Whole original consumer images, including C++, go through the same compiler.
     # A standalone synthetic storage plan is never accepted for production.
@@ -97,7 +88,6 @@ def main():
             elif name in storage:
                 data[symbol] = dict(guest_view=storage[name],admission='not admitted: DS view does not establish native layout or ownership')
         report['native_partial_links'][target] = dict(returncode=r.returncode,unresolved=missing,functions=functions,data=data)
-    save()
     common = ['--game',game,'--build',b,'--llvm-bin',a.llvm_bin,'--lowerer',a.lowerer]
     # OVY_75's actual link exposes GtsServer_* and title-screen data providers.
     # Compile their complete original owners too, rather than importing a
@@ -130,7 +120,6 @@ def main():
         if r.returncode and not (directory/'shared.json').exists():
             row.update(cause='storage-or-ABI-proof' if (directory/'plan.json').exists()
                        else 'original-member-or-code-ownership',diagnostic=r.stderr)
-            save()
             continue
         if r.returncode:
             row.update(cause='original-caller-compilation',diagnostic=r.stderr)
@@ -158,7 +147,6 @@ def main():
         if coverage.is_file():
             row['coverage'] = str(coverage)
             row['summary'] = json.loads(coverage.read_text())['summary']
-        save()
 
     # The completed overlay links cannot authorize copies of native main state.
     from guest32_state import conflicts
@@ -175,7 +163,22 @@ def main():
             requirement='Byte layout alone does not admit native callers, threads or image callbacks')
     report['barriers'].append(dict(cause='shared-main-state-ownership',potential_conflicts=state,requirement='lower participating native caller/state closure or prove typed boundaries; never instantiate a second main state'))
     report['barriers'].append(dict(cause='production-entry-and-lifecycle',requirement='native callers do not supply a guest arena; original guest initializers, per-image reset, callback and thread-entry admission remain required'))
-    save()
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for n in ('build','closure','out','llvm-bin','lowerer'):
+        p.add_argument('--'+n, type=Path, required=True)
+    a = p.parse_args()
+    out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
+    report=dict(admitted=False, images={}, consumers={}, barriers=[],
+                scope='production admission, not name-based ABI substitution')
+    try:
+        admit(a,report)
+    finally:
+        # Publish once, preserving partial diagnostics on failure. A write
+        # failure must propagate before emitting the expected rejection.
+        (out/'admission.json').write_text(json.dumps(report,indent=2)+'\n')
     raise SystemExit('Production guest32 admission rejected; see '+str(out/'admission.json'))
 
 
