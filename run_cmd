@@ -26,7 +26,7 @@ for input in "$HEARTGOLD_SAVE" "$HEARTGOLD_CARTRIDGE" "$HEARTGOLD_FIRMWARE"; do
 done
 
 case "${1:-}" in
-    --plaza) shift; exec python3 ./tools/run_local_plaza.py "$@" ;;
+    --plaza) shift; exec uv run --script ./tools/run_local_plaza.py "$@" ;;
     '') exec ./build/game/heartgold ;;
     -d|--debug) exec lldb -o run ./build/game/heartgold ;;
     *) echo 'Usage: ./run_cmd [--plaza] [-d|--debug]' >&2; exit 2 ;;

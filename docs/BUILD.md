@@ -9,6 +9,7 @@ Use Apple Silicon macOS with Homebrew, Git and Xcode Command Line Tools installe
 The entrypoint selects LLVM 23 for C/C++, Apple's Objective-C++/Metal tools,
 Ninja, CMake 3.30+, PNG and ZLIB. It bootstraps uv and managed CPython 3.12.12
 under `build/game/bootstrap`; generators need no pip packages.
+Repository tools use uv with the pinned, managed CPython 3.12.12.
 
 ## Build contract
 
@@ -59,7 +60,7 @@ distribution decoding and Mystery Gift redemption paths remain in the game.
 Select a compatible 856-byte Wonder Card by encoding it into a station directory:
 
 ```sh
-python3 tools/radio/encode_distribution.py event.pcd local-runtime/distributions/beacons
+uv run tools/radio/encode_distribution.py event.pcd local-runtime/distributions/beacons
 ./run_cmd
 ```
 
@@ -79,7 +80,7 @@ This starts missing CaseSignal and Nintendo WFC services, waits for readiness,
 and launches the game with the local backend. Existing services are reused; only
 services started by the launcher are stopped when the game exits. Service logs
 are in `build/game/logs/plaza-*.log`. Keycloak must already be running with the
-local Plaza browser client provisioned by `python3 tools/setup_local_plaza_auth.py`.
+local Plaza browser client provisioned by `uv run tools/setup_local_plaza_auth.py`.
 CaseSignal must be built at `CASESIGNAL_ROOT` (default: `~/w/cs/fun/casesignal`).
 The existing private JSON configuration files remain in `local-runtime/`.
 
@@ -97,7 +98,7 @@ tracked; cartridge, firmware and private service configuration remain local.
 Validate the corrected native save layout and sector/Mystery Gift checksums:
 
 ```sh
-python3 tools/migrate_pokemon_abi_save.py local-runtime/source-cartridge.nds.sav
+uv run tools/migrate_pokemon_abi_save.py local-runtime/source-cartridge.nds.sav
 ```
 
 For older native saves with the widened Pokémon layout, pass an unused output
@@ -113,7 +114,7 @@ repeat wireless reception while keeping your current story progress, close the
 game and clear Mystery Gift before each attempt:
 
 ```sh
-python3 tools/clear_mystery_gift.py
+uv run tools/clear_mystery_gift.py
 ./run_cmd
 ```
 

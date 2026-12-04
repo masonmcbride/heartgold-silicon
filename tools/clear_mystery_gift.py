@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = "==3.12.12"
+# dependencies = []
+# ///
 """Clear Wonder Cards, pending gifts and receipt history in the current native save.
 
 Close the game first. Party/PC Pokemon, story progress and Mystery Gift menu
@@ -9,10 +13,14 @@ import argparse
 import os
 from pathlib import Path
 import stat
+import sys
 import struct
 import tempfile
 
 from migrate_pokemon_abi_save import BANK_SIZE, FOOTER, MAGIC, SIZES, crc16, make_layout, specs
+
+if sys.implementation.name != 'cpython' or sys.version_info[:3] != (3, 12, 12):
+    raise SystemExit('Use uv run tools/clear_mystery_gift.py; CPython 3.12.12 is required.')
 
 ROOT = Path(__file__).resolve().parents[1]
 ROWS = make_layout(SIZES)

@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = "==3.12.12"
+# dependencies = []
+# ///
 """Own missing local Plaza services for one game/debugger session."""
 import json
 import errno
@@ -12,6 +16,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+if sys.implementation.name != 'cpython' or sys.version_info[:3] != (3, 12, 12):
+    raise SystemExit('Use uv run tools/run_local_plaza.py; CPython 3.12.12 is required.')
 
 ROOT = Path(__file__).resolve().parents[1]
 
