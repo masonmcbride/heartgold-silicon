@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Minimal local Nintendo WFC connection-test endpoint.
+"""Local connection test, NAS, GameSpy, PeerChat, QR2 and Plaza stats services.
 
-Only the original conntest HTTP exchange is implemented.
-NAS, GameSpy, and Plaza admission are intentionally unsupported.
+CaseSignal browser authorization is separate from the original lobby protocol.
 """
 
 import argparse

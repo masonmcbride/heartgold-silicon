@@ -68,12 +68,26 @@ or `HEARTGOLD_RADIO_STATION= ./run_cmd` to disable virtual wireless.
 The encoder preserves event contents; it does not convert incompatible events.
 No distribution selector interface is included.
 
-Local Wi-Fi Plaza remains opt-in. Start the local servers described in the
-[network guide](GLOBAL_TERMINAL_NATIVE.md), then launch with:
+Local Wi-Fi Plaza remains opt-in:
 
 ```sh
-HEARTGOLD_WFC_BACKEND=local ./run_cmd
+./run_cmd --plaza
+# Add --debug to use LLDB with the same local services.
 ```
+
+This starts missing CaseSignal and Nintendo WFC services, waits for readiness,
+and launches the game with the local backend. Existing services are reused; only
+services started by the launcher are stopped when the game exits. Service logs
+are in `build/game/logs/plaza-*.log`. Keycloak must already be running with the
+local Plaza browser client provisioned by `python3 tools/setup_local_plaza_auth.py`.
+CaseSignal must be built at `CASESIGNAL_ROOT` (default: `~/w/cs/fun/casesignal`).
+The existing private JSON configuration files remain in `local-runtime/`.
+
+Entering Plaza opens employee browser sign-in. Authorization requires the local
+HR employee role; it does not bypass the original Nintendo lobby login. Browser
+and native admission have automated integration coverage; entering a working
+in-game lobby still requires gameplay verification. For services you manage
+separately, `HEARTGOLD_WFC_BACKEND=local ./run_cmd` remains available.
 
 `local-runtime/` holds one cartridge (`source-cartridge.nds`), the canonical save
 (`source-cartridge.nds.sav`), firmware, distributions, local service configuration

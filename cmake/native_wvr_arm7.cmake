@@ -50,6 +50,9 @@ add_executable(local_plaza_join_probe tests/local_plaza_join_probe.c)
 target_link_libraries(local_plaza_join_probe PRIVATE native_host)
 target_include_directories(local_plaza_join_probe PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
 set_tests_properties(native_http PROPERTIES TIMEOUT 20)
+add_test(NAME local_plaza_launcher COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tests/test_local_plaza_launcher.py")
+set_tests_properties(local_plaza_launcher PROPERTIES TIMEOUT 30)
 
 # Durable receive-side regressions. These do not establish live WM readiness.
 foreach(radio_test IN ITEMS virtual_radio distribution_station wifi_mac)
