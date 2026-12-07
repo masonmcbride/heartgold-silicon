@@ -24,7 +24,8 @@ int main(void)
 
     puts("PASS: station invisible on wrong channel");
 
-    assert(HG_RadioSetChannel(&radio, 6));
+    /* tools/radio/encode_distribution.py broadcasts this fixture on channel 7. */
+    assert(HG_RadioSetChannel(&radio, 7));
 
     for (unsigned i = 1; i <= 20; ++i) {
         uint64_t t =
@@ -33,7 +34,7 @@ int main(void)
         assert(HG_StationTick(&station, &radio, t));
         assert(HG_RadioReceive(&radio, &frame));
 
-        assert(frame.channel == 6);
+        assert(frame.channel == 7);
         assert(frame.timestamp_us == t);
 
         assert(!HG_StationTick(&station, &radio, t));

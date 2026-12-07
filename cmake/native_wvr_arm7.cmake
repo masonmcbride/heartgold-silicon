@@ -49,6 +49,9 @@ add_test(NAME native_http COMMAND test_native_http)
 add_executable(local_plaza_join_probe tests/local_plaza_join_probe.c)
 target_link_libraries(local_plaza_join_probe PRIVATE native_host)
 target_include_directories(local_plaza_join_probe PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
+add_test(NAME local_plaza_casesignal COMMAND local_plaza_join_probe --casesignal)
+set_tests_properties(local_plaza_casesignal PROPERTIES
+    ENVIRONMENT "HEARTGOLD_WFC_BACKEND=local;HEARTGOLD_NO_BROWSER=1")
 set_tests_properties(native_http PROPERTIES TIMEOUT 20)
 add_test(NAME local_plaza_launcher COMMAND "${Python3_EXECUTABLE}" -B
     "${PROJECT_SOURCE_DIR}/tests/test_local_plaza_launcher.py")

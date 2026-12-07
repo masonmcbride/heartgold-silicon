@@ -1,0 +1,23 @@
+{
+  "archive": "upstream/pokeheartgold/files/a/2/4/5",
+  "overlay_bg": {
+    "layer": 0,
+    "image": 36,
+    "character_base": "0x10000"
+  },
+  "photo_bg1": {
+    "layer": 1,
+    "image": 37,
+    "intended_character_base": "0x20000",
+    "previous_upload_base": "0x00000"
+  },
+  "photo_bg2": {
+    "layer": 2,
+    "image": 38,
+    "intended_character_base": "0x30000",
+    "previous_upload_base": "0x10000"
+  },
+  "wrapped-upload.png": "BG0 screen map and palette for image 36 interpreted with image 38 character data, reproducing the BG2 upload overwriting BG0.",
+  "expected-photo.png": "Image 38 decoded using its own screen map, character data and palette.",
+  "verification": "Asset reconstruction only. No production build, test suite, or in-game replay performed."
+}

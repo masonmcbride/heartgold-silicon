@@ -20,19 +20,21 @@ T.NAMES.update({487:'Giratina',74:'Geodude',27:'Sandshrew',95:'Onix',41:'Zubat',
 
 
 def load():
-    if not PATH.exists():
+    path = S.get('route_path', PATH)
+    if not path.exists():
         return {}
-    data = json.loads(PATH.read_text())
+    data = json.loads(path.read_text())
     if data.get('version') != 1:
         raise RuntimeError('Unknown route file format')
     return data['routes']
 
 
 def persist(routes):
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_suffix('.tmp')
+    path = S.get('route_path', PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix('.tmp')
     tmp.write_text(json.dumps({'version':1,'routes':routes}, indent=2)+'\n')
-    tmp.replace(PATH)
+    tmp.replace(path)
 
 
 # ARM64 offsets derived from the upstream declarations, not DS offsets.
@@ -170,7 +172,7 @@ def validate(rows, name):
     if len(rows)<2:
         raise RuntimeError('Record at least two different tiles')
     if name=='farm' and len({r['p'][0] for r in rows})!=1:
-        raise RuntimeError('Farm route must remain inside the cave')
+        raise RuntimeError('Farm route must remain on one map')
     if len({tuple(r['p']) for r in rows})!=len(rows):
         raise RuntimeError('Record a simple path without doubling back')
     if any(r['key'] not in DIR.values() for r in rows[:-1]):
@@ -353,15 +355,15 @@ def teach(debugger,command,result,internal):
             ok=(d['battle_type']==0 and d.get('battle_lead')==487 and d['enemy'] in DEFENSE and d['DEF_EV']+g<=252 and sum(d[k] for k in KEYS)+g<=510)
             if not ok:
                 T.clear(t,True); T.report(desc(d)+'\nFlee manually; not an approved Defense encounter.'); debugger.HandleCommand('continue'); return
-            if d['LEVEL']>=10 and d['MOVE1']==225 and d['MOVE1_PP']>=3 and d['HP']*4>=3*d['MAX_HP'] and not d['STATUS'] and d['LEVEL']>=d['enemy_level']:
+            if d['LEVEL']>=5 and d['MOVE1']==225 and d['MOVE1_PP']>=3 and d['HP']*4>=3*d['MAX_HP'] and not d['STATUS'] and d['LEVEL']>=d['enemy_level']:
                 T.arm(t,1800,'Battle_Exit'); T.report(desc(d)+f'\nDragonBreath A pulses; +{g} Defense EVs. Supervise menus.'); debugger.HandleCommand('continue'); return
             S['approved']=True; T.clear(t,True)
             T.report(desc(d)+'\nSwitch to Heracross manually, select suitable attack, pause at move menu, teach fight.'); debugger.HandleCommand('continue'); return
         if d['DEF_EV']>=252 or d['DEF_EV']+g>252 or sum(d[k] for k in KEYS)+g>510:
             T.clear(t,True); T.report(desc(d)+'\nDefense goal reached or next KO would overshoot.'); return
-        if cmd=='run' and d['LEVEL']>=10 and d['MOVE1']!=225:
+        if cmd=='run' and d['LEVEL']>=5 and d['MOVE1']!=225:
             raise RuntimeError('Put DragonBreath (225) in move slot 1 first')
-        need_heal=(not d['MAX_HP'] or d['HP']*4<3*d['MAX_HP'] or d['STATUS'] or (d['LEVEL']>=10 and d['MOVE1_PP']<3))
+        need_heal=(not d['MAX_HP'] or d['HP']*4<3*d['MAX_HP'] or d['STATUS'] or (d['LEVEL']>=5 and d['MOVE1_PP']<3))
         purpose=('heal' if need_heal else 'farm') if cmd=='run' else cmd
         arm_route(t,purpose); T.report(desc(d)+'\nFollowing recorded '+purpose+' route.'); debugger.HandleCommand('continue')
     except Exception:
@@ -499,6 +501,24 @@ def mon_info(t,ptr):
     keys=['SPECIES','LEVEL','HP','MAX_HP','STATUS']+[f'MOVE{i}' for i in range(1,5)]+[f'MOVE{i}_PP' for i in range(1,5)]
     return {k:T.mondata(t,ptr,k,fs) for k in keys}
 
+def auto_snapshot(t):
+    d=T.snapshot(t)
+    policy=AUTO.get('policy')
+    if policy:
+        fs=T.fields()
+        for key in ['PERSONALITY']+[f'MOVE{i}' for i in range(2,5)]+[f'MOVE{i}_PP' for i in range(2,5)]:
+            d[key]=T.mondata(t,d['pointer'],key,fs)
+        policy.validate_mon(d)
+        if AUTO.setdefault('personality',d['PERSONALITY'])!=d['PERSONALITY']:
+            raise RuntimeError('The lead Giratina changed; stop and inspect the party')
+    return d
+
+def auto_ev_key(): return AUTO['policy'].ev_key if AUTO.get('policy') else 'DEF_EV'
+def auto_goal(): return AUTO['policy'].goal if AUTO.get('policy') else 252
+def auto_gain(d): return AUTO['policy'].gain(d) if AUTO.get('policy') else gain(d)
+def auto_label(): return AUTO['policy'].label if AUTO.get('policy') else 'Defense'
+def auto_helper(t,d): return get_helper(t) if not AUTO.get('policy') and d['LEVEL']<5 else None
+
 def get_helper(t):
     save=T.call(t,'SaveData_Get','void *'); party=T.call(t,'SaveArray_Party_Get','void *','void *',f'(void *){save:#x}')
     if T.call(t,'Party_GetCount','int','void *',f'(void *){party:#x}')<2: raise RuntimeError('Heracross must be in slot 2')
@@ -510,6 +530,7 @@ def get_helper(t):
 # Prefer super-effective moves; otherwise use known damaging moves only.
 HELPER_MOVES=(370,280,249,179,67,69,30,31,332,224,65,33)
 def attack_slot(d,helper=False):
+    if AUTO.get('policy') and not helper: return AUTO['policy'].attack_slot(d)
     for move in (HELPER_MOVES if helper else (225,)):
         for i in range(1,5):
             if d[f'MOVE{i}']==move and d[f'MOVE{i}_PP']>0: return i-1
@@ -522,6 +543,7 @@ def auto_command_menu(f,bp,internal):
         if reg(f,'x2')!=0: return False
         bs=reg(f,'x0'); slot=reg(f,'x3'); t=cb_target(f)
         if slot not in (0,1): return halt(f,'Unexpected active party slot '+str(slot))
+        if AUTO.get('policy') and slot!=0: return halt(f,'HP farming requires Giratina to stay active')
         if AUTO.get('switch_pending'): return halt(f,'Switch did not complete; inspect party menu')
         AUTO['turns']+=1
         if AUTO['turns']>20: return halt(f,'Battle turn limit reached')
@@ -531,7 +553,7 @@ def auto_command_menu(f,bp,internal):
         if d['HP']*3<d['MAX_HP'] or d['HP']==0 or d['STATUS']:
             action='flee'; AUTO['need_heal']=True
         elif not AUTO['approved']: action='flee'
-        elif slot==0 and AUTO['lead_level']<10:
+        elif slot==0 and AUTO['lead_level']<5 and not AUTO.get('policy'):
             action='switch'
         else:
             move=attack_slot(d,slot==1)
@@ -544,13 +566,16 @@ def auto_command_menu(f,bp,internal):
 def auto_encounter(f,bp,internal):
     try:
         if AUTO['phase']!='field': return halt(f,'Unexpected encounter during non-field state')
-        t=cb_target(f); d=T.snapshot(t); g=gain(d)
+        t=cb_target(f); d=auto_snapshot(t); g=auto_gain(d); key=auto_ev_key(); goal=auto_goal()
         if d.get('battle_type')!=0 or d.get('battle_lead')!=487: return halt(f,'Not a wild Giratina encounter')
         if d['SPECIES']!=487: return halt(f,'Giratina not leading')
-        ok=d['enemy'] in DEFENSE and d['DEF_EV']+g<=252 and sum(d[k] for k in KEYS)+g<=510 and S.get('purpose')=='farm'
-        AUTO.update(phase='battle', approved=ok, lead_level=d['LEVEL'], before=d['DEF_EV'], expected=g if ok else 0, turns=0, menu_ready=False, action=None, switch_pending=False, party_picked=False, budget=0)
+        allowed=AUTO['policy'].species if AUTO.get('policy') else DEFENSE
+        ok=d['enemy'] in allowed and d[key]+g<=goal and sum(d[k] for k in KEYS)+g<=510 and S.get('purpose')=='farm'
+        AUTO.update(phase='battle', approved=ok, lead_level=d['LEVEL'], before=d[key],
+            before_evs=tuple(d[k] for k in KEYS), expected=g if ok else 0, turns=0, menu_ready=False,
+            action=None, switch_pending=False, party_picked=False, budget=0)
         S['mask']=0
-        log(f"{T.NAMES.get(d['enemy'],d['enemy'])} Lv {d['enemy_level']}; {'train' if ok else 'flee'}; Giratina Lv {d['LEVEL']} DEF {d['DEF_EV']}/252")
+        log(f"{T.NAMES.get(d['enemy'],d['enemy'])} Lv {d['enemy_level']}; {'train' if ok else 'flee'}; Giratina Lv {d['LEVEL']} {auto_label()} EVs {d[key]}/{goal}")
         return False
     except Exception: return halt(f,traceback.format_exc())
 
@@ -561,8 +586,9 @@ def auto_exit(f,bp,internal):
     return False
 
 def need_heal(d,helper=None):
+    if AUTO.get('policy'): return AUTO['policy'].need_heal(d)
     if not d['MAX_HP'] or d['HP']*4<d['MAX_HP']*3 or d['STATUS']: return True
-    if d['LEVEL']>=10 and d['MOVE1_PP']<3: return True
+    if d['LEVEL']>=5 and d['MOVE1_PP']<3: return True
     if helper and (helper['HP']*4<helper['MAX_HP']*3 or helper['STATUS'] or attack_slot(helper,True) is None): return True
     return False
 
@@ -582,28 +608,31 @@ def auto_field(f,bp,internal):
         else: p=position(f)
         if AUTO['phase']=='after_battle':
             AUTO.update(phase='field',budget=0,refresh=True)
-            d=T.snapshot(t)
-            delta=d['DEF_EV']-AUTO['before']
-            if delta not in (0,AUTO['expected']) or (not AUTO['approved'] and delta): return halt(f,'Unexpected Defense EV delta '+str(delta))
-            log(f"Giratina Lv {d['LEVEL']}: DEF {d['DEF_EV']}/252 (+{delta})")
+            d=auto_snapshot(t); key=auto_ev_key()
+            delta=d[key]-AUTO['before']
+            if delta not in (0,AUTO['expected']) or (not AUTO['approved'] and delta): return halt(f,f'Unexpected {auto_label()} EV delta '+str(delta))
+            if AUTO.get('policy'): AUTO['policy'].verify_evs(AUTO['before_evs'],tuple(d[k] for k in KEYS),AUTO['expected'])
+            AUTO['empty_battles']=AUTO.get('empty_battles',0)+1 if AUTO['approved'] and not delta else 0
+            if AUTO['empty_battles']>=3: return halt(f,f'Three approved battles awarded no EVs; inspect Giratina')
+            log(f"Giratina Lv {d['LEVEL']}: {auto_label()} EVs {d[key]}/{auto_goal()} (+{delta})")
         if AUTO['phase']=='healing':
             # Do not leave the nurse until normal game dialogue has finished and
             # the party's persistent HP and PP reflect healing.
             if p!=tuple(load()['heal'][-1]['p']): return halt(f,'Moved away from Nurse Joy')
             if AUTO['budget']>=120 and AUTO['budget']-AUTO.get('last_heal_check',0)>=30:
                 AUTO['last_heal_check']=AUTO['budget']
-                d=T.snapshot(t); helper=get_helper(t) if d['LEVEL']<10 else None
+                d=auto_snapshot(t); helper=auto_helper(t,d)
                 if d['HP']==d['MAX_HP'] and not d['STATUS'] and not need_heal(d,helper):
                     AUTO.update(phase='field',budget=0,need_heal=False,refresh=False)
-                    choose_path(p,'return'); log('Healed; returning to cave')
+                    choose_path(p,'return'); log('Healed; returning to farming path')
             if AUTO['phase']=='healing': return False
         if AUTO.pop('refresh',False):
-            d=T.snapshot(t); g=gain(d)
+            d=auto_snapshot(t); g=auto_gain(d); key=auto_ev_key(); goal=auto_goal()
             if d['SPECIES']!=487: return halt(f,'Giratina must lead')
-            if d['DEF_EV']>=252: return halt(f"Defense training complete: {d['DEF_EV']} EVs")
-            if d['DEF_EV']+g>252 or sum(d[k] for k in KEYS)+g>510: return halt(f,'Next KO would overshoot; finish exact remainder manually')
-            if d['LEVEL']>=10 and d['MOVE1']!=225: return halt(f,'Put DragonBreath first before resuming')
-            helper=get_helper(t) if d['LEVEL']<10 else None
+            if d[key]>=goal: return halt(f,f"{auto_label()} training complete: {d[key]} EVs")
+            if d[key]+g>goal or sum(d[k] for k in KEYS)+g>510: return halt(f,f'Next KO would overshoot; remove EV-boosting item or finish the remainder manually')
+            if not AUTO.get('policy') and d['LEVEL']>=5 and d['MOVE1']!=225: return halt(f,f'Put DragonBreath first before resuming')
+            helper=auto_helper(t,d)
             heal=need_heal(d,helper) or AUTO.get('need_heal',False)
             routes=load(); nurse=tuple(routes['heal'][-1]['p'])
             # When interrupted en route, rejoin the corresponding recorded path.
@@ -612,13 +641,15 @@ def auto_field(f,bp,internal):
                 if heal:
                     AUTO.update(phase='healing',budget=0,last_heal_check=0); S['mask']=0; return False
                 purpose='return'
-            elif prior in ('heal','return') and p in [tuple(r['p']) for r in routes[prior]] and p[0]!=99: purpose=prior
+            elif prior in ('heal','return') and p in [tuple(r['p']) for r in routes[prior]]: purpose=prior
+            elif AUTO.get('policy') and not heal and p in [tuple(r['p']) for r in routes['return']]: purpose='return'
+            elif AUTO.get('policy') and heal and p in [tuple(r['p']) for r in routes['heal']]: purpose='heal'
             else: purpose='heal' if heal else 'farm'
             choose_path(p,purpose)
         S['last']=p; S['age']=0
         rows=S['path']; i=S['index']
         if list(p)!=rows[i]['p']:
-            if i+1>=len(rows) or list(p)!=rows[i+1]['p']: return halt(f'Route diverged at {p}')
+            if i+1>=len(rows) or list(p)!=rows[i+1]['p']: return halt(f,f'Route diverged at {p}')
             i+=1; S['index']=i; S['stalled']=0
         else: S['stalled']+=1
         if i==len(rows)-1:
@@ -630,7 +661,7 @@ def auto_field(f,bp,internal):
             else:
                 S['toward_end']=not S['toward_end']; S['path']=plan(p,'farm'); S['index']=0; S['stalled']=0; AUTO['budget']=0
             rows=S['path']; i=0
-        if S['stalled']>240: return halt(f'Blocked at {p}')
+        if S['stalled']>240: return halt(f,f'Blocked at {p}')
         S['mask']=rows[i]['key']
         return False
     except Exception: return halt(f,traceback.format_exc())
@@ -638,11 +669,13 @@ def auto_field(f,bp,internal):
 def auto_input(f,bp,internal):
     try:
         t=cb_target(f); phase=AUTO['phase']; AUTO['budget']+=1; n=AUTO['budget']
-        if n>(12000 if phase=='battle' else 3600): return halt(f'{phase} input timeout')
+        if n>(12000 if phase=='battle' else 3600): return halt(f,f'{phase} input timeout')
         mask=0
         if phase=='field':
             S['age']+=1; mask=S['mask'] if S['age']<=4 else 0
-        elif phase=='healing': mask=1 if n%18==1 else 0
+        elif phase=='healing':
+            facing=AUTO.get('heal_facing',0)
+            mask=facing if facing and n<=12 else (1 if n%18==1 else 0)
         elif phase=='battle':
             # If battle overlay symbols were stripped, never blindly mash A.
             required=('BattleInput_CursorMove_MainMenu','BattleInput_CursorMove_FightMenu','BattleController_EmitSelectCommand','BattleController_EmitDrawYesNoBox','BattleInput_CreateKeepForgetMenuObjects','BattleController_EmitPrintSendOutMessage')
@@ -662,13 +695,18 @@ def auto_input(f,bp,internal):
         return False
     except Exception: return halt(f,traceback.format_exc())
 
-def auto_start(t):
+def auto_start(t,policy=None,route_path=None,heal_facing=0):
+    if route_path is None: S.pop('route_path',None)
+    else: S['route_path']=route_path
     routes=load()
+    if any(k not in routes for k in ROUTES): raise RuntimeError('Record the farming path and healing round trip first')
     for k in ROUTES: validate(routes[k],k)
     concat(routes['farm'],routes['heal']); concat(routes['heal'],routes['return'])
-    if routes['return'][-1]['p']!=routes['farm'][-1]['p']: raise RuntimeError('Return endpoint does not match cave')
+    if routes['return'][-1]['p']!=routes['farm'][-1]['p']: raise RuntimeError('Return endpoint does not match farming endpoint')
+    if policy: policy.validate_routes(routes)
     if not S.get('verified') or S['verified'][0]!=t.GetProcess().GetProcessID(): S.pop('verified',None)
-    AUTO.clear(); AUTO.update(running=True,phase='starting',budget=0,returns={},hooks={},need_heal=False)
+    AUTO.clear(); AUTO.update(running=True,phase='starting',budget=0,returns={},hooks={},need_heal=False,
+        policy=policy,heal_facing=heal_facing)
     S.update(mode='auto',mask=0,path=None,purpose=None)
     try:
         T.arm(t,1800,'Battle_LaunchApp')
@@ -681,6 +719,16 @@ def auto_start(t):
 
 def teach(debugger,command,result,internal):
     args=command.strip().split()
+    if args and args[0]=='hp':
+        from hg_hoothoot import command_hp
+        return command_hp(sys.modules[__name__],debugger,' '.join(args[1:]),result,internal)
+    if S.get('route_path',PATH)!=PATH:
+        if args and args[0]=='stop':
+            AUTO['running']=False
+            return _manual_teach(debugger,command,result,internal)
+        if AUTO.get('running') or S.get('mode') in ('record','hp_probe'):
+            T.report('HP recorder/trainer is active; use teach hp stop before switching modes.');return
+        S.pop('route_path',None)
     if args and args[0] not in ('auto','run'):
         if args[0]=='stop': AUTO['running']=False
         return _manual_teach(debugger,command,result,internal)
@@ -695,4 +743,4 @@ def teach(debugger,command,result,internal):
 
 def __lldb_init_module(debugger,internal):
     debugger.HandleCommand(f'command script add --overwrite -f {__name__}.teach teach')
-    T.report('teach installed: teach (continuous), teach stop, teach status, teach routes, and existing route commands')
+    T.report('teach installed: teach (Defense), teach hp (Hoothoot HP farming), teach stop, teach status, teach routes, and recording commands')

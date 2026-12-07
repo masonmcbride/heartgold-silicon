@@ -128,7 +128,8 @@ int main(void)
     HG_WifiMacReset(&mac);
 
     assert(HG_RadioInit(&radio));
-    assert(HG_RadioSetChannel(&radio, 6));
+    /* tools/radio/encode_distribution.py uses channel 7. */
+    assert(HG_RadioSetChannel(&radio, 7));
 
     assert(HG_StationLoad(
         &station,

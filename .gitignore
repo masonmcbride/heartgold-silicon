@@ -26,6 +26,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 
+# Personal video exports
+/reports/videos/
+
 # macOS
 .DS_Store
 .AppleDouble

@@ -10,6 +10,7 @@ TRANSFORMS={
     'fs-overlay':filesystem.overlay,
     'fs-rom':filesystem.rom,
     'g2-frame':graphics.frame,
+    'bg-char-address':graphics.bg_char_address,
     'g3-math':graphics.math,
     'g3-state':graphics.state,
     'g3x':graphics.edge_colors,

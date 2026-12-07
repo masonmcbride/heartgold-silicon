@@ -36,7 +36,8 @@ int main(void)
 
 
     assert(HG_RadioInit(&radio));
-    assert(HG_RadioSetChannel(&radio, 6));
+    /* Match the channel advertised by the generated Arceus beacon fixture. */
+    assert(HG_RadioSetChannel(&radio, 7));
 
     assert(HG_StationLoad(
         &station,

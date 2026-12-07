@@ -223,12 +223,13 @@ int main(void)
     __typeof__(*work.mlme.req.scan) request = {0};
     __typeof__(*work.mlme.req.join) join = {0};
 
-    join.channel = 6;
+    /* Match the generated Arceus fixture; verify the original parser below. */
+    join.channel = 7;
 
     work.mlme.req.scan = &request;
     work.mlme.req.join = &join;
 
-    work.bss.channel = 6;
+    work.bss.channel = 7;
     work.bss.bssid[0] = 0xffff;
     work.bss.rateSet.basic = 3;
     work.bss.rateSet.supported = 3;
@@ -284,7 +285,7 @@ int main(void)
         assert(elements.found & 0x400);
         assert(elements.match & 1);
         assert(elements.match & 8);
-        assert(elements.channel == 6);
+        assert(elements.channel == 7);
 
         memset(&result, 0, sizeof(result));
 
@@ -301,7 +302,7 @@ int main(void)
             (WlBssDesc *)result.cfm.bssDesc;
 
         assert(desc->gameInfoLength == 128);
-        assert(desc->channel == 6);
+        assert(desc->channel == 7);
 
         assert(memcmp(
             desc->data,

@@ -1,0 +1,6 @@
+{
+  "published": false,
+  "canonical": "/Users/mason/w/cs/fun/heartgold-silicon/build/game/provider-closure170",
+  "error": "Provider inputs changed during compilation; generation not published",
+  "type": "ValueError"
+}

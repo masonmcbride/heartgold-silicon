@@ -8,6 +8,8 @@ extern "C" {
 int HG_LocalPlazaJoinPoll(void);
 void HG_LocalPlazaJoinReset(void);
 int HG_LocalPlazaJoinIsPending(void);
+/* Optional native integration for the general-inquiries counter. */
+const char *HG_LocalPlazaCaseSignalMessage(int bank, int message);
 #ifdef __cplusplus
 }
 #endif

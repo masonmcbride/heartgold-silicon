@@ -1,14 +1,30 @@
 /* SPDX-License-Identifier: MIT */
 #include <metal_stdlib>
+#include <metal_raytracing>
 using namespace metal;
+using namespace metal::raytracing;
 struct Vertex { int4 position; int4 color; int2 texcoord; int2 reserved; };
 struct Draw { uint first,count,polygon,texture,palette,viewport,control,wbuffer; };
 struct Registers { uint clear_color,clear_depth,banks[7],toon[32],alpha_ref,fog_color,fog_offset,fog[32],edges[8],control,image_offset; };
+struct LightSurface {
+    float4 inverseProjection[4],direction[4],lightColor[4];
+    float4 diffuse,ambient,specular,emission;
+    float4 position[4],texcoord[4],color[4];
+    uint flags[8];
+};
+struct LightTriangle { uint surface,a,b,c; };
+struct LightingParameters {
+    uint surfaces,triangles,samples,active,shadowSamples;
+    float shadowRadius;
+    uint padding[2];
+};
 struct Interpolated {
     float4 position [[position]];float4 color;float2 texcoord;
     float ds_depth [[center_no_perspective]];
     float3 triangle [[center_no_perspective]];
     uint draw_index [[flat]],edge_mask [[flat]];
+    float3 eye;
+    uint surface [[flat]];
 };
 Interpolated project_vertex(Vertex src,Draw draw,uint instance,uint corner) {
     float4 p=float4(src.position)/4096.0f;
@@ -33,6 +49,7 @@ Interpolated project_vertex(Vertex src,Draw draw,uint instance,uint corner) {
     // applying just that rounding to hardware triangles is not equivalent.
     Interpolated out;
     out.draw_index=instance;out.position=p;out.ds_depth=dsDepth;
+    out.eye=float3(0);out.surface=0;
     out.triangle=float3(corner==0,corner==1,corner==2);
     // Native fans distinguish perimeter edges from triangulation diagonals.
     // Raw compatibility callers supply triangles with zeroed reserved fields.
@@ -46,6 +63,21 @@ Interpolated project_vertex(Vertex src,Draw draw,uint instance,uint corner) {
 vertex Interpolated g3_vertex(const device Vertex *v [[buffer(0)]],
     const device Draw *draws [[buffer(1)]],uint id [[vertex_id]],uint instance [[instance_id]]) {
     return project_vertex(v[id],draws[instance],instance,(id-draws[instance].first)%3);
+}
+vertex Interpolated g3_lit_vertex(const device Vertex *v [[buffer(0)]],
+    const device Draw *draws [[buffer(1)]],const device LightSurface *surfaces [[buffer(4)]],
+    constant LightingParameters &lighting [[buffer(7)]],uint id [[vertex_id]],uint instance [[instance_id]]) {
+    Interpolated out=project_vertex(v[id],draws[instance],instance,(id-draws[instance].first)%3);
+    uint surface=uint(v[id].reserved.y);
+    if(lighting.active && surface && surface<=lighting.surfaces) {
+        const device LightSurface &s=surfaces[surface-1];
+        if(s.flags[7]) {
+            float4x4 inverse=float4x4(s.inverseProjection[0],s.inverseProjection[1],s.inverseProjection[2],s.inverseProjection[3]);
+            float4 eye=inverse*(float4(v[id].position)/4096.0f);
+            out.eye=eye.xyz/eye.w;out.surface=surface;
+        }
+    }
+    return out;
 }
 // Metal lines are always one physical pixel wide. Build wireframe segments
 // explicitly so their width remains one DS pixel at every render scale.
@@ -96,7 +128,27 @@ int wrap(int x,int size,bool repeat,bool flip) {
     if(flip && (x&size))return size-1-(x&(size-1));
     return x&(size-1);
 }
-float4 texture_color(float2 uv,Draw d,constant Registers &r,const device uchar *v) {
+// Exact cartridge palette/layout signatures, not a general dark-pixel filter.
+// These tree-ground textures contain both a trunk and a painted cast shadow.
+// Replace only the shadow ramp with that texture's unshadowed ground color.
+constant ushort treeGroundPalettes[4][16]={
+    {0x5294,0x576e,0x4f2c,0x4aca,0x4289,0x3a27,0x25d2,0x258f,0x216d,0x214b,0x212a,0x31a8,0x35f0,0x7c1f,0x7c1f,0x7c1f},
+    {0x26aa,0x576e,0x4f2c,0x4aca,0x4289,0x3a27,0x31a8,0x254b,0x2109,0x18e7,0x7c1f,0x7c1f,0x7c1f,0x7c1f,0x7c1f,0x258e},
+    {0x576e,0x3584,0x3dc5,0x4a28,0x2525,0x214b,0x25b0,0x216d,0x258f,0x14c7,0x212a,0x18e8,0x7fff,0x7fff,0x7fff,0x7fff},
+    {0x5df1,0x6ad6,0x7339,0x777b,0x7bbd,0x214b,0x25b0,0x216d,0x258f,0x212a,0x7fff,0x7fff,0x7fff,0x7fff,0x7fff,0x7fff}
+};
+constant uint treeGroundShadowMasks[4]={0x83c,0x7c,0x1e,0xf};
+constant uint treeGroundBackgrounds[4]={1,1,0,4};
+uint tree_ground_index(uint index,uint palette,constant Registers &r,const device uchar *v) {
+    for(uint recipe=0;recipe<4;++recipe) {
+        if(!(treeGroundShadowMasks[recipe]&(1<<index)))continue;
+        bool match=true;
+        for(uint i=0;i<16;++i)if((palword(v,r,palette+i*2)&32767)!=treeGroundPalettes[recipe][i]){match=false;break;}
+        if(match)return treeGroundBackgrounds[recipe];
+    }
+    return index;
+}
+float4 texture_color(float2 uv,Draw d,constant Registers &r,const device uchar *v,bool cleanTreeGround=false) {
     uint format=(d.texture>>26)&7;
     if(!format || !(d.control&1))return float4(1);
     int w=8<<((d.texture>>20)&7), h=8<<((d.texture>>23)&7);
@@ -126,6 +178,8 @@ float4 texture_color(float2 uv,Draw d,constant Registers &r,const device uchar *
     case 6: { uint b=texbyte(v,r,base+index); ci=b&7; alpha=b>>3; break; }
     case 7: color=texword(v,r,base+index*2); alpha=(color&0x8000)?31:0; break;
     }
+    if(cleanTreeGround && format==3 && ((d.texture>>20)&63)==18 && alpha)
+        ci=tree_ground_index(ci,palette,r,v);
     if(format!=7)color=palword(v,r,palette+ci*2);
     return float4(float3(rgb5(color))/31.0f,float(alpha)/31.0f);
 }
@@ -142,10 +196,8 @@ struct PixelState {
     uint2 attributes [[color(1), raster_order_group(0)]];
 };
 uint3 expand5(uint3 c) { return c*2+select(uint3(0),uint3(1),c>0); }
-fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *draws [[buffer(1)]],
-    const device uchar *vram [[buffer(2)]],constant Registers &r [[buffer(3)]],
-    float4 destination [[color(0), raster_order_group(0)]],
-    uint2 packedAttributes [[color(1), raster_order_group(0)]]) {
+PixelState shade_fragment(Interpolated in,const device Draw *draws,
+    const device uchar *vram,constant Registers &r,float4 destination,uint2 packedAttributes,bool cleanTreeGround) {
     uint4 attributes=unpack_attributes(packedAttributes);
     Draw d=draws[in.draw_index];
     float3 step=max(abs(dfdx(in.triangle)),abs(dfdy(in.triangle)));
@@ -167,7 +219,7 @@ fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *
     }
     if(!passes)discard_fragment();
     if(mode==3 && (!(attributes.w&4) || attributes.y==id))discard_fragment();
-    float4 tex=texture_color(in.texcoord,d,r,vram);
+    float4 tex=texture_color(in.texcoord,d,r,vram,cleanTreeGround);
     uint3 tc=expand5(uint3(round(tex.rgb*31.0f)));
     uint3 vc=uint3(round(clamp(in.color.rgb,0.0f,1.0f)*63.0f));
     uint ta=uint(round(tex.a*31.0f)), a=uint(round(in.color.a*31.0f));
@@ -205,6 +257,139 @@ fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *
     // Decide from the TEXEL alpha, not merely the polygon's alpha field.
     if(!translucent || (d.polygon&(1<<11)))attributes.x=depth;
     return {float4(float3(c)/63.0f,float(a)/31.0f),pack_attributes(attributes)};
+}
+
+fragment PixelState g3_fragment(Interpolated in [[stage_in]],const device Draw *draws [[buffer(1)]],
+    const device uchar *vram [[buffer(2)]],constant Registers &r [[buffer(3)]],
+    float4 destination [[color(0), raster_order_group(0)]],
+    uint2 packedAttributes [[color(1), raster_order_group(0)]]) {
+    return shade_fragment(in,draws,vram,r,destination,packedAttributes,false);
+}
+
+struct LightHit { bool valid;uint surface;float3 point,normal;float2 uv; };
+// Continue traversal through transparent texels and unrelated projection groups.
+// A bright city texture is not automatically treated as a new light source.
+LightHit lighting_hit(float3 origin,float3 direction,uint camera,uint ignore,
+    primitive_acceleration_structure scene,const device LightSurface *surfaces,
+    const device LightTriangle *triangles,const device uchar *vram,constant Registers &r) {
+    ray path;path.origin=origin;path.direction=direction;
+    path.min_distance=0.002f;path.max_distance=100000.0f;
+    intersector<triangle_data> tracer;
+    for(uint step=0;step<16384;++step) {
+        auto hit=tracer.intersect(path,scene);
+        if(hit.type==intersection_type::none)return {false,0,float3(0),float3(0),float2(0)};
+        LightTriangle t=triangles[hit.primitive_id];
+        const device LightSurface &s=surfaces[t.surface];
+        float3 b=float3(1-hit.triangle_barycentric_coord.x-hit.triangle_barycentric_coord.y,
+                       hit.triangle_barycentric_coord);
+        float2 uv=s.texcoord[t.a].xy*b.x+s.texcoord[t.b].xy*b.y+s.texcoord[t.c].xy*b.z;
+        Draw d={0,0,s.flags[1],s.flags[2],s.flags[3],0,s.flags[4],0};
+        float alpha=((d.polygon>>4)&3)==1?1.0f:texture_color(uv,d,r,vram).a;
+        float cutoff=(d.control&4)?float(r.alpha_ref&31)/31.0f:0;
+        if(t.surface!=ignore && s.flags[5]==camera && alpha>cutoff) {
+            float3 n=normalize(cross(s.position[t.b].xyz-s.position[t.a].xyz,
+                                     s.position[t.c].xyz-s.position[t.a].xyz));
+            if(dot(n,direction)>0)n=-n;
+            return {true,t.surface,origin+direction*hit.distance,n,uv};
+        }
+        path.min_distance=hit.distance+max(0.002f,abs(hit.distance)*0.00001f);
+    }
+    // The capture capacity bounds the scene to 16384 triangles.
+    return {false,0,float3(0),float3(0),float2(0)};
+}
+float3 lighting_direct(float3 point,float3 normal,uint index,bool shadows,uint samples,float radius,
+    primitive_acceleration_structure scene,const device LightSurface *surfaces,
+    const device LightTriangle *triangles,const device uchar *vram,constant Registers &r) {
+    const device LightSurface &s=surfaces[index];float3 total=0;
+    for(uint l=0;l<4;++l)if(s.flags[0]&(1<<l)) {
+        float3 light=-s.direction[l].xyz;float length2=dot(light,light);
+        if(length2<0.000001f)continue;
+        // Keep the magnitude of the authored DS light vector in its intensity;
+        // normalize only the direction used for visibility rays.
+        float cosine=clamp(dot(normal,light),0.0f,1.0f);light*=rsqrt(length2);
+        if(cosine==0 || all(s.lightColor[l].rgb==0))continue;
+        float visibility=1;
+        if(shadows) {
+            uint count=radius>0?samples:1;
+            float3 axis=abs(light.z)<0.9f?float3(0,0,1):float3(1,0,0);
+            float3 tangent=normalize(cross(axis,light)),bitangent=cross(light,tangent);
+            float visibleWeight=0,totalWeight=0;
+            for(uint i=0;i<count;++i) {
+                float diskRadius=count>1?sqrt((float(i)+0.5f)/count)*radius:0;
+                float phi=float(i)*2.39996323f;
+                float3 direction=normalize(light+diskRadius*(tangent*cos(phi)+bitangent*sin(phi)));
+                float weight=max(0.0f,dot(normal,direction));
+                if(weight==0)continue;
+                bool blocked=lighting_hit(point+normal*0.004f,direction,s.flags[5],index,
+                    scene,surfaces,triangles,vram,r).valid;
+                totalWeight+=weight;if(!blocked)visibleWeight+=weight;
+            }
+            visibility=totalWeight>0?visibleWeight/totalWeight:0;
+        }
+        total+=s.lightColor[l].rgb*cosine*visibility;
+    }
+    return total;
+}
+fragment PixelState g3_lit_fragment(Interpolated in [[stage_in]],const device Draw *draws [[buffer(1)]],
+    const device uchar *vram [[buffer(2)]],constant Registers &r [[buffer(3)]],
+    const device LightSurface *surfaces [[buffer(4)]],const device LightTriangle *triangles [[buffer(5)]],
+    primitive_acceleration_structure scene [[buffer(6)]],constant LightingParameters &lighting [[buffer(7)]],
+    float4 destination [[color(0), raster_order_group(0)]],
+    uint2 packedAttributes [[color(1), raster_order_group(0)]]) {
+    bool enhancedSurface=lighting.active && in.surface && in.surface<=lighting.surfaces;
+    bool replaceBakedShadow=false;
+    if(enhancedSurface) {
+        const device LightSurface &source=surfaces[in.surface-1];
+        for(uint l=0;l<4;++l)if(source.flags[7] && (source.flags[0]&(1<<l)) &&
+            any(source.lightColor[l].rgb>0) && dot(source.direction[l].xyz,source.direction[l].xyz)>0.000001f)
+            replaceBakedShadow=true;
+    }
+    PixelState result=shade_fragment(in,draws,vram,r,destination,packedAttributes,replaceBakedShadow);
+    Draw d=draws[in.draw_index];
+    if(!lighting.active || !in.surface || in.surface>lighting.surfaces ||
+       !lighting.triangles || ((d.polygon>>4)&3)!=0 || ((d.polygon>>16)&31)!=31)return result;
+    const device LightSurface &s=surfaces[in.surface-1];
+    if(!s.flags[0] || !s.flags[7])return result;
+    float4 tex=texture_color(in.texcoord,d,r,vram,true);
+    if(tex.a<1.0f)return result;
+    float3 normal=cross(dfdx(in.eye),dfdy(in.eye));float length2=dot(normal,normal);
+    if(length2<1e-12f)return result;
+    normal*=rsqrt(length2);if(dot(normal,-in.eye)<0)normal=-normal;
+    uint surface=in.surface-1;
+    float3 unblocked=lighting_direct(in.eye,normal,surface,false,1,0,scene,surfaces,triangles,vram,r);
+    float3 visible=lighting_direct(in.eye,normal,surface,true,lighting.shadowSamples,lighting.shadowRadius,
+        scene,surfaces,triangles,vram,r);
+    float3 ambient=s.emission.rgb;
+    for(uint l=0;l<4;++l)if(s.flags[0]&(1<<l))ambient+=s.ambient.rgb*s.lightColor[l].rgb;
+    float3 baseline=ambient+s.diffuse.rgb*unblocked;
+    float3 shaded=ambient+s.diffuse.rgb*visible;
+    // Modulate the existing lighting only by visibility; don't illuminate the
+    // already lit texture a second time or introduce a synthetic daytime sun.
+    float3 ratio=select(float3(1),clamp(shaded/max(baseline,float3(1e-5f)),0.0f,1.0f),baseline>1e-5f);
+    float3 axis=abs(normal.z)<0.9f?float3(0,0,1):float3(1,0,0);
+    float3 tangent=normalize(cross(axis,normal)),bitangent=cross(normal,tangent);
+    float3 indirect=0;
+    // Deterministic cosine-weighted hemisphere quadrature. No frame-varying
+    // random seed: static scenes don't acquire temporal grain or history trails.
+    for(uint i=0;i<lighting.samples;++i) {
+        float u=(float(i)+0.5f)/lighting.samples,phi=float(i)*2.39996323f;
+        float3 direction=tangent*(sqrt(u)*cos(phi))+bitangent*(sqrt(u)*sin(phi))+normal*sqrt(1-u);
+        LightHit hit=lighting_hit(in.eye+normal*0.004f,direction,s.flags[5],surface,
+            scene,surfaces,triangles,vram,r);
+        if(!hit.valid)continue;
+        const device LightSurface &other=surfaces[hit.surface];
+        // Unlit sprites, sky cards, and decorative textures remain artwork;
+        // they don't become diffuse emitters just because their pixels are bright.
+        if(!other.flags[0] || ((other.flags[1]>>4)&3)!=0)continue;
+        Draw otherDraw={0,0,other.flags[1],other.flags[2],other.flags[3],0,other.flags[4],0};
+        float3 albedo=texture_color(hit.uv,otherDraw,r,vram,true).rgb;
+        float3 incoming=lighting_direct(hit.point,hit.normal,hit.surface,true,1,0,scene,surfaces,triangles,vram,r);
+        indirect+=albedo*min(other.diffuse.rgb,float3(0.95f))*incoming;
+    }
+    indirect/=float(lighting.samples);
+    float3 rgb=result.color.rgb*ratio+tex.rgb*min(s.diffuse.rgb,float3(0.95f))*indirect;
+    result.color.rgb=round(clamp(rgb,0.0f,1.0f)*63.0f)/63.0f;
+    return result;
 }
 
 kernel void g3_clear_image(constant Registers &r [[buffer(0)]],

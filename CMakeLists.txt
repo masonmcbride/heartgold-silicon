@@ -205,7 +205,8 @@ add_custom_command(OUTPUT "${HG_METAL_LIBRARY}" "${HG_METAL_LIBRARY_HEADER}"
     DEPENDS "${HG_METAL_SHADER_INPUT}" "${PROJECT_SOURCE_DIR}/cmake/embed_metal.cmake"
     BYPRODUCTS "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
     VERBATIM)
-add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm "${HG_METAL_LIBRARY_HEADER}")
+add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm
+    hardware_drivers/metal/lighting_capture.cpp "${HG_METAL_LIBRARY_HEADER}")
 target_include_directories(hg_g3_metal PRIVATE "${PROJECT_BINARY_DIR}/native")
 target_include_directories(hg_g3_metal PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/os")
 target_include_directories(hg_g3_metal PUBLIC "${ntr_source}/include")
@@ -281,6 +282,16 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
             COMMAND_ERROR_IS_FATAL ANY)
         list(REMOVE_ITEM sources "${hg_g3x_input}")
         list(APPEND sources "${hg_g3x_output}")
+        set(hg_bg_address_input "${directory}/src/gx_bgcnt.c")
+        set(hg_bg_address_output "${PROJECT_BINARY_DIR}/native-sdk/gx_bgcnt.c")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+            "${hg_bg_address_input}")
+        execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+            "${HG_SDK_ADAPTER}" --kind bg-char-address
+            --input "${hg_bg_address_input}" --output "${hg_bg_address_output}"
+            COMMAND_ERROR_IS_FATAL ANY)
+        list(REMOVE_ITEM sources "${hg_bg_address_input}")
+        list(APPEND sources "${hg_bg_address_output}")
     endif()
     ntr_library(ntr_${component} ${sources})
     if(component STREQUAL "snd")
@@ -684,6 +695,18 @@ target_compile_features(test_metal_presentation PRIVATE cxx_std_17)
 target_compile_options(test_metal_presentation PRIVATE -fobjc-arc -UNDEBUG)
 add_test(NAME native_metal_presentation COMMAND test_metal_presentation)
 set_tests_properties(native_metal_presentation PROPERTIES TIMEOUT 30)
+add_executable(test_raytraced_lighting tests/test_raytraced_lighting.mm)
+target_link_libraries(test_raytraced_lighting PRIVATE nitro_sdk)
+target_compile_features(test_raytraced_lighting PRIVATE cxx_std_17)
+target_compile_options(test_raytraced_lighting PRIVATE -fobjc-arc -UNDEBUG)
+add_test(NAME native_raytraced_lighting COMMAND test_raytraced_lighting)
+set_tests_properties(native_raytraced_lighting PROPERTIES TIMEOUT 60
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    ENVIRONMENT "HEARTGOLD_LIGHTING=raytraced;HEARTGOLD_RENDER_SCALE=2;HEARTGOLD_LIGHTING_SAMPLES=8;HEARTGOLD_SHADOW_SAMPLES=32;HEARTGOLD_SHADOW_ANGLE=3")
+add_test(NAME native_raytraced_hard_shadows COMMAND test_raytraced_lighting)
+set_tests_properties(native_raytraced_hard_shadows PROPERTIES TIMEOUT 60
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+    ENVIRONMENT "HEARTGOLD_LIGHTING=raytraced;HEARTGOLD_RENDER_SCALE=2;HEARTGOLD_LIGHTING_SAMPLES=8;HEARTGOLD_SHADOW_ANGLE=0")
 add_test(NAME native_metal_native_scale COMMAND test_metal_presentation native)
 set_tests_properties(native_metal_native_scale PROPERTIES TIMEOUT 30 ENVIRONMENT "HEARTGOLD_RENDER_SCALE=1")
 foreach(scale IN ITEMS 2 3 8 16)

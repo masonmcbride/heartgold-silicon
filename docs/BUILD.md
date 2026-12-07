@@ -103,6 +103,22 @@ Local Wi-Fi Plaza remains opt-in:
 # Add --debug to use LLDB with the same local services.
 ```
 
+For the local CaseSignal demo, run `HEARTGOLD_CASESIGNAL=1 ./run_cmd --plaza`.
+At the general-inquiries counter, choose **CaseSignal** (the normal Plaza News
+slot). This submits the September-ticket question in the local browser and
+shows the generated answer and sources there. You can edit the question, add
+the correction email, and query again. The original lobby admission still runs.
+The launcher starts or reuses Ollama and the ASP.NET Core CaseSignal application.
+The old port 5081 URL redirects to its authenticated browser on port 5076.
+In the CaseSignal project, run `dotnet run --project CaseSignal.Api -- prepare-model`
+and `dotnet run --project CaseSignal.Api -- ingest`, and install the answer model
+with `ollama pull qwen3:4b`. `CASESIGNAL_ROOT` selects that project and
+`CASESIGNAL_MODEL` overrides the local model. Other Plaza modes retain their
+original dialogue.
+CaseSignal's `dotnet run --project CaseSignal.Api -- help` lists its native .NET
+query, repeat-demo, benchmark, trace, and counter commands. `dotnet test` runs
+the embedding-parity and retrieval regression suite.
+
 This starts missing CaseSignal and Nintendo WFC services, waits for readiness,
 and launches the game with the local backend. Existing services are reused; only
 services started by the launcher are stopped when the game exits. Service logs
@@ -210,3 +226,105 @@ The folder reorganization and shared lowering-catalog snapshot pass all 136
 maintained tests. Eight SDK adapter variants and all 595 replayed production
 lowering outputs match their previous bytes. Runtime gameplay was not exercised
 by that build. Measurement details are in the optimization ledger.
+
+## Ray-traced lighting (experimental)
+
+```sh
+HEARTGOLD_LIGHTING=raytraced ./run_cmd
+```
+
+The optional Metal path follows the game's active directional lights, light
+colors and material settings, including area/time-of-day changes. It adds
+geometry visibility shadows and one diffuse bounce to opaque, lit, modulated
+3D surfaces. Existing ambient lighting remains; dark or disabled sources do
+not become a new sun. Original lighting remains the default. Use
+`HEARTGOLD_LIGHTING=original` to select it explicitly.
+
+Requires Metal ray tracing in render pipelines and render scale 2 or higher
+(the default is 4). `HEARTGOLD_LIGHTING_SAMPLES=1..64` selects deterministic
+hemisphere samples per shaded fragment; default 4. More samples increase GPU
+cost and reduce quadrature artifacts. There is no temporal denoiser, neural
+network, or ReSTIR implementation in this version.
+
+Shadows sample a disk around each authored light direction. The default emitter
+half-angle is 3 degrees with 32 visibility samples per directly shaded fragment.
+This produces contact-hardening penumbras rather than blurring the finished
+image. `HEARTGOLD_SHADOW_ANGLE=0..15` controls softness (0 restores hard shadows),
+and `HEARTGOLD_SHADOW_SAMPLES=1..64` controls shadow sample count. For example:
+
+```sh
+HEARTGOLD_LIGHTING=raytraced HEARTGOLD_SHADOW_ANGLE=5 HEARTGOLD_SHADOW_SAMPLES=64 ./run_cmd
+```
+
+In enhanced mode the known `tree01_un`, `tree_en2_un`, `d05tree01_un`, and snowy
+tree-ground palette layouts replace their painted shadow ramps with their
+existing unshadowed ground color when the surface has an active traced light.
+Unlit surfaces retain their painted shadows. The trunk pixels, ground geometry, native
+readback, and source assets are retained. Matching requires the complete palette
+signature and texture layout; unrecognized palettes and other authored shadows
+are unchanged. This prevents the supported baked tree shadows from overlapping
+the traced shadow without removing the tree's ground plane.
+
+Geometry is captured in camera space before CPU clipping and face culling, so
+submitted offscreen surfaces can cast shadows and reflect light. Objects the
+game never submits cannot contribute. Different projection groups are isolated.
+Surface normals are geometric, not artist-authored smooth normals. Texture
+alpha is tested during ray traversal; translucent polygons do not block rays.
+The emitter half-angle is an enhancement setting because the game supplies no
+emitter size. Bright windows and lamps are not automatically converted into emitters.
+Night palettes and ambient choices remain authored inputs, not calibrated
+physical radiance. A better image at every time of day is not guaranteed.
+
+Only the enhanced presentation is relit. Native-resolution readback remains
+the original rendering for game-visible behavior. The GPU fixture checks
+shadow visibility, diffuse color transfer from an edge-on surface, transparent
+cutouts, soft and hard penumbras, cartridge tree-shadow removal with preserved
+trunk pixels, night colors, zero-light darkness, and unchanged native readback.
+
+## Record-and-replay Hoothoot HP training
+
+Launch under LLDB with `./run_cmd --debug`. On the field in National Park,
+pause the process and import the existing trainer:
+
+```text
+command script import tools/hg_teach.py
+teach hp probe
+```
+
+The probe continues to the next field-input entry, verifies coordinates against
+native getters, and stops. Record one pass along a grass strip:
+
+```text
+teach hp record farm
+```
+
+Walk the strip normally, pause in LLDB at the other endpoint, then run
+`teach hp save`. From that same endpoint, start the second recording:
+
+```text
+teach hp record heal
+```
+
+Walk to Nurse Joy, heal once through the normal dialogue, and walk back to the
+same farming endpoint. The script detects the healing command and records the
+nurse tile and facing automatically. Pause and run `teach hp save` again.
+This one recording stores both outward and return legs, including actual warp
+directions. No coordinate entry or separate return recording is needed.
+
+Start the repeat loop with `teach hp`. It walks back and forth along the strip,
+uses Giratina's DragonBreath (any move slot) on Hoothoot, checks HP EV gains,
+visits the nurse when HP/status/PP require it, and returns to farming. The
+original National Park night encounter table is all Hoothoot; other species
+are fled from. Keep Giratina first in the party. The trainer stops at 252 HP
+EVs or before a boosted gain would overshoot that target or the 510 total cap.
+Macho Brace, Power Weight and active/cured Pokerus are accounted for; other
+Power items are rejected because they add unwanted EVs. Move-learning and
+unknown battle decisions pause for manual handling.
+
+`teach hp status` inspects progress; `teach hp routes` shows recorded paths.
+Pause LLDB and run `teach hp stop` to stop. Record while walking one simple
+path per leg; farming encounters during recording remain under manual control.
+Routes are stored in `local-runtime/teach_hoothoot_hp_routes.json`, separately
+from the existing Defense trainer's `teach_routes.json`. The script automates
+controller/menu input and reads native getters; it does not edit Pokemon/save
+data or automatically save the game.

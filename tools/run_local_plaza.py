@@ -115,13 +115,36 @@ def main(arguments=None):
     previous_interrupt = None
     previous_termination = signal.signal(signal.SIGTERM, terminate_session)
     try:
+        project = Path(environment.get('CASESIGNAL_ROOT', str(Path.home() / 'w/cs/fun/casesignal')))
+        binary = project / 'CaseSignal.Api/bin/Debug/net10.0/CaseSignal.Api.dll'
+        if not binary.is_file():
+            raise RuntimeError('Build CaseSignal with dotnet build first')
+        evidence = environment.get('HEARTGOLD_CASESIGNAL') == '1'
+        if evidence:
+            if not (project / 'demo/data/evidence.sqlite3').is_file():
+                raise RuntimeError('Ingest the CaseSignal fixtures with dotnet run --project CaseSignal.Api -- ingest first')
+            ensure_service('model', ['ollama', 'serve'],
+                           lambda: healthy('http://127.0.0.1:11434/api/tags'), owned)
+            with urllib.request.urlopen('http://127.0.0.1:11434/api/tags', timeout=2) as response:
+                models = json.load(response)['models']
+            model = environment.get('CASESIGNAL_MODEL', 'qwen3:4b')
+            if model not in {entry['name'] for entry in models}:
+                raise RuntimeError(f'Install the local answer model first: ollama pull {model}')
+            if healthy(origin + '/health') and not healthy('http://127.0.0.1:5081/health'):
+                raise RuntimeError('Restart CaseSignal in serve mode to enable the Plaza demo listener')
         if not healthy(origin + '/health'):
             if origin != 'http://127.0.0.1:5076':
                 raise RuntimeError(f'Start the configured CaseSignal API at {origin}')
             if not healthy('http://localhost:8080/realms/hr-company/.well-known/openid-configuration'):
                 raise RuntimeError('Local Keycloak is unavailable; start the existing casesignal-keycloak container')
-            ensure_service('casesignal', [sys.executable, str(ROOT / 'tools/run_casesignal_local.py')],
-                           lambda: healthy(origin + '/health'), owned)
+            command = ['dotnet', str(binary)] + (['serve'] if evidence else [])
+            command += ['--contentRoot', str(project / 'CaseSignal.Api'),
+                        '--browser-auth-config', str(ROOT / 'local-runtime/casesignal-browser-server.json'),
+                        '--environment', 'Development', '--urls',
+                        origin + (';http://127.0.0.1:5081' if evidence else '')]
+            ensure_service('casesignal', command,
+                           lambda: healthy(origin + '/health') and
+                           (not evidence or healthy('http://127.0.0.1:5081/health')), owned)
         else:
             print('Local Plaza: reusing CaseSignal', flush=True)
         ports = (9000, 29900, 6667)

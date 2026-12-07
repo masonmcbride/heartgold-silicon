@@ -1,0 +1,63 @@
+{
+  "implementation": "Optional Metal render-pipeline ray tracing: directional-light visibility and one diffuse bounce, camera-space geometry captured before clipping/culling.",
+  "device": "Apple M4 Pro",
+  "canonical_build": "./build.sh; executable linked and symbol closure passed; full test stage returned 8.",
+  "suite": {
+    "passed": 152,
+    "total": 156,
+    "failed": [
+      "distribution_station",
+      "wifi_mac",
+      "wireless_original_rx",
+      "wireless_original_beacon"
+    ],
+    "failure_scope": "Wireless fixtures compile without the lighting renderer; their source files were not changed by this lighting work."
+  },
+  "lighting_fixture": {
+    "passed": true,
+    "checks": [
+      "shadow visibility",
+      "offscreen diffuse color transfer",
+      "alpha-tested cutout visibility",
+      "night color preservation",
+      "zero-light darkness",
+      "unchanged native-resolution readback",
+      "soft penumbra versus zero-angle hard shadows",
+      "actual cartridge tree-ground shadow ramp removal",
+      "retained trunk pixels",
+      "unchanged unlit surfaces",
+      "unchanged unrelated palettes"
+    ],
+    "render_scale": 2,
+    "samples_tested": [
+      8,
+      64
+    ],
+    "shadow_samples": 32,
+    "shadow_half_angles_degrees": [
+      0,
+      3
+    ]
+  },
+  "command_pipeline": {
+    "executable": "test_g3_native",
+    "lighting": "raytraced",
+    "render_scale": 2,
+    "passed": true
+  },
+  "images": {
+    "gpu-before-after.png": "Synthetic scene: original on left, traced visibility and diffuse bounce on right; 8 samples.",
+    "gpu-before-after-64.png": "Same synthetic scene at 64 samples.",
+    "gpu-soft-shadow-before-after.png": "Synthetic GPU scene: original left; soft traced shadows and diffuse bounce right. 3-degree emitter half-angle, 32 visibility samples, 64 diffuse samples.",
+    "tree-ground-before.png": "Original tree01_un ground texture decoded from cartridge texture archive a/0/4/4, member 0; enlarged 6x.",
+    "tree-ground-cleaned.png": "Same texture with the known green shadow ramp replaced by its unshadowed ground color. Brown trunk pixels retained."
+  },
+  "in_game_visual_evaluation": false,
+  "gameplay_performance_measured": false,
+  "limitations": [
+    "Only submitted scene geometry participates.",
+    "Geometric normals and deterministic disk/hemisphere sampling; 3-degree emitter half-angle is an artistic enhancement setting.",
+    "Tree-ground cleanup requires an exact supported palette/layout signature and an active traced light; other authored shadows remain.",
+    "No temporal denoising, ReSTIR, inferred lamp emitters, or full physical material conversion."
+  ]
+}

@@ -11,8 +11,10 @@
 #include "g2_metal.h"
 #include "graphics_memory.h"
 #include "resolution.h"
+#include "lighting_capture.h"
 #include "tinygrad_runtime.h"
 #include <chrono>
+#include <cmath>
 #include "desktop_metal.h"
 
 extern "C" {
@@ -22,6 +24,12 @@ extern volatile uint16_t s_reg_G3X_DISP3DCNT, s_reg_G3X_CLRIMAGE_OFFSET;
 }
 struct MetalRegisters { HG_G3Registers ds; uint32_t edges[8], control, image_offset; };
 struct ComposeParameters { uint32_t has3d,scale; };
+struct LightingParameters {
+    uint32_t surfaces,triangles,samples,active,shadowSamples;
+    float shadowRadius;
+    uint32_t padding[2];
+};
+static_assert(sizeof(LightingParameters)==32);
 static_assert(sizeof(MetalRegisters)==344,"Metal register layout");
 #include "hg_ds_graphics_shader.h"
 #include "hg_ds_graphics_library.h"
@@ -45,6 +53,10 @@ struct Slot {
     id<MTLCommandBuffer> command;
     unsigned scale=1;
     bool highNeedsResolve=true;
+    id<MTLBuffer> lightSurfaces,lightTriangles,rayVertices,rayScratch,lightParameters;
+    id<MTLAccelerationStructure> rayScene;
+    size_t raySceneBytes=0,rayScratchBytes=0;
+    bool lighting=false;
 };
 bool completed(id<MTLCommandBuffer> command) {
     if(!command)return true;
@@ -57,7 +69,7 @@ bool completed(id<MTLCommandBuffer> command) {
 struct Renderer {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    id<MTLRenderPipelineState> raster,wire,present,directPresent;
+    id<MTLRenderPipelineState> raster,litRaster,wire,present,directPresent;
     id<MTLComputePipelineState> resolve,compose,composeReference,clearImage,preview;
     id<MTLArgumentEncoder> layerEncoder;
     id<MTLBuffer> arguments,lines,output,displayOutput,parameters,layerViews[18],sharedVRAM;
@@ -66,6 +78,10 @@ struct Renderer {
     id<MTLTexture> enhancedStoredAttributes,enhancedResolved;
     HG_TinygradRuntime tinygrad;
     bool useTinygrad=false,memoryless=false,presentationLogged=false,geometryLogged=false;
+    bool raytracedLighting=false;
+    unsigned lightingSamples=4;
+    unsigned shadowSamples=32;
+    float shadowRadius=0.05240778f; // tan(3 degrees), an artistic emitter half-angle
 
     const uint8_t *layerAddresses[18]={},*vramAddress=nullptr;
     id<MTLCommandBuffer> sharedReads,composition;
@@ -120,6 +136,33 @@ struct Renderer {
         }
         useTinygrad=backend && !std::strcmp(backend,"tinygrad");
         device=MTLCreateSystemDefaultDevice();if(!device)return false;
+        raytracedLighting=HG_LightingEnabled();
+        if(raytracedLighting) {
+            if(!device.supportsRaytracingFromRender || resolution.scale<2) {
+                NSLog(@"Ray-traced lighting requires render-pipeline ray tracing and HEARTGOLD_RENDER_SCALE >= 2");return false;
+            }
+            if(const char *samples=std::getenv("HEARTGOLD_LIGHTING_SAMPLES")) {
+                char *end=nullptr;unsigned long n=std::strtoul(samples,&end,10);
+                if(!*samples || *end || n<1 || n>64) {
+                    NSLog(@"HEARTGOLD_LIGHTING_SAMPLES must be an integer from 1 through 64");return false;
+                }
+                lightingSamples=(unsigned)n;
+            }
+            if(const char *samples=std::getenv("HEARTGOLD_SHADOW_SAMPLES")) {
+                char *end=nullptr;unsigned long n=std::strtoul(samples,&end,10);
+                if(!*samples || *end || n<1 || n>64) {
+                    NSLog(@"HEARTGOLD_SHADOW_SAMPLES must be an integer from 1 through 64");return false;
+                }
+                shadowSamples=(unsigned)n;
+            }
+            if(const char *angle=std::getenv("HEARTGOLD_SHADOW_ANGLE")) {
+                char *end=nullptr;float degrees=std::strtof(angle,&end);
+                if(!*angle || *end || !std::isfinite(degrees) || degrees<0 || degrees>15) {
+                    NSLog(@"HEARTGOLD_SHADOW_ANGLE must be a number from 0 through 15 degrees");return false;
+                }
+                shadowRadius=std::tan(degrees*0.01745329252f);
+            }
+        }
         memoryless=[device supportsFamily:MTLGPUFamilyApple1];
         if(useTinygrad && !tinygrad.initialize(shader,device.registryID))return false;
 
@@ -142,7 +185,14 @@ struct Renderer {
         p.colorAttachments[0].pixelFormat=MTLPixelFormatRGBA8Unorm;
         p.colorAttachments[1].pixelFormat=MTLPixelFormatRG32Uint;
         raster=[device newRenderPipelineStateWithDescriptor:p error:&error];
+        if(raytracedLighting) {
+            p.vertexFunction=[lib newFunctionWithName:@"g3_lit_vertex"];
+            p.fragmentFunction=[lib newFunctionWithName:@"g3_lit_fragment"];
+            litRaster=[device newRenderPipelineStateWithDescriptor:p error:&error];
+            if(!litRaster){NSLog(@"Ray-traced lighting pipeline: %@",error);return false;}
+        }
         p.vertexFunction=[lib newFunctionWithName:@"g3_wire_vertex"];
+        p.fragmentFunction=[lib newFunctionWithName:@"g3_fragment"];
         wire=[device newRenderPipelineStateWithDescriptor:p error:&error];
         p=[MTLRenderPipelineDescriptor new];
         p.vertexFunction=[lib newFunctionWithName:@"present_vertex"];p.fragmentFunction=[lib newFunctionWithName:@"present_fragment"];
@@ -198,6 +248,64 @@ struct Renderer {
             resolution.rasterWidth(),resolution.rasterHeight(),memoryless?"memoryless":"private");
         ready=true;return true;
 
+    }
+    bool prepareLighting(id<MTLCommandBuffer> command,Slot &slot) {
+        slot.lighting=false;
+        if(!raytracedLighting)return true;
+        size_t count=0;const HG_LightSurface *surfaces=HG_LightingPending(&count);
+        if(count>HG_LIGHT_SURFACES) {
+            NSLog(@"Ray-traced lighting source geometry exceeded %zu surfaces",HG_LIGHT_SURFACES);return false;
+        }
+        if(!count)return true;
+        if(!slot.lightSurfaces) {
+            slot.lightSurfaces=buffer(sizeof(HG_LightSurface)*HG_LIGHT_SURFACES);
+            slot.lightTriangles=buffer(sizeof(HG_LightTriangle)*HG_LIGHT_SURFACES*2);
+            slot.rayVertices=buffer(sizeof(simd_float4)*HG_LIGHT_SURFACES*6);
+            slot.lightParameters=buffer(sizeof(LightingParameters));
+        }
+        if(!slot.lightSurfaces||!slot.lightTriangles||!slot.rayVertices||!slot.lightParameters)return false;
+        std::memcpy(slot.lightSurfaces.contents,surfaces,sizeof(*surfaces)*count);
+        auto *triangles=(HG_LightTriangle *)slot.lightTriangles.contents;
+        auto *positions=(simd_float4 *)slot.rayVertices.contents;
+        size_t used=0;
+        for(size_t i=0;i<count;++i) {
+            const auto &s=surfaces[i];uint32_t polygon=s.flags[1];
+            if(!s.flags[7] || ((polygon>>16)&31)!=31 || ((polygon>>4)&3)==3)continue;
+            for(unsigned j=1;j+1<s.flags[6];++j) {
+                simd_float3 a=s.position[0].xyz,b=s.position[j].xyz,c=s.position[j+1].xyz;
+                simd_float3 n=simd_cross(b-a,c-a);
+                if(simd_dot(n,n)<1e-12f)continue;
+                triangles[used]={(uint32_t)i,0,j,j+1};
+                positions[used*3]=s.position[0];positions[used*3+1]=s.position[j];positions[used*3+2]=s.position[j+1];
+                ++used;
+            }
+        }
+        if(!used)return true;
+        auto *geometry=[MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+        geometry.vertexBuffer=slot.rayVertices;geometry.vertexStride=sizeof(simd_float4);
+        geometry.vertexFormat=MTLAttributeFormatFloat3;geometry.triangleCount=used;geometry.opaque=YES;
+        auto *description=[MTLPrimitiveAccelerationStructureDescriptor descriptor];
+        description.geometryDescriptors=@[geometry];
+        MTLAccelerationStructureSizes sizes=[device accelerationStructureSizesWithDescriptor:description];
+        if(sizes.accelerationStructureSize>slot.raySceneBytes) {
+            if(slot.rayScene)stats.allocated_bytes-=slot.rayScene.size;
+            slot.rayScene=[device newAccelerationStructureWithSize:sizes.accelerationStructureSize];
+            if(!slot.rayScene)return false;
+            slot.raySceneBytes=sizes.accelerationStructureSize;stats.allocated_bytes+=slot.rayScene.size;
+        }
+        if(sizes.buildScratchBufferSize>slot.rayScratchBytes) {
+            if(slot.rayScratch){stats.allocated_bytes-=slot.rayScratch.allocatedSize;--stats.buffers;}
+            slot.rayScratch=buffer(sizes.buildScratchBufferSize);slot.rayScratchBytes=sizes.buildScratchBufferSize;
+        }
+        if(!slot.rayScene||!slot.rayScratch)return false;
+        id<MTLAccelerationStructureCommandEncoder> enc=[command accelerationStructureCommandEncoder];
+        if(!enc)return false;
+        [enc buildAccelerationStructure:slot.rayScene descriptor:description scratchBuffer:slot.rayScratch scratchBufferOffset:0];
+        [enc endEncoding];
+        *(LightingParameters *)slot.lightParameters.contents={(uint32_t)count,(uint32_t)used,
+            lightingSamples,1,shadowSamples,shadowRadius,{0,0}};
+        slot.lighting=true;
+        return true;
     }
     bool enhancedResources(bool attributes,bool resolved) {
         auto *t=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG32Uint
@@ -360,8 +468,11 @@ int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
         s.highNeedsResolve=(state->control&(32|128))!=0;
 
         id<MTLCommandBuffer> command=[r.queue commandBuffer];if(!command)return 0;
+        s.lighting=false;
+        if(shared && !r.prepareLighting(command,s))return 0;
         auto encodeScene=[&](unsigned scale) -> bool {
             bool enhanced=scale>1;
+            bool lit=enhanced&&s.lighting;
             bool transient=enhanced && r.memoryless && !s.highNeedsResolve && !(state->control&(1<<14));
             if(enhanced && !r.enhancedResources(!transient,s.highNeedsResolve))return false;
             id<MTLTexture> color=enhanced?s.highColor:s.color;
@@ -392,12 +503,20 @@ int submit(const G3NativeVertex *v,size_t vc,const HG_G3Draw *d,size_t dc,
             [enc setVertexBuffer:vertices offset:0 atIndex:0];[enc setVertexBuffer:draws offset:0 atIndex:1];
             [enc setFragmentBuffer:draws offset:0 atIndex:1];[enc setFragmentBuffer:texture offset:textureOffset atIndex:2];
             [enc setFragmentBuffer:s.registers offset:0 atIndex:3];
+            if(lit) {
+                [enc setVertexBuffer:s.lightSurfaces offset:0 atIndex:4];
+                [enc setVertexBuffer:s.lightParameters offset:0 atIndex:7];
+                [enc setFragmentBuffer:s.lightSurfaces offset:0 atIndex:4];
+                [enc setFragmentBuffer:s.lightTriangles offset:0 atIndex:5];
+                [enc setFragmentAccelerationStructure:s.rayScene atBufferIndex:6];
+                [enc setFragmentBuffer:s.lightParameters offset:0 atIndex:7];
+            }
             for(size_t i=0;i<dc;++i) {
                 unsigned x=d[i].viewport&255,y=(d[i].viewport>>8)&255,x2=(d[i].viewport>>16)&255,y2=d[i].viewport>>24;
                 unsigned w=(x2-x+1)&511,h=(y2-y+1)&255;if(!w||!h)continue;
                 [enc setViewport:MTLViewport{double(x*scale),(192.-double(y+h))*scale,double(w*scale),double(h*scale),0,1}];
                 if((d[i].polygon>>16)&31) {
-                    [enc setRenderPipelineState:r.raster];
+                    [enc setRenderPipelineState:lit?r.litRaster:r.raster];
                     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:d[i].first vertexCount:d[i].count instanceCount:1 baseInstance:i];
                 } else if(d[i].count>1) {
                     [enc setRenderPipelineState:r.wire];

@@ -111,3 +111,23 @@ int HG_LocalPlazaJoinPoll(void) {
 void HG_LocalPlazaJoinReset(void) { std::lock_guard<std::mutex> lock(joinLock); generation++; expires=0; state=0; }
 
 int HG_LocalPlazaJoinIsPending(void) { std::lock_guard<std::mutex> lock(joinLock); return HG_NetUseLocal() && state==1; }
+
+const char *HG_LocalPlazaCaseSignalMessage(int bank, int message) {
+    const char *enabled=getenv("HEARTGOLD_CASESIGNAL");
+    if (!HG_NetUseLocal() || !enabled || strcmp(enabled,"1") || bank!=1) return NULL;
+    // Bank 777: general-inquiries menu label, then its selected News response.
+    if (message==34) return "CaseSignal";
+    if (message!=19) return NULL;
+    if (!getenv("HEARTGOLD_NO_BROWSER")) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            @autoreleasepool {
+                NSTask *browser=[NSTask new];
+                browser.executableURL=[NSURL fileURLWithPath:@"/usr/bin/open"];
+                browser.arguments=@[@"http://127.0.0.1:5081/?interaction=plaza.info.news"];
+                if (![browser launchAndReturnError:NULL])
+                    fputs("CaseSignal: could not open the local answer browser\n",stderr);
+            }
+        });
+    }
+    return "Checking September tickets.\nSee the answer in your browser.";
+}

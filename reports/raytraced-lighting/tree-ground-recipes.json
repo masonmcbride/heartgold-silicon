@@ -1,0 +1,59 @@
+{
+  "recipes": [
+    {
+      "archive": "a/0/4/4",
+      "member": 0,
+      "palette": "tree01_un",
+      "palette_sha256": "6f18546697bd00d2374349791127e17272cc664f1b9ca9655c83a5e3bee18afc",
+      "shadow_indices": [
+        2,
+        3,
+        4,
+        5,
+        11
+      ],
+      "background_index": 1
+    },
+    {
+      "archive": "a/0/4/4",
+      "member": 6,
+      "palette": "tree_en2_un_pl",
+      "palette_sha256": "1ef94d9351052b6c014c77ed8e69647ccd2974a20122747c47aebe15e8cf77fe",
+      "shadow_indices": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "background_index": 1
+    },
+    {
+      "archive": "a/0/4/4",
+      "member": 74,
+      "palette": "d05tree01_un_pl",
+      "palette_sha256": "6faa2cda8b8da56822a1ea4a1771e59d11c2ff1c64cb02d6173edd2dd1edf3e3",
+      "shadow_indices": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "background_index": 0
+    },
+    {
+      "archive": "a/0/4/4",
+      "member": 96,
+      "palette": "tree01_un",
+      "palette_sha256": "5577a048f26575e5f665523e686a7173769d3dffc38d7d117b027be030209beb",
+      "shadow_indices": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "background_index": 4
+    }
+  ],
+  "note": "Exact 32x32 4-bit texture/palette matching in enhanced presentation only; preserve all other indices and alpha. Tree01_un geometry is planar at model y=1024 in land archive member 0, shape 2."
+}

@@ -1,5 +1,29 @@
 """Guarded transformations of pinned GX geometry and frame composition."""
 
+def bg_char_address(source):
+    """Keep main-engine character uploads in the decoder's 512 KiB space."""
+    import hashlib
+    import re
+    if hashlib.sha256(source.encode()).hexdigest() != 'b4cfbc683741275b2c1dd8c9ba5e4e8144d2e3b7c24232ecc34ba9ac3fd905b7':
+        raise ValueError('GX background address source drift')
+    # The host SDK wraps BG0/1 at 128 KiB and BG2 at eight character
+    # blocks. Main BG uses sixteen blocks; the decoder already honors all
+    # four CHARBASE bits. Wrapping uploads can overwrite another layer.
+    source, count = re.subn(
+        r'\s*#ifndef SDK_BUILD_ARM\s*baseBlock = baseBlock & 131071;\s*#endif',
+        '', source)
+    if count != 2:
+        raise ValueError('GX BG0/1 character address adaptation drift')
+    start = source.index('void * G2_GetBG2CharPtr (void)')
+    end = source.index('void * G2S_GetBG2CharPtr (void)', start)
+    body, count = re.subn(
+        r'\s*#ifndef SDK_BUILD_ARM\s*blockID = blockID % 8;\s*#endif',
+        '', source[start:end])
+    if count != 1:
+        raise ValueError('GX BG2 character address adaptation drift')
+    return source[:start] + body + source[end:]
+
+
 def frame(source, reference=False):
     edits = [
         ('if(!sub&&n==0&&(display&8)){a=s[3]/255.f;b=1-a;}',
@@ -125,6 +149,31 @@ def math(source):
 
 
 def state(source):
+    source = '#include "lighting_capture.h"\n' + source
+    captures = [
+        ('    G3Native_FifoReset();', '    HG_LightingReset();\n    G3Native_FifoReset();'),
+        ('    if(count<3||count>4)fail("invalid polygon size");', '''    if(count<3||count>4)fail("invalid polygon size");
+    uint32_t lightSurface=0;
+    if(HG_LightingEnabled()) {
+        int32_t positions[4][4]={},uv[4][2]={},colors[4][3]={};
+        for(int i=0;i<count;++i) {
+            std::memcpy(positions[i],v[i].nums,16);
+            std::memcpy(uv[i],v[i].native_texcoord,8);
+            std::memcpy(colors[i],v[i].native_color,12);
+        }
+        lightSurface=HG_LightingCapture(&matrices[0],&lighting,positions,uv,colors,count,
+            polygon_attr,texture,palette,s_reg_G3X_DISP3DCNT);
+    }'''),
+        ('    bool wire=((polygon_attr>>16)&31)==0;', '''    // Tag only after the DS clipping/equality/accounting decisions.
+    for(int i=0;i<n;++i)clipped[i].reserved[1]=lightSurface;
+    bool wire=((polygon_attr>>16)&31)==0;'''),
+        ('    pending_vertices.swap(vertices); pending_draws.swap(draws);',
+         '    HG_LightingSwap();\n    pending_vertices.swap(vertices); pending_draws.swap(draws);'),
+    ]
+    for old,new in captures:
+        if source.count(old)!=1:
+            raise ValueError('Lighting capture adaptation drift: '+old)
+        source=source.replace(old,new,1)
     start = source.index('    /* Homogeneous determinant avoids a floating-point perspective divide. */')
     end = source.index('    if(!(polygon_attr&',start)
     old = source[start:end]

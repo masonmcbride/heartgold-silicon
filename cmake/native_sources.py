@@ -1813,6 +1813,21 @@ def hg_adapt_inner(relative, text, root):
 
         if hashlib.sha256(text.encode()).hexdigest() != '19743a043aca35e168ccc70978e24e425fbcbdbc42946eb10a5fcb1749382854':
             raise ValueError("Original Plaza room source drift")
+        text = '#include "wireless/local_plaza_join.h"\n' + text
+        text = replace(text,
+            '    return WiFiPlazaRoomMsg_GetString(&room->msg, bank, msgId);',
+            r'''    String *message = WiFiPlazaRoomMsg_GetString(&room->msg, bank, msgId);
+    const char *native = HG_LocalPlazaCaseSignalMessage(bank, msgId);
+    if (native) {
+        String_SetEmpty(message);
+        for (; *native; native++) {
+            u16 code = *native >= 'A' && *native <= 'Z' ? CHAR_A + *native - 'A'
+                : *native >= 'a' && *native <= 'z' ? CHAR_a + *native - 'a'
+                : *native == '\n' ? CHAR_LF : *native == '.' ? CHAR_PERIOD : CHAR_SPACE;
+            String_AddChar(message, code);
+        }
+    }
+    return message;''')
         # HG_PLAZA_RESOURCE_ABI
         for old, new in [('void *buf = GfGfxLoader_LoadFromNarc(narcId, member, TRUE, heapID, TRUE);\n            NNSG2dCharacterData *charData;\n\n            NNS_G2dGetUnpackedCharacterData(buf, &charData);', 'NNSG2dCharacterData *charData = NULL;\n            void *buf = GfGfxLoader_GetCharData(narcId, member, TRUE, &charData, heapID);\n            if (!buf || !charData || charData->szByte < 0x100) {\n                __builtin_trap();\n            }'), ('int special, hasMessage, isOwn, message, token;', 'int special, hasMessage, isOwn, token;\n    u16 *message;'), ('message = (int)WiFiPlazaWork_GetWordSet', 'message = WiFiPlazaWork_GetWordSet'), ('hasMessage, (u16 *)message, TRUE);', 'hasMessage, message, TRUE);')]:
             if text.count(old) != 1:
