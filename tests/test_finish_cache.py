@@ -9,27 +9,27 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'compiler/guest32'))
-from finish_cache import FinishCache, TreeInventory
-from publication import publish, discard_previous, relocate
+from image import incremental_FinishCache as FinishCache, incremental_TreeInventory as TreeInventory
+from image import incremental_publish as publish, incremental_discard_previous as discard_previous, incremental_relocate as relocate
 
 
 class FinishCacheTests(unittest.TestCase):
     def test_declared_publication_files_need_no_directory_search(self):
         owned=self.args.out/'publication-files.json'
         owned.write_text(json.dumps(['native.o','complete.stamp','publication-files.json']))
-        with patch('finish_cache.tree',side_effect=AssertionError('output discovery')):
+        with patch('image.incremental_tree',side_effect=AssertionError('output discovery')):
             snapshot=self.new_cache().outputs(self.args.out)
         self.assertIn(str(self.output),snapshot)
         report=self.args.out/'report.json';report.write_text('{"path":"OLD/file"}')
         receipt=self.args.out/'report.json.receipt.json';receipt.write_text('{}')
-        with patch('publication.os.scandir',side_effect=AssertionError('output discovery')):
+        with patch('image.os.scandir',side_effect=AssertionError('output discovery')):
             relocate(self.args.out,Path('OLD'),Path('NEW'),['report.json','report.json.receipt.json'])
         self.assertIn('NEW/file',report.read_text())
         self.assertFalse(receipt.exists())
 
     def test_publication_journal_avoids_repeated_directory_discovery(self):
         discard_previous(self.args.out)  # one-time adoption of legacy outputs
-        with patch('publication.os.scandir',side_effect=AssertionError('repeated directory discovery')):
+        with patch('image.os.scandir',side_effect=AssertionError('repeated directory discovery')):
             discard_previous(self.args.out)
         old=self.args.out.with_name('out.previous-owned');old.mkdir()
         journal=self.args.out.with_name('out.publication-garbage.json')
@@ -42,7 +42,7 @@ class FinishCacheTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root=Path(name);source=root/'source.c';source.write_text('old')
             inventory=TreeInventory(root);before=inventory.snapshot()
-            with patch('finish_cache.os.scandir',side_effect=AssertionError('repeated discovery')):
+            with patch('image.os.scandir',side_effect=AssertionError('repeated discovery')):
                 self.assertEqual(inventory.snapshot(),before)
                 source.write_text('new')
                 self.assertNotEqual(inventory.snapshot(),before)

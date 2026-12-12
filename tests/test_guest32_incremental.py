@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compiler/guest32'))
-from incremental import run
+from image import incremental_run as run
 
 
 def unpack_abi_request(data):
@@ -24,21 +24,21 @@ def unpack_abi_request(data):
 class IncrementalTests(unittest.TestCase):
     def test_published_input_facts_require_current_full_file_identity(self):
         import hashlib,json
-        import incremental
+        import image as incremental
         from unittest.mock import patch
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=root/'build/game') as directory:
             source=Path(directory)/'input';source.write_bytes(b'one')
             snapshot=Path(directory)/'inputs.json'
             snapshot.write_text(json.dumps(dict(inputs={str(source):dict(
-                identity=incremental.file_identity(source),sha256=hashlib.sha256(b'one').hexdigest())})))
+                identity=incremental.incremental_file_identity(source),sha256=hashlib.sha256(b'one').hexdigest())})))
             with patch.dict(os.environ,{'HEARTGOLD_INPUT_SNAPSHOT':str(snapshot)}):
-                self.assertEqual(incremental.digest(source),hashlib.sha256(b'one').hexdigest())
+                self.assertEqual(incremental.incremental_digest(source),hashlib.sha256(b'one').hexdigest())
                 with patch.object(Path,'open',side_effect=AssertionError('unchanged input reread')):
-                    self.assertEqual(incremental.digest(source),hashlib.sha256(b'one').hexdigest())
+                    self.assertEqual(incremental.incremental_digest(source),hashlib.sha256(b'one').hexdigest())
                 before=source.stat();source.write_bytes(b'two')
                 os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
-                self.assertEqual(incremental.digest(source),hashlib.sha256(b'two').hexdigest())
+                self.assertEqual(incremental.incremental_digest(source),hashlib.sha256(b'two').hexdigest())
 
     def test_shared_fixture_variants_headers_and_runtime_execution(self):
         from fixture_state import workspace,run as fixture_run
@@ -73,7 +73,7 @@ class IncrementalTests(unittest.TestCase):
                 command=['/usr/bin/clang',str(source),'-o',str(Path(name)/'probe')]
                 fixture_run(command,check=True,capture_output=True)
                 with patch.dict(os.environ,{'HEARTGOLD_TEST_STATE':'consume'}), \
-                     patch('incremental.subprocess.run',side_effect=AssertionError('compiler started')):
+                     patch('image.subprocess.run',side_effect=AssertionError('compiler started')):
                     self.assertTrue(fixture_run(command,capture_output=True).cache_hit)
                     source.write_text('int main(void){return 1;}\n')
                     with self.assertRaisesRegex(RuntimeError,'missing or stale'):
@@ -101,13 +101,13 @@ class IncrementalTests(unittest.TestCase):
 
     def test_standalone_compiler_hash_is_shared_and_observes_replacement(self):
         from unittest.mock import patch
-        import incremental
+        import image as incremental
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=root/'build/game') as name:
             tool=Path(name)/'compiler';output=Path(name)/'output'
             tool.write_text('#!/bin/sh\nprintf one > "$1"\n');tool.chmod(0o755)
             command=[str(tool),str(output)]
-            with patch.object(incremental,'digest',wraps=incremental.digest) as digest:
+            with patch.object(incremental,'incremental_digest',wraps=incremental.incremental_digest) as digest:
                 self.assertEqual(run(command,[output]).returncode,0)
                 self.assertTrue(run(command,[output]).cache_hit)
                 reads=[c for c in digest.call_args_list if str(c.args[0])==str(tool)]
@@ -123,7 +123,7 @@ class IncrementalTests(unittest.TestCase):
 
     def test_shared_abi_buffers_preserve_member_overrides(self):
         import json
-        from abi_buffers import ABIBuffers, lower_request
+        from image import original_layout_ABIBuffers as ABIBuffers, original_layout_lower_request as lower_request
         from types import SimpleNamespace
         placements={'shared':dict(offset=4096,size=4),'local':dict(offset=4100,size=8)}
         pool=ABIBuffers(placements,{'constant':7},{'private':dict(offset=8192,size=8)})
@@ -140,7 +140,7 @@ class IncrementalTests(unittest.TestCase):
 
     def test_shared_abi_batch_matches_standalone_and_validates_native(self):
         import json
-        from abi_buffers import lower_request, pack_request
+        from image import original_layout_lower_request as lower_request, original_layout_pack_request as pack_request
         from types import SimpleNamespace
         root=Path(__file__).resolve().parents[1]
         build=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game'))
@@ -188,30 +188,30 @@ class IncrementalTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier
         from unittest.mock import patch
-        import incremental,time
+        import image as incremental, time
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
             source=Path(name)/'shared.h';source.write_text('shared bytes')
-            parent=incremental.InputEpoch();barrier=Barrier(8);original=incremental.digest
+            parent=incremental.incremental_InputEpoch();barrier=Barrier(8);original=incremental.incremental_digest
             def read(path):
                 time.sleep(0.01)
                 return original(path)
             def worker(_):
                 scope=parent.fork();barrier.wait();sha=scope.fingerprint(source)
-                incremental.verify_tools(scope,kind='input')
+                incremental.incremental_verify_tools(scope,kind='input')
                 self.assertEqual(set(scope),{str(source)})
                 return sha
-            with patch.object(incremental,'digest',side_effect=read) as digest:
+            with patch.object(incremental,'incremental_digest',side_effect=read) as digest:
                 with ThreadPoolExecutor(max_workers=8) as workers:results=list(workers.map(worker,range(8)))
                 self.assertEqual(digest.call_count,2) # Initial read + first acceptance.
                 self.assertEqual(len(set(results)),1)
             self.assertFalse(parent) # Consumer read sets remain independent.
             child=parent.fork();child.fingerprint(source);before=source.stat()
             source.write_text('changed byte');os.utime(source,ns=(before.st_atime_ns,before.st_mtime_ns))
-            with self.assertRaisesRegex(ValueError,'input changed'):incremental.verify_tools(child,kind='input')
+            with self.assertRaisesRegex(ValueError,'input changed'):incremental.incremental_verify_tools(child,kind='input')
 
     def test_epoch_scope_preserves_symlink_destination_checks(self):
-        from incremental import InputEpoch,verify_tools,file_identity
+        from image import incremental_InputEpoch as InputEpoch, incremental_verify_tools as verify_tools, incremental_file_identity as file_identity
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
             p=Path(name);first=p/'first';second=p/'second';alias=p/'alias'
@@ -227,26 +227,26 @@ class IncrementalTests(unittest.TestCase):
         from threading import Barrier
         from unittest.mock import patch
         import time
-        import incremental
+        import image as incremental
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
             source=Path(name)/'shared.h';source.write_text('shared source bytes')
-            epoch=incremental.InputEpoch();barrier=Barrier(8);original=incremental.digest
+            epoch=incremental.incremental_InputEpoch();barrier=Barrier(8);original=incremental.incremental_digest
             def read(path):
                 time.sleep(0.01)
                 return original(path)
             def worker(_):
                 barrier.wait()
                 return epoch.fingerprint(source)
-            with patch.object(incremental,'digest',side_effect=read) as digest:
+            with patch.object(incremental,'incremental_digest',side_effect=read) as digest:
                 with ThreadPoolExecutor(max_workers=8) as workers:
                     results=list(workers.map(worker,range(8)))
                 self.assertEqual(digest.call_count,1)
                 self.assertEqual(len(set(results)),1)
-            incremental.verify_tools(epoch,kind='input')
+            incremental.incremental_verify_tools(epoch,kind='input')
 
     def test_epoch_refuses_changed_inputs_before_batch_acceptance(self):
-        from incremental import InputEpoch, verify_tools
+        from image import incremental_InputEpoch as InputEpoch, incremental_verify_tools as verify_tools
         compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
@@ -268,7 +268,7 @@ class IncrementalTests(unittest.TestCase):
             verify_tools(fresh,kind='input')
 
     def test_epoch_rejects_symlink_retarget_even_with_identical_file_identity(self):
-        from incremental import InputEpoch, file_identity, verify_tools
+        from image import incremental_InputEpoch as InputEpoch, incremental_file_identity as file_identity, incremental_verify_tools as verify_tools
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
             work=Path(name);first=work/'first.h';second=work/'second.h';alias=work/'alias.h'
@@ -282,7 +282,7 @@ class IncrementalTests(unittest.TestCase):
     def test_shared_frontend_reuses_only_identical_validated_inputs(self):
         import json
         from concurrent.futures import ThreadPoolExecutor
-        from frontend_cache import compile_shared
+        from image import incremental_source_compiler_compile_shared as compile_shared
         compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build/game')) as name:
@@ -330,7 +330,7 @@ class IncrementalTests(unittest.TestCase):
                 self.assertFalse(compile_image(8)[0].shared_frontend_hit)
 
     def test_deferred_command_rejects_changed_declared_input(self):
-        from incremental import prepare, Pending
+        from image import incremental_prepare as prepare, incremental_Pending as Pending
         compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build')) as name:
@@ -344,7 +344,7 @@ class IncrementalTests(unittest.TestCase):
             self.assertFalse(obj.with_name('input.o.receipt.json').exists())
 
     def test_batch_input_snapshot_rejects_mid_batch_changes(self):
-        from incremental import verify_tools
+        from image import incremental_verify_tools as verify_tools
         compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build')) as name:
@@ -363,7 +363,7 @@ class IncrementalTests(unittest.TestCase):
             self.assertFalse(run(command,[obj],[source],dep,input_snapshot={}).cache_hit)
 
     def test_fixture_compilation_reuses_objects_but_observes_headers_and_link_outputs(self):
-        from incremental import snapshot_tools
+        from image import incremental_snapshot_tools as snapshot_tools
         from provider_software_execution import compile_step
         compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
         sdk=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()

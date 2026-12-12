@@ -6,7 +6,7 @@ sys.path.insert(
     0, str(pathlib.Path(__file__).resolve().parents[1]
            / "compiler/guest32")
 )
-from registration_scope import scoped_spec
+from image import original_layout_scoped_spec as scoped_spec
 
 
 class RegistrationOwnership(unittest.TestCase):

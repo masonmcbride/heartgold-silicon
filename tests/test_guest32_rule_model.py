@@ -40,7 +40,7 @@ def main():
         request.write_text(json.dumps(entries))
         r=subprocess.run([str(a.lowerer),'--storage-contracts',str(request),str(rejected)],capture_output=True,text=True)
         assert r.returncode and not rejected.exists(),r.stderr
-    catalog = json.loads((ROOT/'compiler/guest32/rules.json').read_text())
+    catalog = json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['rules']
     log = []
 
     def check(value, message=None):

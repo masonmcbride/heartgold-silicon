@@ -14,7 +14,7 @@ import test_shared_provider_native as provider
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'cmake'))
-import native_assembly_data as assembly
+import native_data_ir as assembly
 from native_data_ir import parse, raw_layout
 
 
@@ -25,12 +25,12 @@ class BackupTests(unittest.TestCase):
     def test_original_complete_members_and_layout(self):
         game = ROOT/'upstream/pokeheartgold'
         original = 'lib/NitroDWC/asm/dwc_bm_data.o'
-        blocks = assembly.recipe(game, original)
+        blocks = assembly.assembly_data_recipe(game, original)
         source = self.work/'backup.S'
-        source.write_text(assembly.emit_reviewed(blocks))
+        source.write_text(assembly.assembly_data_emit_reviewed(blocks))
         obj = self.work/'backup.o'
         fixture_run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True, capture_output=True)
-        self.assertTrue(assembly.validate_object(obj, blocks)['validated'])
+        self.assertTrue(assembly.assembly_data_validate_object(obj, blocks)['validated'])
         sections, labels, relocations = raw_layout(parse(game/(original[:-2]+'.s')))
         self.assertEqual(len(sections['.bss']), 88)
         self.assertEqual(len(sections['.rodata']), 28)

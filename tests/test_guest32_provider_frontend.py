@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'compiler/guest32'), str(ROOT / 'cmake')]
-from frontend import flags, private_overlay
+from image import incremental_frontend_flags as flags, incremental_frontend_private_overlay as private_overlay
 from native_sources import GUEST32_PRISTINE_COMPAT, PRISTINE_COMPAT, guest32_frontend
 from guest32_closure import hardware_identities
 

@@ -385,12 +385,23 @@ def log(msg):
     print('[teach] '+msg, flush=True)
 
 def halt(f,msg):
+    policy=AUTO.get('policy')
+    if hasattr(policy,'paused'):
+        try: policy.paused(msg)
+        except Exception as error: msg+='; progress journal: '+str(error)
+    if AUTO.get('native_input'):
+        try: T.call(cb_target(f),'HG_TrainerSetMode','int','int','0')
+        except Exception: pass
     AUTO['running']=False
     S['mask']=0
     return stop(f,'TEACH PAUSED: '+msg)
 
 def named(t,name,cb):
-    b=t.BreakpointCreateByName(name)
+    # ABI argument registers are only guaranteed at the exact entry. Keep the
+    # older pending-symbol behavior for existing trainers; audited profiles
+    # require a loaded, unique entry instead of LLDB's default prologue skip.
+    b=(t.BreakpointCreateByAddress(T.address(t,name)) if getattr(AUTO.get('policy'),'generalized',False)
+       else t.BreakpointCreateByName(name))
     if not b.IsValid(): raise RuntimeError('Cannot create breakpoint '+name)
     T.ACTIVE.append(b.GetID()); set_callback(b,cb)
     AUTO.setdefault('hooks',{})[name]=b.GetID()
@@ -463,7 +474,7 @@ def auto_party_touch(f,bp,internal):
         if AUTO['phase']!='battle' or not AUTO.get('switch_pending'): return halt(f,'Unexpected party menu')
         caller=f.GetThread().GetFrameAtIndex(1).GetFunctionName() or ''
         if caller=='BattlePartyMenu_HandlePartyListSelection' and not AUTO.get('party_picked'):
-            choose_return(f,1); AUTO['party_picked']=True
+            choose_return(f,getattr(AUTO.get('policy'),'helper_slot',1)); AUTO['party_picked']=True
         elif caller=='BattlePartyMenu_GetMonMenuInput' and AUTO.get('party_picked'):
             choose_return(f,0)
         return False
@@ -471,7 +482,8 @@ def auto_party_touch(f,bp,internal):
 
 def auto_party_result(f,bp,internal):
     try:
-        if AUTO['phase']!='battle' or not AUTO.get('switch_pending') or reg(f,'x2')!=0 or reg(f,'x3')!=1:
+        if reg(f,'x2')!=0:return False
+        if AUTO['phase']!='battle' or not AUTO.get('switch_pending') or reg(f,'x3')!=getattr(AUTO.get('policy'),'helper_slot',1):
             return halt(f,'Unexpected party selection; choose Heracross manually. No result changed.')
         AUTO['switch_pending']=False
         return False
@@ -502,6 +514,7 @@ def mon_info(t,ptr):
     return {k:T.mondata(t,ptr,k,fs) for k in keys}
 
 def auto_snapshot(t):
+    if hasattr(AUTO.get('policy'),'snapshot'):return AUTO['policy'].snapshot(t)
     d=T.snapshot(t)
     policy=AUTO.get('policy')
     if policy:
@@ -517,7 +530,9 @@ def auto_ev_key(): return AUTO['policy'].ev_key if AUTO.get('policy') else 'DEF_
 def auto_goal(): return AUTO['policy'].goal if AUTO.get('policy') else 252
 def auto_gain(d): return AUTO['policy'].gain(d) if AUTO.get('policy') else gain(d)
 def auto_label(): return AUTO['policy'].label if AUTO.get('policy') else 'Defense'
-def auto_helper(t,d): return get_helper(t) if not AUTO.get('policy') and d['LEVEL']<5 else None
+def auto_helper(t,d):
+    if hasattr(AUTO.get('policy'),'helper'):return AUTO['policy'].helper(t)
+    return get_helper(t) if not AUTO.get('policy') and d['LEVEL']<5 else None
 
 def get_helper(t):
     save=T.call(t,'SaveData_Get','void *'); party=T.call(t,'SaveArray_Party_Get','void *','void *',f'(void *){save:#x}')
@@ -530,6 +545,7 @@ def get_helper(t):
 # Prefer super-effective moves; otherwise use known damaging moves only.
 HELPER_MOVES=(370,280,249,179,67,69,30,31,332,224,65,33)
 def attack_slot(d,helper=False):
+    if helper and hasattr(AUTO.get('policy'),'helper_attack_slot'):return AUTO['policy'].helper_attack_slot(d)
     if AUTO.get('policy') and not helper: return AUTO['policy'].attack_slot(d)
     for move in (HELPER_MOVES if helper else (225,)):
         for i in range(1,5):
@@ -542,21 +558,29 @@ def auto_command_menu(f,bp,internal):
         # EmitSetCommandSelectionMenu(BattleSystem*, BattleContext*, battler, partySlot)
         if reg(f,'x2')!=0: return False
         bs=reg(f,'x0'); slot=reg(f,'x3'); t=cb_target(f)
-        if slot not in (0,1): return halt(f,'Unexpected active party slot '+str(slot))
-        if AUTO.get('policy') and slot!=0: return halt(f,'HP farming requires Giratina to stay active')
+        policy=AUTO.get('policy'); general=getattr(policy,'generalized',False)
+        helper_slot=getattr(policy,'helper_slot',1)
+        if slot not in (0,helper_slot): return halt(f,'Unexpected active party slot '+str(slot))
+        if AUTO.get('policy') and not general and slot!=0: return halt(f,'HP farming requires Giratina to stay active')
         if AUTO.get('switch_pending'): return halt(f,'Switch did not complete; inspect party menu')
         AUTO['turns']+=1
         if AUTO['turns']>20: return halt(f,'Battle turn limit reached')
         ptr=auto_call(t,'BattleSystem_GetPartyMon','void *','void *, int, int',f'(void *){bs:#x}, 0, {slot}')
         d=mon_info(t,ptr)
-        if d['SPECIES']!=(487 if slot==0 else 214): return halt(f,'Unexpected active species')
-        if d['HP']*3<d['MAX_HP'] or d['HP']==0 or d['STATUS']:
+        if general: policy.validate_active(t,ptr,d,slot)
+        elif d['SPECIES']!=(487 if slot==0 else 214): return halt(f,'Unexpected active species')
+        # Sleep uses the low three status bits as a turn counter. Keep choosing
+        # the attack so the original battle engine advances sleep/wake turns.
+        unsafe_status=d['STATUS']
+        if getattr(AUTO.get('policy'),'wait_out_sleep',False): unsafe_status &= ~0x7
+        if d['HP']*3<d['MAX_HP'] or d['HP']==0 or unsafe_status:
             action='flee'; AUTO['need_heal']=True
         elif not AUTO['approved']: action='flee'
+        elif general and slot==0 and policy.switch_training: action='switch'
         elif slot==0 and AUTO['lead_level']<5 and not AUTO.get('policy'):
             action='switch'
         else:
-            move=attack_slot(d,slot==1)
+            move=attack_slot(d,slot==helper_slot and slot!=0)
             if move is None: action='flee'; AUTO['need_heal']=True
             else: action='attack'; AUTO['move_slot']=move
         AUTO.update(action=action,menu_ready=True)
@@ -565,8 +589,18 @@ def auto_command_menu(f,bp,internal):
 
 def auto_encounter(f,bp,internal):
     try:
+        if hasattr(AUTO.get('policy'),'encounter'):return AUTO['policy'].encounter(f)
         if AUTO['phase']!='field': return halt(f,'Unexpected encounter during non-field state')
-        t=cb_target(f); d=auto_snapshot(t); g=auto_gain(d); key=auto_ev_key(); goal=auto_goal()
+        t=cb_target(f)
+        if AUTO.get('native_input') and T.call(t,'HG_TrainerSetMode','int','int','2')!=0:
+            return halt(f,'Unexpected encounter while travelling or native controller stopped')
+        if AUTO.get('native_input'):
+            required=('BattleInput_CursorMove_MainMenu','BattleInput_CursorMove_FightMenu',
+                'BattleController_EmitSelectCommand','BattleController_EmitDrawYesNoBox',
+                'BattleInput_CreateKeepForgetMenuObjects','BattleInput_CreateGiveUpOnMoveMenuObjects')
+            if not all(resolved(t,name) for name in required):
+                return halt(f,'Required battle decision hooks are not resolved; native input stopped')
+        d=auto_snapshot(t); g=auto_gain(d); key=auto_ev_key(); goal=auto_goal()
         if d.get('battle_type')!=0 or d.get('battle_lead')!=487: return halt(f,'Not a wild Giratina encounter')
         if d['SPECIES']!=487: return halt(f,'Giratina not leading')
         allowed=AUTO['policy'].species if AUTO.get('policy') else DEFENSE
@@ -581,12 +615,19 @@ def auto_encounter(f,bp,internal):
 
 def auto_exit(f,bp,internal):
     if AUTO['phase']!='battle': return halt(f,'Unexpected Battle_Exit')
+    if hasattr(AUTO.get('policy'),'exit_battle'):
+        try:AUTO['policy'].exit_battle(f)
+        except Exception:return halt(f,traceback.format_exc())
     AUTO.update(phase='after_battle',budget=0,menu_ready=False)
     S.update(mask=0,path=None)
+    if AUTO.get('native_input'):
+        cb_target(f).FindBreakpointByID(AUTO['field_hook']).SetEnabled(True)
     return False
 
 def need_heal(d,helper=None):
-    if AUTO.get('policy'): return AUTO['policy'].need_heal(d)
+    if AUTO.get('policy'):
+        policy=AUTO['policy']
+        return policy.need_heal(d) or bool(helper and hasattr(policy,'helper_need_heal') and policy.helper_need_heal(helper))
     if not d['MAX_HP'] or d['HP']*4<d['MAX_HP']*3 or d['STATUS']: return True
     if d['LEVEL']>=5 and d['MOVE1_PP']<3: return True
     if helper and (helper['HP']*4<helper['MAX_HP']*3 or helper['STATUS'] or attack_slot(helper,True) is None): return True
@@ -605,16 +646,21 @@ def auto_field(f,bp,internal):
         if AUTO['phase']=='starting' or not S.get('verified'):
             if not S.get('verified'): probe(t)
             p=position(f); AUTO.update(phase='field',budget=0,refresh=True)
+            if hasattr(AUTO.get('policy'),'field_started'):AUTO['policy'].field_started(t)
         else: p=position(f)
         if AUTO['phase']=='after_battle':
             AUTO.update(phase='field',budget=0,refresh=True)
             d=auto_snapshot(t); key=auto_ev_key()
-            delta=d[key]-AUTO['before']
-            if delta not in (0,AUTO['expected']) or (not AUTO['approved'] and delta): return halt(f,f'Unexpected {auto_label()} EV delta '+str(delta))
-            if AUTO.get('policy'): AUTO['policy'].verify_evs(AUTO['before_evs'],tuple(d[k] for k in KEYS),AUTO['expected'])
-            AUTO['empty_battles']=AUTO.get('empty_battles',0)+1 if AUTO['approved'] and not delta else 0
-            if AUTO['empty_battles']>=3: return halt(f,f'Three approved battles awarded no EVs; inspect Giratina')
-            log(f"Giratina Lv {d['LEVEL']}: {auto_label()} EVs {d[key]}/{auto_goal()} (+{delta})")
+            if hasattr(AUTO.get('policy'),'after_battle'):
+                message=AUTO['policy'].after_battle(t,d)
+                if message:return halt(f,message)
+            else:
+                delta=d[key]-AUTO['before']
+                if delta not in (0,AUTO['expected']) or (not AUTO['approved'] and delta): return halt(f,f'Unexpected {auto_label()} EV delta '+str(delta))
+                if AUTO.get('policy'): AUTO['policy'].verify_evs(AUTO['before_evs'],tuple(d[k] for k in KEYS),AUTO['expected'])
+                AUTO['empty_battles']=AUTO.get('empty_battles',0)+1 if AUTO['approved'] and not delta else 0
+                if AUTO['empty_battles']>=3: return halt(f,f'Three approved battles awarded no EVs; inspect Giratina')
+                log(f"Giratina Lv {d['LEVEL']}: {auto_label()} EVs {d[key]}/{auto_goal()} (+{delta})")
         if AUTO['phase']=='healing':
             # Do not leave the nurse until normal game dialogue has finished and
             # the party's persistent HP and PP reflect healing.
@@ -622,13 +668,15 @@ def auto_field(f,bp,internal):
             if AUTO['budget']>=120 and AUTO['budget']-AUTO.get('last_heal_check',0)>=30:
                 AUTO['last_heal_check']=AUTO['budget']
                 d=auto_snapshot(t); helper=auto_helper(t,d)
-                if d['HP']==d['MAX_HP'] and not d['STATUS'] and not need_heal(d,helper):
+                script_busy=(AUTO['policy'].script_busy(t) if hasattr(AUTO.get('policy'),'script_busy') else False)
+                if d['HP']==d['MAX_HP'] and not d['STATUS'] and not need_heal(d,helper) and not script_busy:
                     AUTO.update(phase='field',budget=0,need_heal=False,refresh=False)
                     choose_path(p,'return'); log('Healed; returning to farming path')
             if AUTO['phase']=='healing': return False
         if AUTO.pop('refresh',False):
             d=auto_snapshot(t); g=auto_gain(d); key=auto_ev_key(); goal=auto_goal()
-            if d['SPECIES']!=487: return halt(f,'Giratina must lead')
+            if AUTO.get('policy'):AUTO['policy'].validate_mon(d)
+            elif d['SPECIES']!=487: return halt(f,'Giratina must lead')
             if d[key]>=goal: return halt(f,f"{auto_label()} training complete: {d[key]} EVs")
             if d[key]+g>goal or sum(d[k] for k in KEYS)+g>510: return halt(f,f'Next KO would overshoot; remove EV-boosting item or finish the remainder manually')
             if not AUTO.get('policy') and d['LEVEL']>=5 and d['MOVE1']!=225: return halt(f,f'Put DragonBreath first before resuming')
@@ -646,6 +694,7 @@ def auto_field(f,bp,internal):
             elif AUTO.get('policy') and heal and p in [tuple(r['p']) for r in routes['heal']]: purpose='heal'
             else: purpose='heal' if heal else 'farm'
             choose_path(p,purpose)
+            if hasattr(AUTO.get('policy'),'field_ready'):AUTO['policy'].field_ready(t,purpose)
         S['last']=p; S['age']=0
         rows=S['path']; i=S['index']
         if list(p)!=rows[i]['p']:
@@ -657,11 +706,17 @@ def auto_field(f,bp,internal):
             if purpose=='heal':
                 AUTO.update(phase='healing',budget=0,last_heal_check=0); S['mask']=0; log('At Nurse Joy; healing'); return False
             if purpose=='return':
+                if AUTO.get('headbutt'):
+                    S.update(purpose='farm',mask=0,path=None)
+                    AUTO['budget']=0
+                    return False
                 choose_path(p,'farm'); AUTO['budget']=0
             else:
                 S['toward_end']=not S['toward_end']; S['path']=plan(p,'farm'); S['index']=0; S['stalled']=0; AUTO['budget']=0
             rows=S['path']; i=0
         if S['stalled']>240: return halt(f,f'Blocked at {p}')
+        if hasattr(AUTO.get('policy'),'movement'):
+            AUTO['policy'].movement(t,rows[i])
         S['mask']=rows[i]['key']
         return False
     except Exception: return halt(f,traceback.format_exc())
@@ -672,7 +727,12 @@ def auto_input(f,bp,internal):
         if n>(12000 if phase=='battle' else 3600): return halt(f,f'{phase} input timeout')
         mask=0
         if phase=='field':
-            S['age']+=1; mask=S['mask'] if S['age']<=4 else 0
+            if S.get('surf_action'):
+                mask=S['surf_facing'] if n<=12 else (1 if n%18==1 else 0)
+            elif AUTO.get('headbutt') and S.get('purpose')=='farm':
+                mask=AUTO.get('tree_facing',0) if n<=12 else (1 if n%18==1 else 0)
+            else:
+                S['age']+=1; mask=S['mask'] if S['age']<=4 else 0
         elif phase=='healing':
             facing=AUTO.get('heal_facing',0)
             mask=facing if facing and n<=12 else (1 if n%18==1 else 0)
@@ -708,17 +768,32 @@ def auto_start(t,policy=None,route_path=None,heal_facing=0):
     AUTO.clear(); AUTO.update(running=True,phase='starting',budget=0,returns={},hooks={},need_heal=False,
         policy=policy,heal_facing=heal_facing)
     S.update(mode='auto',mask=0,path=None,purpose=None)
+    install_auto_hooks(t,auto_field)
+
+def install_auto_hooks(t,field_callback,native_input=False):
     try:
-        T.arm(t,1800,'Battle_LaunchApp')
-        set_callback(t.FindBreakpointByID(T.ACTIVE[0]),auto_input)
-        set_callback(t.FindBreakpointByID(T.ACTIVE[1]),auto_encounter)
-        add(t,'FieldInput_Update',auto_field); add(t,'Battle_Exit',auto_exit)
+        if native_input:
+            T.clear(t,True)
+            add(t,'Battle_LaunchApp',auto_encounter)
+        else:
+            T.arm(t,1800,'Battle_LaunchApp')
+            set_callback(t.FindBreakpointByID(T.ACTIVE[0]),auto_input)
+            set_callback(t.FindBreakpointByID(T.ACTIVE[1]),auto_encounter)
+        add(t,'FieldInput_Update',field_callback)
+        AUTO['field_hook']=T.ACTIVE[-1]
+        add(t,'Battle_Exit',auto_exit)
         for name,cb in [('BattleInput_CursorMove_MainMenu',auto_main_cursor),('BattleInput_CursorMove_FightMenu',auto_move_cursor),('BattleController_EmitSelectCommand',auto_command_menu),('BattleController_EmitDrawYesNoBox',auto_choice),('BattleInput_CreateKeepForgetMenuObjects',auto_choice),('BattleInput_CreateGiveUpOnMoveMenuObjects',auto_choice),('BattlePartyMenu_CheckTouchHitbox',auto_party_touch),('BattleController_EmitPrintSendOutMessage',auto_party_result)]: named(t,name,cb)
+        if hasattr(AUTO.get('policy'),'install'):AUTO['policy'].install(t)
     except Exception:
         T.clear(t,True); AUTO['running']=False; raise
 
 def teach(debugger,command,result,internal):
     args=command.strip().split()
+    if args and args[0]=='staryu':
+        try:
+            from hg_staryu import command_staryu
+            return command_staryu(sys.modules[__name__],debugger,' '.join(args[1:]),result,internal)
+        except Exception:T.report(traceback.format_exc());return
     if args and args[0]=='hp':
         from hg_hoothoot import command_hp
         return command_hp(sys.modules[__name__],debugger,' '.join(args[1:]),result,internal)
@@ -743,4 +818,4 @@ def teach(debugger,command,result,internal):
 
 def __lldb_init_module(debugger,internal):
     debugger.HandleCommand(f'command script add --overwrite -f {__name__}.teach teach')
-    T.report('teach installed: teach (Defense), teach hp (Hoothoot HP farming), teach stop, teach status, teach routes, and recording commands')
+    T.report('teach installed: teach (Defense), teach hp (Hoothoot), teach staryu help (Staryu/Starmie), teach stop, teach status, teach routes')

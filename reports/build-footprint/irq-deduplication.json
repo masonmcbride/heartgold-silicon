@@ -1,0 +1,63 @@
+{
+  "before_bytes": 1713183,
+  "after_bytes": 289476,
+  "records": {
+    "src/application/battle_room_results.c": {
+      "final_sha256": "e34eea9e5e02dc9f61b2dfa2c3f7541cca48d7de86a761efe15db8fd590a498f",
+      "base_sha256": "4c159bdf7e2c2a9081847ff64884bcd2aa5b291fcc9268de4ca01c7f9fc0795f",
+      "irq_sha256": "e34eea9e5e02dc9f61b2dfa2c3f7541cca48d7de86a761efe15db8fd590a498f",
+      "edits": 1
+    },
+    "src/application/plaza_game_mime_jr_top.c": {
+      "final_sha256": "ecb8f39b3b2dde241af051fd8dee385a9ff5ff53164fc9431c2215e7e3167a1d",
+      "base_sha256": "f078bd256c61b180f22e6c35f71b60680e5d6cefc4245f7e1de91484f9aef048",
+      "irq_sha256": "ecb8f39b3b2dde241af051fd8dee385a9ff5ff53164fc9431c2215e7e3167a1d",
+      "edits": 2
+    },
+    "src/application/trade_sequence/trade_sequence.c": {
+      "final_sha256": "33f57b98c98eba93a886a40e32c119cbdcc42999e608fa4c24c2a9ed7f1b4d55",
+      "base_sha256": "071819ab94ab4f815fbb0d305ab95c2a2c3ef5be1eff9d58a6d9329f9d1c938f",
+      "irq_sha256": "33f57b98c98eba93a886a40e32c119cbdcc42999e608fa4c24c2a9ed7f1b4d55",
+      "edits": 2
+    },
+    "src/battle/link_battle_screen.c": {
+      "final_sha256": "797b2d236a8330669ab133aeb37241a1bcfb77f545b4d4ab3a406bc53ff92380",
+      "base_sha256": "d61804a9113d51fbc8a5ce2bbd510110744a60c0d01e48c75fb57dbdad05ddbc",
+      "irq_sha256": "797b2d236a8330669ab133aeb37241a1bcfb77f545b4d4ab3a406bc53ff92380",
+      "edits": 1
+    },
+    "src/frontier/battle_factory_app.c": {
+      "final_sha256": "3a16e215503fc61b4982cd70a92d99f019d391033b46716ddcec38e714a5db41",
+      "base_sha256": "e21b52844733b7f3324574202dc5ea4314a08575bac2f6db330fb8d44d2b9781",
+      "irq_sha256": "3a16e215503fc61b4982cd70a92d99f019d391033b46716ddcec38e714a5db41",
+      "edits": 1
+    },
+    "src/global_terminal/global_terminal_connect.c": {
+      "final_sha256": "25deff79766365385e68ed92e35fdedd33e6835827992ca28a955d69a3b4664c",
+      "base_sha256": "3d6a03a186b9367dddd95577b1bc69f305af6939ef9b3cd844c492d772286135",
+      "irq_sha256": "25deff79766365385e68ed92e35fdedd33e6835827992ca28a955d69a3b4664c",
+      "edits": 2
+    },
+    "src/gts/gts.c": {
+      "final_sha256": "6ceacc7c872e31da9e36087c7ced186bcee6f2f2fc04220baf46193510ef45e9",
+      "base_sha256": "701462abeb20f29ab9a5387af53a59652bc7eb8eb27ed7c8913fde1553eb2d74",
+      "irq_sha256": "6ceacc7c872e31da9e36087c7ced186bcee6f2f2fc04220baf46193510ef45e9",
+      "edits": 2
+    },
+    "src/hall_of_fame_showcase.c": {
+      "final_sha256": "73305c0c54405d50680384a2b55070a8db89b5f262148b4e30895821d2ec6afa",
+      "base_sha256": "37bece4ee7ce51f6239895de30af72d7ceb46842b834f4b11537a96cf3cdcea4",
+      "irq_sha256": "73305c0c54405d50680384a2b55070a8db89b5f262148b4e30895821d2ec6afa",
+      "edits": 2
+    },
+    "src/wireless_trade_select_mon.c": {
+      "final_sha256": "9f5704e5ced31463e7dbd6deaf526c0809029145d83df8366c543c3775019013",
+      "base_sha256": "58888b39177f5c7ac1743bef95d9422cc900db1f4950016c09345ee3f02ff60d",
+      "irq_sha256": "9f5704e5ced31463e7dbd6deaf526c0809029145d83df8366c543c3775019013",
+      "edits": 2
+    }
+  },
+  "bytes_removed": 1423707,
+  "edits": 15,
+  "identical_final_outputs_verified": 9
+}

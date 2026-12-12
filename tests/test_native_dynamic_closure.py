@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'cmake'))
-from native_dynamic_closure import audit, inspect_images
+from native_overlay_link import dynamic_closure_audit as audit, dynamic_closure_inspect_images as inspect_images
 from native_overlay_link import interface
 
 
@@ -23,7 +23,7 @@ class DynamicClosureTests(unittest.TestCase):
                    valid + '/second [arm64]:\n    -exports:\n',
                    valid + '/unexpected [arm64]:\n    -exports:\n    -imports:\n']
         for output in invalid:
-            with self.subTest(output=output), patch('native_dynamic_closure.run',return_value=output):
+            with self.subTest(output=output), patch('native_overlay_link.dynamic_closure_run',return_value=output):
                 with self.assertRaises(ValueError):
                     inspect_images([first,second])
 

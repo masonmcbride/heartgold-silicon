@@ -1,6 +1,7 @@
 #!/bin/bash
 # Bootstrap only; the managed interpreter owns progress, logging and validation.
 set -eu
+export PYTHONDONTWRITEBYTECODE=1
 export HEARTGOLD_AUDIO_RENDERER="${HEARTGOLD_AUDIO_RENDERER-enhanced}"
 source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 binary_dir="$source_dir/build/game"
@@ -8,7 +9,8 @@ verbose=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --verbose) verbose=1; shift ;;
-        --help) echo 'Usage: ./build.sh [--verbose] (output: build/game)'; exit 0 ;;
+        --help-env) cat "$source_dir/docs/ENVIRONMENT.md"; exit 0 ;;
+        --help) echo 'Usage: ./build.sh [--verbose] [--help-env] (output: build/game)'; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -109,5 +111,3 @@ echo "Python: $python"
 trap - INT TERM
 export HEARTGOLD_BOOTSTRAP_SECONDS=$SECONDS
 "$python" -B "$source_dir/cmake/profile_build.py" --build "$binary_dir" --compiler "$cc" --cxx "$cxx" --verbose "$verbose"
-# HeartGold Finder icon
-/usr/bin/osascript -l JavaScript "$source_dir/hardware_drivers/os/app_icon.js" "$source_dir/hardware_drivers/os/assets/icon.jpg" "$binary_dir/heartgold" || :

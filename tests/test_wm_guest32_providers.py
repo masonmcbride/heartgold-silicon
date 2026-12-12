@@ -11,9 +11,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
-from frontend import flags
+from image import incremental_frontend_flags as flags
 sys.path.insert(0, str(ROOT/'cmake'))
-from native_link_evidence import recorded_link_tokens
+from native_overlay_link import link_evidence_recorded_link_tokens as recorded_link_tokens
 
 
 def main():

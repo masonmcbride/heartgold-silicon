@@ -15,8 +15,8 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_image_graph import parse_manifest,source_record
-import native_sources
+from native_image_graph import parse_manifest, source_record
+import native_sources as native_sources
 
 
 def block(text,start):

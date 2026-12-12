@@ -1,0 +1,1520 @@
+[
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/arceus_cinematic.c",
+    "line": 950,
+    "text": "tex = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/bag/bag_app.c",
+    "line": 3023,
+    "text": "tex = NNS_G3dGetTex(model->modelData);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/bag/bag_app.c",
+    "line": 3031,
+    "text": "anim = NNS_G3dGetAnmByIdx(model->pocketAnimData[i], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/bag/bag_app.c",
+    "line": 3035,
+    "text": "anim2 = NNS_G3dGetAnmByIdx(model->pocketAnimData2[i], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/bag/bag_app.c",
+    "line": 3040,
+    "text": "anim = NNS_G3dGetAnmByIdx(model->extraAnimData, 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/application/bag/bag_app.c",
+    "line": 3344,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(buffer, charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/dress_up/accessory_portrait.c",
+    "line": 247,
+    "text": "NNS_G2dGetUnpackedCharacterData(data, &resources->images[id].character);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/dress_up/accessory_portrait.c",
+    "line": 253,
+    "text": "NNS_G2dGetUnpackedPaletteData(data, &resources->palettes->palette);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/dress_up/dress_up.c",
+    "line": 885,
+    "text": "NNS_G2dGetUnpackedCharacterData(data, &gfx->hitMaps[index]);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/dress_up/dress_up.c",
+    "line": 1227,
+    "text": "NNS_G2dGetUnpackedPaletteData(data, &resources->palettes->palette);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/dress_up/dress_up.c",
+    "line": 1247,
+    "text": "NNS_G2dGetUnpackedPaletteData(data, &out->palettes[id].palette);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/dress_up/dress_up.c",
+    "line": 3436,
+    "text": "NNS_G2dGetUnpackedCharacterData(buffer, &character);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/footprint_stamp.c",
+    "line": 937,
+    "text": "NNS_G2dGetUnpackedCharacterData(file, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/footprint_stamp.c",
+    "line": 943,
+    "text": "NNS_G2dGetUnpackedCharacterData(file, &charData);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/application/footprint_stamp.c",
+    "line": 1543,
+    "text": "model->set = NNS_G3dGetMdlSet(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/footprint_stamp.c",
+    "line": 1545,
+    "text": "model->texture = NNS_G3dGetTex(model->file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/footprint_stamp.c",
+    "line": 1635,
+    "text": "NNS_G2dGetUnpackedCharacterData(file, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/footprint_stamp.c",
+    "line": 1638,
+    "text": "NNS_G2dGetUnpackedCharacterData(file, &charData);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/legendary_cinematic.c",
+    "line": 150,
+    "text": "tex = NNS_G3dGetTex(model->fileHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/legendary_cinematic.c",
+    "line": 164,
+    "text": "anm = NNS_G3dGetAnmByIdx(model->anmData[j], 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/mail_view.c",
+    "line": 846,
+    "text": "NNS_G2dGetUnpackedCharacterData(buffer, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/mail_view.c",
+    "line": 853,
+    "text": "NNS_G2dGetUnpackedPaletteData(buffer, &plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/mail_view.c",
+    "line": 875,
+    "text": "NNS_G2dGetUnpackedScreenData(mailView->bgScreenFile, &mailView->bgScreen);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/mail_view.c",
+    "line": 878,
+    "text": "NNS_G2dGetUnpackedScreenData(mailView->buttonScreenFile, &mailView->buttonScreen);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/main_menu/lock_capsule_card.c",
+    "line": 453,
+    "text": "NNS_G2dGetUnpackedScreenData(data, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/main_menu/main_menu_shared.c",
+    "line": 42,
+    "text": "NNS_G2dGetUnpackedScreenData(file, &screen);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/application/main_menu/migrate_from_agb.c",
+    "line": 589,
+    "text": "if (!NNS_G2dGetUnpackedBGCharacterData(file, charData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/application/main_menu/migrate_from_agb.c",
+    "line": 599,
+    "text": "return NNS_G2dGetUnpackedBGCharacterData(file, charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/main_menu/wonder_card_album.c",
+    "line": 893,
+    "text": "NNS_G2dGetUnpackedScreenData(data, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/pc_box/pc_box_sprites.c",
+    "line": 994,
+    "text": "NNS_G2dGetUnpackedCharacterData(narcBuf, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/pc_box/pc_box_sprites.c",
+    "line": 1099,
+    "text": "NNS_G2dGetUnpackedCharacterData(allocation, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/plaza_game_mime_jr_top.c",
+    "line": 426,
+    "text": "NNS_G2dGetUnpackedPaletteData(raw, &pal);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/pokegear/main/pokegear_app_ui.c",
+    "line": 279,
+    "text": "NNS_G2dGetUnpackedScreenData(pokegearApp->appButtonsScreenFile, &pokegearApp->appButtonsScreen);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/pokewalker/pokewalker_event_log.c",
+    "line": 69,
+    "text": "if (NNS_G2dGetUnpackedPaletteData(plttFile, &palette) != TRUE) {"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/pokewalker/pokewalker_event_log.c",
+    "line": 847,
+    "text": "tex = NNS_G3dGetTex(modelFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/application/safari_decoration.c",
+    "line": 634,
+    "text": "model->mdlSet = NNS_G3dGetMdlSet(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/safari_decoration.c",
+    "line": 636,
+    "text": "model->tex = NNS_G3dGetTex(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/safari_decoration.c",
+    "line": 706,
+    "text": "anim->resAnm = NNS_G3dGetAnmByIdx(anim->file, 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/ship_departure_cutscene.c",
+    "line": 280,
+    "text": "tex = NNS_G3dGetTex(cutscene->models[0].fileHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/application/ship_departure_cutscene.c",
+    "line": 287,
+    "text": "anm = NNS_G3dGetAnmByIdx(model->anmData[i], 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1535,
+    "text": "NNS_G2dGetUnpackedPaletteData(buf, &app->plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1540,
+    "text": "NNS_G2dGetUnpackedPaletteData(buf, &app->plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1547,
+    "text": "NNS_G2dGetUnpackedCharacterData(buf, &app->charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1552,
+    "text": "NNS_G2dGetUnpackedCharacterData(buf, &app->charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1557,
+    "text": "NNS_G2dGetUnpackedCharacterData(buf, &app->charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1562,
+    "text": "NNS_G2dGetUnpackedScreenData(buf, &app->screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1568,
+    "text": "NNS_G2dGetUnpackedScreenData(buf, &app->screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1574,
+    "text": "NNS_G2dGetUnpackedScreenData(buf, &app->screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1580,
+    "text": "NNS_G2dGetUnpackedScreenData(buf, &app->screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1597,
+    "text": "NNS_G2dGetUnpackedScreenData(buf, &app->screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/spin_trade/spin_trade_app.c",
+    "line": 1670,
+    "text": "NNS_G2dGetUnpackedPaletteData(raw, &plttData);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/application/trade_sequence/trade_sequence.c",
+    "line": 754,
+    "text": "model->mdlSet = NNS_G3dGetMdlSet(base[index].file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/trade_sequence/trade_sequence.c",
+    "line": 756,
+    "text": "model->tex = NNS_G3dGetTex(model->file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/application/trainer_card/overlay_trainer_card_main.c",
+    "line": 620,
+    "text": "GF_ASSERT(NNS_G2dGetUnpackedBGCharacterData(cardMain->frontCharFile, &cardMain->frontCharData));"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/application/trainer_card/overlay_trainer_card_main.c",
+    "line": 631,
+    "text": "GF_ASSERT(NNS_G2dGetUnpackedBGCharacterData(cardMain->frontCharFile, &cardMain->frontCharData));"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/trainer_card/overlay_trainer_card_main_sprites.c",
+    "line": 128,
+    "text": "if (!NNS_G2dGetUnpackedPaletteData(sprites->paletteFiles[j], &sprites->palettes[j])) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/application/vs_recorder/vs_recorder.c",
+    "line": 231,
+    "text": "NNS_G2dGetUnpackedPaletteData(file, &pltt);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/application/wobbuffet_pop.c",
+    "line": 1758,
+    "text": "balloon->texture = NNS_G3dGetTex((NNSG3dResFileHeader *)balloon->textureFile);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/battle/battle_bag_menu.c",
+    "line": 728,
+    "text": "NNS_G2dGetUnpackedScreenData(screenFile, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/battle/battle_party_menu.c",
+    "line": 1328,
+    "text": "NNS_G2dGetUnpackedScreenData(screenFile, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/battle/battle_party_menu.c",
+    "line": 1332,
+    "text": "NNS_G2dGetUnpackedScreenData(screenFile, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/battle/battle_party_menu.c",
+    "line": 1610,
+    "text": "NNS_G2dGetUnpackedScreenData(screenFile, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/battle/link_battle_screen.c",
+    "line": 1758,
+    "text": "NNS_G2dGetUnpackedPaletteData(nclrFile, &paletteData);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/billboard_lists.c",
+    "line": 425,
+    "text": "entry = NNS_G3dGetResDataByIdx(&mat->dict, index);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/billboard_lists.c",
+    "line": 572,
+    "text": "texData = NNS_G3dGetResDataByIdx(&texture->dict, index);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/billboard_lists.c",
+    "line": 578,
+    "text": "bind = NNS_G3dGetResDataByIdx(bindDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/billboard_lists.c",
+    "line": 610,
+    "text": "plttData = NNS_G3dGetResDataByIdx((NNSG3dResDict *)plttDict, index);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/billboard_lists.c",
+    "line": 619,
+    "text": "bind = NNS_G3dGetResDataByIdx(bindDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/billboard_lists.c",
+    "line": 680,
+    "text": "NNSG3dResMdlSet *modelSet = NNS_G3dGetMdlSet(file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/billboard_lists.c",
+    "line": 683,
+    "text": "*texture = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/box_mon_selector.c",
+    "line": 1058,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(dest, ppCharData);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/certificates_app.c",
+    "line": 692,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(header);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/certificates_app.c",
+    "line": 761,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(header);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/char_tiles.c",
+    "line": 32,
+    "text": "result = NNS_G2dGetUnpackedCharacterData(pRaw, pCharData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/char_tiles.c",
+    "line": 107,
+    "text": "GF_ASSERT(NNS_G2dGetUnpackedCharacterData(pNcgrFile, &ppCharData));"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/char_tiles.c",
+    "line": 195,
+    "text": "GF_ASSERT(NNS_G2dGetUnpackedPaletteData(pNclrFile, &pPlttData) == TRUE);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/choose_starter_app.c",
+    "line": 831,
+    "text": "res->mdlSet = NNS_G3dGetMdlSet(res->header);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/choose_starter_app.c",
+    "line": 833,
+    "text": "res->tex = NNS_G3dGetTex(res->header);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/choose_starter_app.c",
+    "line": 845,
+    "text": "pAnm = NNS_G3dGetAnmByIdx(anm->hdr, 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/code_entry_states.c",
+    "line": 98,
+    "text": "NNS_G2dGetUnpackedPaletteData(file, &palette);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/area_data.c",
+    "line": 177,
+    "text": "areaDataManager->mapTex = NNS_G3dGetTex(areaDataManager->mapTexFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/area_data.c",
+    "line": 179,
+    "text": "areaDataManager->mapPropTex = NNS_G3dGetTex(areaDataManager->mapPropTexFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/area_data.c",
+    "line": 214,
+    "text": "MapPropAnimationManager_LoadPropAnimations(id, NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(areaDataManager->mapPropModels[id]), 0), renderObj, areaDataManager->mapPropTex, &animListFile, mapPropAnimationManager, timeOfDayPropAnims);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/area_data.c",
+    "line": 223,
+    "text": "tex = NNS_G3dGetTex(areaDataManager->mapPropModels[0]);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/area_data.c",
+    "line": 253,
+    "text": "model->modelSet = NNS_G3dGetMdlSet(model->dataRaw);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/area_data.c",
+    "line": 255,
+    "text": "model->texture = NNS_G3dGetTex(model->dataRaw);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/area_data.c",
+    "line": 263,
+    "text": "model->modelSet = NNS_G3dGetMdlSet(data);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/area_data.c",
+    "line": 265,
+    "text": "model->texture = NNS_G3dGetTex(model->dataRaw);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/field/area_data.c",
+    "line": 429,
+    "text": "anim->animRaw = NNS_G3dGetAnmByIdx(fileData, 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/field/encounter_effect_wild.c",
+    "line": 784,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(file, charData);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_effect_manager.c",
+    "line": 504,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(*ppRes);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/field_effect_manager.c",
+    "line": 511,
+    "text": "*ppMdl = NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(*ppRes), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_emote_bubble.c",
+    "line": 229,
+    "text": "work->anim.tex = NNS_G3dGetTex((const NNSG3dResFileHeader *)work->anim.texFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_follow_mon.c",
+    "line": 388,
+    "text": "texture = NNS_G3dGetTex(transfer->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_follow_mon.c",
+    "line": 686,
+    "text": "NNSG3dResTex *texture = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_follow_mon.c",
+    "line": 835,
+    "text": "NNSG3dResTex *texture = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/field/field_move_cut_in.c",
+    "line": 846,
+    "text": "NNS_G2dGetUnpackedPaletteData(data, pltt);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/field/field_move_cut_in.c",
+    "line": 853,
+    "text": "NNS_G2dGetUnpackedCharacterData(data, chars);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/field/field_move_cut_in.c",
+    "line": 863,
+    "text": "NNS_G2dGetUnpackedScreenData(data, screen);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/field_move_effects.c",
+    "line": 276,
+    "text": "NNSG3dResMdlSet *mdlSet = NNS_G3dGetMdlSet(*AreaDataManager_GetMapPropModel(HALL_OF_FAME_BALL, fieldSystem->areaDataManager));"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/field_texture_manager.c",
+    "line": 73,
+    "text": "textureManager->textureSlots[slot].textureResource = NNS_G3dGetTex(textureManager->textureSlots[slot].fileData);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_load_manager.c",
+    "line": 695,
+    "text": "model = NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(map->modelFile), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_load_manager.c",
+    "line": 1519,
+    "text": "NNSG3dResMdlSet *modelSet = NNS_G3dGetMdlSet(*load->modelFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_load_manager.c",
+    "line": 1569,
+    "text": "modelSet = NNS_G3dGetMdlSet(*modelFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_load_manager.c",
+    "line": 1571,
+    "text": "modelSet = NNS_G3dGetMdlSet(*modelFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/field/map_object_render.c",
+    "line": 1518,
+    "text": "texture = NNS_G3dGetTex(work->textureFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_prop_anims.c",
+    "line": 50,
+    "text": "return NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(*AreaDataManager_GetMapPropModel(mapPropId, areaDataManager)), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_prop_anims.c",
+    "line": 54,
+    "text": "return NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(*modelFile), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/field/map_prop_render.c",
+    "line": 96,
+    "text": "renderObjManager->objects[renderObjManager->numObjects]->model = NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(*resFileHeader), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/field/map_prop_render.c",
+    "line": 255,
+    "text": "void *anim = NNS_G3dGetAnmByIdx(res, 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/field/map_prop_render.c",
+    "line": 398,
+    "text": "void *anim = NNS_G3dGetAnmByIdx(res, 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/field/weather_manager.c",
+    "line": 1184,
+    "text": "NNS_G2dGetUnpackedPaletteData(files.paletteFile, &files.paletteData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/field/weather_manager.c",
+    "line": 1195,
+    "text": "NNS_G2dGetUnpackedCharacterData(files.charFile, &files.charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/field/weather_manager.c",
+    "line": 1208,
+    "text": "NNS_G2dGetUnpackedScreenData(files.screenFile, &files.screenData);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/gf_3d_loader.c",
+    "line": 355,
+    "text": "return NNS_G3dGetTex(GF2dGfxRawResObj_GetData(obj->obj));"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/gf_3d_loader.c",
+    "line": 359,
+    "text": "return NNS_G3dGetTex(!obj->headerNeedsLoad ? GF2dGfxRawResObj_GetData(obj->obj) : obj->resFileHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/gf_3d_loader.c",
+    "line": 409,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(header);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/gf_3d_render.c",
+    "line": 14,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(*ppHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/gf_3d_render.c",
+    "line": 20,
+    "text": "NNSG3dResMdlSet *mdlSet = NNS_G3dGetMdlSet(*ppHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/gf_3d_render.c",
+    "line": 64,
+    "text": "NNSG3dResMdlSet *mdlSet = NNS_G3dGetMdlSet(hdr);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 241,
+    "text": "if (NNS_G2dGetUnpackedBGCharacterData(data, &pCharData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 257,
+    "text": "if (NNS_G2dGetUnpackedScreenData(data, &pScrnData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 284,
+    "text": "if (NNS_G2dGetUnpackedPaletteData(data, &pPlttData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteCompressInfo",
+    "source": "src/gf_gfx_loader.c",
+    "line": 325,
+    "text": "gotInfo = NNS_G2dGetUnpackedPaletteCompressInfo(data, &pCompressInfo);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 326,
+    "text": "if (NNS_G2dGetUnpackedPaletteData(data, &pPlttData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 365,
+    "text": "if (NNS_G2dGetUnpackedCharacterData(data, &pCharData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 379,
+    "text": "if (!NNS_G2dGetUnpackedBGCharacterData(data, ppCharData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 389,
+    "text": "if (!NNS_G2dGetUnpackedScreenData(data, ppScrnData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/gf_gfx_loader.c",
+    "line": 399,
+    "text": "if (!NNS_G2dGetUnpackedPaletteData(data, ppPlttData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCellBank",
+    "source": "src/gf_gfx_loader.c",
+    "line": 409,
+    "text": "if (!NNS_G2dGetUnpackedCellBank(data, ppCellBank)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedAnimBank",
+    "source": "src/gf_gfx_loader.c",
+    "line": 419,
+    "text": "if (!NNS_G2dGetUnpackedAnimBank(data, ppAnimBank)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/gts/gts_select_mon.c",
+    "line": 1222,
+    "text": "if (data != NULL && !NNS_G2dGetUnpackedBGCharacterData(data, charData)) {"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/hall_of_fame_showcase.c",
+    "line": 785,
+    "text": "tex = NNS_G3dGetTex((NNSG3dResFileHeader *)modelFile);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/intro_movie_scene_3.c",
+    "line": 641,
+    "text": "NNSG3dResTex *resTex = NNS_G3dGetTex(sceneData->mapRender[i].resFileHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/intro_movie_scene_3.c",
+    "line": 649,
+    "text": "NNSG3dAnmObj *animObj = NNS_G3dGetAnmByIdx(sceneData->mapRender[i].rawData[j], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/magnet_train_cutscene.c",
+    "line": 291,
+    "text": "tex = NNS_G3dGetTex(work->models[i].file);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/magnet_train_cutscene.c",
+    "line": 301,
+    "text": "anm = NNS_G3dGetAnmByIdx(model->anmFile[j], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/model_animation.c",
+    "line": 186,
+    "text": "animation->resource = NNS_G3dGetAnmByIdx(file, 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/model_animation.c",
+    "line": 193,
+    "text": "model->set = NNS_G3dGetMdlSet(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/model_animation.c",
+    "line": 195,
+    "text": "model->texture = NNS_G3dGetTex(model->file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/party_menu.c",
+    "line": 924,
+    "text": "NNS_G2dGetUnpackedPaletteData(nclrFile, &plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/party_menu.c",
+    "line": 2700,
+    "text": "NNS_G2dGetUnpackedScreenData(pNscrFile, &screenData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/party_menu_sprites.c",
+    "line": 442,
+    "text": "if (NNS_G2dGetUnpackedCharacterData(ncgrFile, &pCharData)) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/pokeathlon/pokeathlon_box_graphics.c",
+    "line": 471,
+    "text": "if (NNS_G2dGetUnpackedPaletteData(file, &plttData) != TRUE) {"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/pokeathlon/pokeathlon_course_mon_gfx.c",
+    "line": 104,
+    "text": "palette = (u8 *)NNS_G3dGetTex(model);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/pokeathlon/pokeathlon_course_mon_gfx.c",
+    "line": 204,
+    "text": "tex = NNS_G3dGetTex(model);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/pokeathlon/pokeathlon_course_pics.c",
+    "line": 28,
+    "text": "return NNS_G3dGetResDataByIdx(&tex->dict, index);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/pokeathlon/pokeathlon_course_pics.c",
+    "line": 324,
+    "text": "tex = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/pokeathlon/pokeathlon_hurdle_dash_track.c",
+    "line": 363,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(buffer, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/pokeathlon/pokeathlon_pennant_capture_display.c",
+    "line": 193,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(fileRow->u.raw.iconFiles[0], chars);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/pokeathlon/pokeathlon_pennant_capture_play.c",
+    "line": 74,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(work->bgCharsFile, &work->bgChars);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/pokeathlon/pokeathlon_relay_run_hud.c",
+    "line": 173,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(cursor->map.icons.files[0], chars);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/pokemon_summary.c",
+    "line": 1508,
+    "text": "NNS_G2dGetUnpackedScreenData(file, &screen);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/pokepic.c",
+    "line": 323,
+    "text": "NNS_G2dGetUnpackedCharacterData(pNcgrFile, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/pokepic.c",
+    "line": 1129,
+    "text": "NNS_G2dGetUnpackedCharacterData(ncgrFile, &pCharData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/pokepic.c",
+    "line": 1231,
+    "text": "NNS_G2dGetUnpackedPaletteData(nclrFile, &plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/pokepic.c",
+    "line": 1241,
+    "text": "NNS_G2dGetUnpackedPaletteData(nclrFile, &plttData);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/register_hall_of_fame.c",
+    "line": 1352,
+    "text": "resTex = NNS_G3dGetTex(fileData);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/render_animation.c",
+    "line": 70,
+    "text": "animation->resource = NNS_G3dGetAnmByIdx(file, 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/render_model.c",
+    "line": 27,
+    "text": "model->set = NNS_G3dGetMdlSet(file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/render_model.c",
+    "line": 29,
+    "text": "model->texture = NNS_G3dGetTex(file);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/render_window_icons.c",
+    "line": 155,
+    "text": "NNS_G2dGetUnpackedPaletteData(plttFile, &pltt);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedAnimBank",
+    "source": "src/sprite.c",
+    "line": 58,
+    "text": "NNS_G2dGetUnpackedAnimBank(ret->animBuff, &ret->animBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/sprite_resource.c",
+    "line": 506,
+    "text": "NNS_G2dGetUnpackedCharacterData(resource, &ret->charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/sprite_resource.c",
+    "line": 513,
+    "text": "NNS_G2dGetUnpackedPaletteData(resource, &ret->plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCellBank",
+    "source": "src/sprite_resource.c",
+    "line": 521,
+    "text": "NNS_G2dGetUnpackedCellBank(resource, &ret->cellDataBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedAnimBank",
+    "source": "src/sprite_resource.c",
+    "line": 527,
+    "text": "NNS_G2dGetUnpackedAnimBank(resource, &ret->animBankData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMultiCellBank",
+    "source": "src/sprite_resource.c",
+    "line": 533,
+    "text": "NNS_G2dGetUnpackedMultiCellBank(resource, &ret->multiCellDataBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMCAnimBank",
+    "source": "src/sprite_resource.c",
+    "line": 539,
+    "text": "NNS_G2dGetUnpackedMCAnimBank(resource, &ret->animBankData);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/texture_animation.c",
+    "line": 132,
+    "text": "u32 *entry = texture ? NNS_G3dGetResDataByIdx(&texture->dict, index) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/texture_animation.c",
+    "line": 142,
+    "text": "entry = NNS_G3dGetResDataByIdx((NNSG3dResDict *)((u8 *)texture + texture->plttInfo.ofsDict), index);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "src/texture_animation.c",
+    "line": 160,
+    "text": "entry = texture ? NNS_G3dGetResDataByName(&texture->dict, &key) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/texture_animation.c",
+    "line": 168,
+    "text": "u32 *entry = texture ? NNS_G3dGetResDataByIdx(&texture->dict, index) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "src/texture_animation.c",
+    "line": 201,
+    "text": "u32 *entry = texture ? NNS_G3dGetResDataByIdx(&texture->dict, index) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "src/texture_animation.c",
+    "line": 209,
+    "text": "entry = texture ? NNS_G3dGetResDataByName(&texture->dict, &key) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/title_screen.c",
+    "line": 316,
+    "text": "NNSG3dResTex *tex = NNS_G3dGetTex(animObj->resFileHeader);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/title_screen.c",
+    "line": 320,
+    "text": "pAnim = NNS_G3dGetAnmByIdx(animObj->_3dResObjsArc[0], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/title_screen.c",
+    "line": 328,
+    "text": "pAnim = NNS_G3dGetAnmByIdx(animObj->_3dResObjsArc[1], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/title_screen.c",
+    "line": 336,
+    "text": "pAnim = NNS_G3dGetAnmByIdx(animObj->_3dResObjsArc[2], 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "src/title_screen.c",
+    "line": 344,
+    "text": "pAnim = NNS_G3dGetAnmByIdx(animObj->_3dResObjsArc[3], 0);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/touchscreen_list_menu.c",
+    "line": 37,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(ret->charDataRaw, &ret->pCharData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/touchscreen_list_menu.c",
+    "line": 39,
+    "text": "NNS_G2dGetUnpackedPaletteData(ret->plttDataRaw, &ret->pPlttData);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_apps.c",
+    "line": 912,
+    "text": "NNSG3dResMdlSet *set = NNS_G3dGetMdlSet(file);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_instrument.c",
+    "line": 269,
+    "text": "manager->models[i].set = NNS_G3dGetMdlSet(manager->models[i].file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_instrument.c",
+    "line": 297,
+    "text": "NNSG3dResTex *texture = NNS_G3dGetTex(manager->textures[i]);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_instrument.c",
+    "line": 321,
+    "text": "manager->models[desc->model].texture = NNS_G3dGetTex(manager->textures[desc->texture]);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_instrument.c",
+    "line": 396,
+    "text": "model->texture = NNS_G3dGetTex(manager->textures[effect->descs[index]->texture]);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_lobby_events.c",
+    "line": 526,
+    "text": "objects->lightFlags = NNS_G3dMdlGetMdlLightEnableFlag(NNS_G3dGetMdlByIdx(NNS_G3dGetMdlSet(file), 0), 0);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_lobby_events.c",
+    "line": 743,
+    "text": "model->resource.set = NNS_G3dGetMdlSet(model->resource.file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_lobby_events.c",
+    "line": 745,
+    "text": "model->resource.texture = NNS_G3dGetTex(model->resource.file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_map.c",
+    "line": 45,
+    "text": "texture = NNS_G3dGetTex(source);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_map.c",
+    "line": 52,
+    "text": "newTexture = NNS_G3dGetTex(*dest);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 570,
+    "text": "model->set = NNS_G3dGetMdlSet(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 572,
+    "text": "model->texture = NNS_G3dGetTex(model->file);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 750,
+    "text": "res->models[i].set = NNS_G3dGetMdlSet(res->models[i].file);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 752,
+    "text": "res->models[i].texture = NNS_G3dGetTex(res->textures[i][0]);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 806,
+    "text": "texture = NNS_G3dGetTex(*(NNSG3dResFileHeader **)(freeCursor + offsetof(WiFiPlazaMoverResources, textures)));"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "src/wifi_plaza/wifi_plaza_models.c",
+    "line": 863,
+    "text": "res->models[mover->model].texture = NNS_G3dGetTex(res->textures[mover->model][mover->texture]);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "src/wifi_plaza/wifi_plaza_room.c",
+    "line": 2037,
+    "text": "NNS_G2dGetUnpackedCharacterData(buf, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "src/wireless_status_icon.c",
+    "line": 163,
+    "text": "NNS_G2dGetUnpackedPaletteData(buf, &plttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "src/wireless_status_icon.c",
+    "line": 186,
+    "text": "NNS_G2dGetUnpackedBGCharacterData(buf, &charData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "src/wireless_trade_select_mon.c",
+    "line": 965,
+    "text": "if (NNS_G2dGetUnpackedScreenData(raw, &screen)) {"
+  },
+  {
+    "symbol": "NNSi_G2dGetUnpackedFont",
+    "source": "lib/NitroSystem/src/g2d_font.c",
+    "line": 41,
+    "text": "NNSi_G2dGetUnpackedFont(pFontFile, &pFont->pRes);"
+  },
+  {
+    "symbol": "NNSi_G2dGetUnpackedFont",
+    "source": "lib/NitroSystem/src/g2d_font_load.c",
+    "line": 38,
+    "text": "BOOL NNSi_G2dGetUnpackedFont(void *pFontFile, G2dFontInfo **ppFontInfo) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedAnimBank",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 15,
+    "text": "BOOL NNS_G2dGetUnpackedAnimBank(void *pNanrFile, NNSG2dAnimBankData **ppAnimBank) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMCAnimBank",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 19,
+    "text": "BOOL NNS_G2dGetUnpackedMCAnimBank(void *pNanrFile, NNSG2dAnimBankData **ppAnimBank) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCellBank",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 84,
+    "text": "BOOL NNS_G2dGetUnpackedCellBank(void *pNcerFile, NNSG2dCellDataBank **ppCellBank) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMultiCellBank",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 131,
+    "text": "BOOL NNS_G2dGetUnpackedMultiCellBank(void *pNmcrFile, NNSG2dMultiCellDataBank **ppMCBank) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 171,
+    "text": "BOOL NNS_G2dGetUnpackedCharacterData(void *pNcgrFile, NNSG2dCharacterData **ppCharData) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 186,
+    "text": "BOOL NNS_G2dGetUnpackedBGCharacterData(void *pNcgrFile, NNSG2dCharacterData **ppCharData) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 201,
+    "text": "BOOL NNS_G2dGetUnpackedPaletteData(void *pNclrFile, NNSG2dPaletteData **ppPlttData) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteCompressInfo",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 212,
+    "text": "BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *pNclrFile, NNSG2dPaletteCompressInfo **ppPltCmpInfo) {"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "lib/NitroSystem/src/g2d_load.c",
+    "line": 231,
+    "text": "BOOL NNS_G2dGetUnpackedScreenData(void *pNscrFile, NNSG2dScreenData **ppScrData) {"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_anm_bca.c",
+    "line": 127,
+    "text": "if (pDict && (pEntry = NNS_G3dGetResDataByIdx(pDict, nodeID))) {"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/NitroSystem/src/g3d_anm_btp.c",
+    "line": 16,
+    "text": "G3dResTexData *pTexData = pTex ? NNS_G3dGetResDataByName(&pTex->dict, pTexName) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/NitroSystem/src/g3d_anm_btp.c",
+    "line": 32,
+    "text": "G3dResPlttData *pPlttData = pTex && pTex->plttInfo.ofsDict ? NNS_G3dGetResDataByName((NNSG3dResDict *)((u8 *)pTex + pTex->plttInfo.ofsDict), pPlttName) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 15,
+    "text": "u32 *pOffset = NNS_G3dGetResDataByIdx(&pMat->dict, idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 79,
+    "text": "pTexData = NNS_G3dGetResDataByName(&pTex->dict, pName);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 84,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 99,
+    "text": "const G3dResTexData *pTexData = pTex ? NNS_G3dGetResDataByIdx(&pTex->dict, texIdx) : NULL;"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 100,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, texToMatListIdx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 113,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 161,
+    "text": "pPlttData = NNS_G3dGetResDataByName((NNSG3dResDict *)((u8 *)pTex + pTex->plttInfo.ofsDict), pName);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 166,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 183,
+    "text": "pPlttData = NNS_G3dGetResDataByIdx((NNSG3dResDict *)((u8 *)pTex + pTex->plttInfo.ofsDict), plttIdx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 187,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, plttToMatListIdx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_mdl_bind.c",
+    "line": 200,
+    "text": "G3dResBindEntry *pBind = NNS_G3dGetResDataByIdx(pDict, i);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/NitroSystem/src/g3d_res_struct_accessor.c",
+    "line": 25,
+    "text": "void *NNS_G3dGetResDataByName(const NNSG3dResDict *pDict, const NNSG3dResName *pName) {"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "lib/NitroSystem/src/g3d_res_struct_accessor.c",
+    "line": 119,
+    "text": "NNSG3dResMdlSet *NNS_G3dGetMdlSet(const NNSG3dResFileHeader *header) {"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "lib/NitroSystem/src/g3d_res_struct_accessor.c",
+    "line": 125,
+    "text": "NNSG3dResTex *NNS_G3dGetTex(const NNSG3dResFileHeader *header) {"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "lib/NitroSystem/src/g3d_res_struct_accessor.c",
+    "line": 143,
+    "text": "void *NNS_G3dGetAnmByIdx(const void *pRes, u32 idx) {"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/NitroSystem/src/g3d_sbc.c",
+    "line": 304,
+    "text": "const NNSG3dResDictMdlSetData *pData = NNS_G3dGetResDataByIdx(&pResNodeInfo->dict, idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "lib/NitroSystem/src/g3d_util.c",
+    "line": 45,
+    "text": "pTex = NNS_G3dGetTex(pResData);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "lib/NitroSystem/src/g3d_util.c",
+    "line": 93,
+    "text": "NNSG3dResMdlSet *pMdlSet = NNS_G3dGetMdlSet(pResData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedAnimBank",
+    "source": "lib/include/nnsys/g2d/load/g2d_NAN_load.h",
+    "line": 6,
+    "text": "BOOL NNS_G2dGetUnpackedAnimBank(void *pNanrFile, NNSG2dAnimBankData **ppAnimBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMCAnimBank",
+    "source": "lib/include/nnsys/g2d/load/g2d_NAN_load.h",
+    "line": 7,
+    "text": "BOOL NNS_G2dGetUnpackedMCAnimBank(void *pNanrFile, NNSG2dAnimBankData **ppAnimBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCellBank",
+    "source": "lib/include/nnsys/g2d/load/g2d_NCE_load.h",
+    "line": 4,
+    "text": "BOOL NNS_G2dGetUnpackedCellBank(void *pNcerFile, NNSG2dCellDataBank **ppCellBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedBGCharacterData",
+    "source": "lib/include/nnsys/g2d/load/g2d_NCG_load.h",
+    "line": 4,
+    "text": "BOOL NNS_G2dGetUnpackedBGCharacterData(void *pNcgrFile, NNSG2dCharacterData **ppCharData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedCharacterData",
+    "source": "lib/include/nnsys/g2d/load/g2d_NCG_load.h",
+    "line": 5,
+    "text": "BOOL NNS_G2dGetUnpackedCharacterData(void *pNcgrFile, NNSG2dCharacterData **ppCharData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteData",
+    "source": "lib/include/nnsys/g2d/load/g2d_NCL_load.h",
+    "line": 4,
+    "text": "BOOL NNS_G2dGetUnpackedPaletteData(void *pNclrFile, NNSG2dPaletteData** ppPlttData);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedPaletteCompressInfo",
+    "source": "lib/include/nnsys/g2d/load/g2d_NCL_load.h",
+    "line": 5,
+    "text": "BOOL NNS_G2dGetUnpackedPaletteCompressInfo(void *pNclrFile, NNSG2dPaletteCompressInfo** ppPltCmpInfo);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedMultiCellBank",
+    "source": "lib/include/nnsys/g2d/load/g2d_NMC_load.h",
+    "line": 4,
+    "text": "BOOL NNS_G2dGetUnpackedMultiCellBank (void* pNmcrFile, NNSG2dMultiCellDataBank** ppMCBank);"
+  },
+  {
+    "symbol": "NNS_G2dGetUnpackedScreenData",
+    "source": "lib/include/nnsys/g2d/load/g2d_NSC_load.h",
+    "line": 4,
+    "text": "BOOL NNS_G2dGetUnpackedScreenData(void* pNscrFile, NNSG2dScreenData** ppScrData);"
+  },
+  {
+    "symbol": "NNSi_G2dGetUnpackedFont",
+    "source": "lib/include/nnsys/g2d_internal.h",
+    "line": 348,
+    "text": "BOOL NNSi_G2dGetUnpackedFont(void *pFontFile, G2dFontInfo **ppFontInfo);"
+  },
+  {
+    "symbol": "NNS_G3dGetMdlSet",
+    "source": "lib/include/nnsys/g3d/binres/res_struct_accessor.h",
+    "line": 4,
+    "text": "NNSG3dResMdlSet* NNS_G3dGetMdlSet(const NNSG3dResFileHeader* header);"
+  },
+  {
+    "symbol": "NNS_G3dGetTex",
+    "source": "lib/include/nnsys/g3d/binres/res_struct_accessor.h",
+    "line": 5,
+    "text": "NNSG3dResTex* NNS_G3dGetTex(const NNSG3dResFileHeader* header);"
+  },
+  {
+    "symbol": "NNS_G3dGetAnmByIdx",
+    "source": "lib/include/nnsys/g3d/binres/res_struct_accessor_anm.h",
+    "line": 4,
+    "text": "void* NNS_G3dGetAnmByIdx(const void* pRes, u32 idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/include/nnsys/g3d/binres/res_struct_accessor_inline.h",
+    "line": 6,
+    "text": "static inline void* NNS_G3dGetResDataByIdx(const NNSG3dResDict* dict, u32 idx) {"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/include/nnsys/g3d/binres/res_struct_accessor_inline.h",
+    "line": 21,
+    "text": "data = (NNSG3dResDictMdlSetData*)NNS_G3dGetResDataByIdx(&mdlSet->dict, idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/include/nnsys/g3d_internal.h",
+    "line": 98,
+    "text": "void *NNS_G3dGetResDataByName(const NNSG3dResDict *pDict, const NNSG3dResName *pName);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/include/nnsys/g3d_render_internal.h",
+    "line": 232,
+    "text": "const NNSG3dResDictMdlSetData *pData = NNS_G3dGetResDataByIdx(&pMat->dict, idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByIdx",
+    "source": "lib/include/nnsys/g3d_render_internal.h",
+    "line": 243,
+    "text": "const NNSG3dResDictMdlSetData *pData = NNS_G3dGetResDataByIdx(pDict, idx);"
+  },
+  {
+    "symbol": "NNS_G3dGetResDataByName",
+    "source": "lib/include/nnsys/g3d_util_internal.h",
+    "line": 42,
+    "text": "void *NNS_G3dGetResDataByName(const NNSG3dResDict *pDict, const NNSG3dResName *pName);"
+  }
+]

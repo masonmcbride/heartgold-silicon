@@ -11,6 +11,10 @@ AGENTS.md
 !/local-runtime/distributions/
 /local-runtime/distributions/*
 !/local-runtime/distributions/arceus-tru-2009-hgss.pcd
+!/local-runtime/distributions/raikou-shinsegae-2010.pcd
+!/local-runtime/distributions/raikou-cgv-2010.pcd
+!/local-runtime/distributions/beacons-raikou-shinsegae/
+!/local-runtime/distributions/beacons-raikou-cgv/
 !/local-runtime/distributions/beacons/
 /build-*/
 /cmake-build-*/

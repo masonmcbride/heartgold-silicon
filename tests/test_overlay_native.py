@@ -39,7 +39,7 @@ for name, flags in [('image', []), ('unsupported', ['-DUNSUPPORTED_CONSTRUCTOR']
 otool = shutil.which('otool')
 if not otool:
     raise RuntimeError('Apple otool is required for native image preflight')
-preflight = [sys.executable, '-B', str(root / 'cmake/native_overlay_preflight.py'), '--otool', otool]
+preflight = [sys.executable, '-B', str(root / 'cmake/native_overlay_link.py'), "--task", 'native_overlay_preflight', '--otool', otool]
 run(preflight + [str(work / 'image.dylib')])
 rejected = subprocess.run(preflight + [str(work / 'unsupported.dylib')], capture_output=True, text=True)
 assert rejected.returncode and 'automatic initialization' in rejected.stderr

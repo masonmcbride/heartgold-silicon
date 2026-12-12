@@ -9,13 +9,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
-from frontend_prefix import PrefixSession
-from incremental import dependency_paths
+from image import incremental_source_compiler_PrefixSession as PrefixSession
+from image import incremental_dependency_paths as dependency_paths
 
 
 class FrontendBatchTests(unittest.TestCase):
     def test_trace_index_preserves_containment_across_threads(self):
-        from frontend_batch import split_trace
+        from image import incremental_source_compiler_split_trace as split_trace
         with tempfile.TemporaryDirectory(dir=BUILD,prefix='trace index ') as name:
             work=Path(name);events=[];jobs=[]
             for tid in (1,2):
@@ -40,7 +40,7 @@ class FrontendBatchTests(unittest.TestCase):
                 self.assertEqual(canonical(actual),canonical(expected))
 
     def test_bitcode_dependency_owner_and_real_trace(self):
-        from frontend_batch import run, split_trace
+        from image import incremental_source_compiler_run as run, incremental_source_compiler_split_trace as split_trace
         with tempfile.TemporaryDirectory(dir=BUILD,prefix='bitcode batch ') as name:
             work=Path(name);jobs=[];references=[]
             for target in ('armv5-apple-darwin','arm64-apple-macosx15.0'):
@@ -71,8 +71,8 @@ class FrontendBatchTests(unittest.TestCase):
             self.assertEqual(len(records),len(jobs))
 
     def test_cohort_receipts_invalidate_headers_and_damaged_ir(self):
-        from discovery import compile_frontends
-        from incremental import InputEpoch, snapshot_tools, verify_tools
+        from closure import discovery_compile_frontends as compile_frontends
+        from image import incremental_InputEpoch as InputEpoch, incremental_snapshot_tools as snapshot_tools, incremental_verify_tools as verify_tools
         with tempfile.TemporaryDirectory(dir=BUILD,prefix='frontend receipts ') as name:
             work=Path(name);header=work/'value.h';source=work/'source.c'
             header.write_text('#ifndef VALUE_H\n#define VALUE_H\n#define VALUE 3\n#endif\n')

@@ -32,6 +32,35 @@ def routes():
 
 
 class PolicyTests(unittest.TestCase):
+    def test_ecruteak_headbutt_targets_have_only_hp_yield(self):
+        root=Path(__file__).resolve().parents[1]/'upstream/pokeheartgold/files'
+        stats=json.loads((root/'poketool/personal/personal.json').read_text())['baseStats']
+        table=next(t for t in json.loads((root/'arc/headbutt.json').read_text())['tables'] if t['Map']=='T27')
+        self.assertEqual(HP.EcruteakHeadbuttHP.species,{163})
+        for species in HP.EcruteakHeadbuttHP.species:
+            self.assertEqual([stats[species][k+'_yield'] for k in ('hp','atk','def','speed','spatk','spdef')],[1,0,0,0,0,0])
+            self.assertTrue(any(row['species']=='SPECIES_'+stats[species]['species'] for row in table['CommonMons']))
+        policy=HP.EcruteakHeadbuttHP()
+        policy.validate_mon(mon())
+        self.assertEqual(policy.attack_slot(mon()),1)
+        self.assertEqual(policy.gain(mon(HELD_ITEM=215)),2)
+        self.assertTrue(policy.need_heal(mon(MOVE2_PP=2)))
+
+    def test_tree_controller_checks_position_goal_and_healing(self):
+        root=Path(__file__).resolve().parents[1]
+        for position,data,message in [((78,414,168),mon(HP_EV=252),'HP training complete'),
+                                      ((78,414,168),mon(MOVE2_PP=2),'Heal Giratina'),
+                                      ((78,1,1),mon(),'Face a Headbutt tree')]:
+            controller=types.SimpleNamespace(
+                AUTO={'phase':'starting'},S={'verified':(123,456)},
+                T=types.SimpleNamespace(ROOT=root),cb_target=Mock(return_value='target'),
+                probe=Mock(),position=Mock(return_value=position),
+                getter=Mock(side_effect=[100,0]),auto_snapshot=Mock(return_value=data),
+                halt=Mock(return_value=True))
+            with patch.object(HP,'H',controller):
+                self.assertTrue(HP.tree_field(None,None,None))
+            self.assertIn(message,controller.halt.call_args.args[1])
+
     def test_actual_cartridge_yield_and_night_encounters(self):
         root=Path(__file__).resolve().parents[1]/'upstream/pokeheartgold/files'
         stats=json.loads((root/'poketool/personal/personal.json').read_text())['baseStats'][163]
@@ -76,6 +105,19 @@ class PolicyTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_tree_round_trip_and_facing_validation(self):
+        r=routes()
+        r['farm']=[row((78,414,168))]
+        r['heal'][0]=row((78,414,168),16)
+        r['return'][-1]=row((78,414,168))
+        config={'tree':{'p':[78,414,168],'facing':64},'heal_facing':64,'routes':r}
+        HP.validate_tree_config(config)
+        config['tree']['facing']=0
+        with self.assertRaises(RuntimeError):HP.validate_tree_config(config)
+        config['tree']['facing']=64
+        config['routes']['return'][-1]=row((78,415,168))
+        with self.assertRaises(RuntimeError):HP.validate_tree_config(config)
+
     def test_two_recordings_preserve_explicit_warps_both_ways(self):
         r=routes();trip=r['heal'][:-1]+r['return']
         outward,back=split_healing_trip(trip,3)
@@ -121,6 +163,115 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(self.h.AUTO['approved'],approved)
             self.assertEqual(self.h.AUTO['before'],hp)
 
+    def test_native_tree_hooks_omit_per_frame_input_breakpoint(self):
+        self.h.T.ACTIVE.clear()
+        def add(target,name,callback):self.h.T.ACTIVE.append(len(self.h.T.ACTIVE)+1)
+        with patch.object(self.h.T,'clear'),patch.object(self.h.T,'arm') as arm,\
+             patch.object(self.h,'add',side_effect=add) as hooks,patch.object(self.h,'named'):
+            self.h.install_auto_hooks(Mock(),HP.tree_field,native_input=True)
+        arm.assert_not_called()
+        self.assertEqual([call.args[1] for call in hooks.call_args_list],['Battle_LaunchApp','FieldInput_Update','Battle_Exit'])
+        self.assertEqual(self.h.AUTO['field_hook'],2)
+
+    def test_native_resume_disables_field_hook_until_battle_exit(self):
+        self.h.AUTO.update(native_input=True,native_configured=True,field_hook=7)
+        target=Mock()
+        with patch.object(self.h.T,'call',return_value=0) as call:
+            self.assertFalse(HP.native_resume(target,mon()))
+        self.assertEqual(call.call_args.args[1],'HG_TrainerSetMode')
+        target.FindBreakpointByID.return_value.SetEnabled.assert_called_with(False)
+        self.h.AUTO['phase']='battle'
+        with patch.object(self.h,'cb_target',return_value=target):
+            self.assertFalse(self.h.auto_exit(Mock(),None,None))
+        target.FindBreakpointByID.return_value.SetEnabled.assert_called_with(True)
+
+    def test_native_tree_rejects_unexpected_travel_encounters(self):
+        self.h.AUTO.update(native_input=True)
+        with patch.object(self.h.T,'call',return_value=0xffffffff),patch.object(self.h,'cb_target'),\
+             patch.object(self.h,'halt',return_value=True) as halt,patch.object(self.h,'auto_snapshot') as snapshot:
+            self.assertTrue(self.h.auto_encounter(Mock(),None,None))
+        snapshot.assert_not_called()
+        self.assertIn('travelling',halt.call_args.args[1])
+
+    def test_tree_healing_recording_saved_separately(self):
+        r=routes();r['farm']=[row((78,414,168))]
+        r['heal'][0]=row((78,414,168),16);r['return'][-1]=row((78,414,168))
+        with tempfile.TemporaryDirectory() as temporary,patch.object(self.h.T,'ROOT',Path(temporary)),\
+             patch.object(self.h.T,'clear'),patch.object(self.h.T,'report'):
+            self.h.S['hp_tree_mode']=True
+            HP.write_config({'version':1,'tree':{'p':[78,414,168],'facing':64},'routes':{'farm':r['farm']}})
+            self.h.S.update(mode='record',name='hp_heal',bad=False,rows=r['heal'][:-1]+r['return'],hp_nurse=3,hp_nurse_facing=64)
+            HP.save(Mock());config=HP.read_config()
+            HP.validate_tree_config(config)
+            self.assertEqual(config['routes'],r)
+            self.assertEqual(HP.config_path().name,HP.TREE_ROUTE_NAME)
+            self.assertFalse((Path(temporary)/'local-runtime'/HP.HP_ROUTE_NAME).exists())
+
+    def test_tree_needing_heal_starts_recorded_outbound_leg(self):
+        self.h.S['verified']=(1,2)
+        r=routes();r['farm']=[row((78,414,168))]
+        r['heal'][0]=row((78,414,168),16);r['return'][-1]=row((78,414,168))
+        config={'tree':{'p':[78,414,168],'facing':64},'heal_facing':64,'routes':r}
+        self.h.AUTO.update(phase='after_battle',tree_position=(78,414,168),before_evs=(0,0,252,0,0,0),expected=1,approved=True)
+        with patch.object(self.h,'position',return_value=(78,414,168)),patch.object(self.h,'cb_target'),\
+             patch.object(self.h,'auto_snapshot',return_value=mon(HP_EV=1,MOVE2_PP=2)),\
+             patch.object(HP,'read_config',return_value=config),patch.object(self.h,'choose_path') as choose,\
+             patch.object(self.h,'log'):
+            self.assertFalse(HP.tree_field(Mock(),None,None))
+        choose.assert_called_once_with((78,414,168),'heal')
+        self.assertEqual(self.h.AUTO['phase'],'field')
+
+    def test_resume_current_battle_checks_enemy_before_fighting(self):
+        config={'tree':{'p':[78,403,183],'facing':16},'heal_facing':64}
+        for enemy in (163,102,204):
+            with self.subTest(enemy=enemy):
+                frame=Mock();frame.GetPC.return_value=100
+                with patch.object(self.h.T,'frame',return_value=frame),patch.object(self.h.T,'address',return_value=100),\
+                     patch.object(self.h,'reg',side_effect=lambda f,n:{'x0':1000,'x2':0,'x3':0}[n]),\
+                     patch.object(self.h,'auto_call',side_effect=[0,111,222]),\
+                     patch.object(self.h,'mon_info',side_effect=[mon(),mon(SPECIES=enemy)]),\
+                     patch.object(HP,'read_config',return_value=config),patch.object(HP,'validate_tree_config'),\
+                     patch.object(self.h,'auto_snapshot',return_value=mon()),patch.object(self.h.T,'call',return_value=0),\
+                     patch.object(self.h,'install_auto_hooks'),patch.object(self.h,'auto_command_menu',return_value=False),\
+                     patch.object(self.h.T,'report'):
+                    HP.resume_tree_battle(Mock())
+                self.assertEqual(self.h.AUTO['phase'],'battle')
+                self.assertEqual(self.h.AUTO['approved'],enemy==163)
+                self.assertEqual(self.h.AUTO['expected'],1 if enemy==163 else 0)
+                self.assertFalse(self.h.AUTO['native_input'])
+                self.assertEqual(self.h.AUTO['tree_position'],(78,403,183))
+
+    def test_resume_rejects_other_stack_locations(self):
+        frame=Mock();frame.GetPC.return_value=200
+        with patch.object(self.h.T,'frame',return_value=frame),patch.object(self.h.T,'address',return_value=100),\
+             patch.object(self.h,'auto_call') as call:
+            with self.assertRaisesRegex(RuntimeError,'entry stop'):HP.resume_tree_battle(Mock())
+        call.assert_not_called()
+
+    def test_tree_return_arrival_resumes_stationary_farming(self):
+        self.h.AUTO.update(headbutt=True,phase='field',budget=100)
+        self.h.S.update(verified=(1,2),purpose='return',path=[row((78,414,168))],index=0,stalled=0)
+        with patch.object(self.h,'position',return_value=(78,414,168)),patch.object(self.h,'cb_target'):
+            self.assertFalse(self.h.auto_field(Mock(),None,None))
+        self.assertEqual(self.h.S['purpose'],'farm')
+        self.assertEqual(self.h.AUTO['budget'],0)
+        self.assertIsNone(self.h.S['path'])
+
+    def test_headbutt_does_not_override_walking_input(self):
+        self.h.AUTO.update(headbutt=True,tree_facing=64,budget=0)
+        self.h.T.RUN['field']=0x1088
+        process=Mock();process.WriteMemory.side_effect=lambda address,data,error:len(data)
+        target=Mock();target.GetProcess.return_value=process
+        error=types.SimpleNamespace(Success=lambda:True)
+        with patch.object(self.h,'cb_target',return_value=target),patch.object(self.h,'reg',return_value=0x1000),\
+             patch.object(self.h.T,'read',return_value=0),patch.object(self.h.lldb,'SBError',return_value=error,create=True):
+            self.h.S.update(purpose='heal',mask=16,age=0)
+            self.assertFalse(self.h.auto_input(Mock(),None,None))
+            self.assertEqual(int.from_bytes(process.WriteMemory.call_args.args[1],'little'),16)
+            self.h.S['purpose']='farm';self.h.AUTO['budget']=0
+            self.assertFalse(self.h.auto_input(Mock(),None,None))
+            self.assertEqual(int.from_bytes(process.WriteMemory.call_args.args[1],'little'),64)
+
     def test_direct_attack_even_when_giratina_is_below_level_five(self):
         self.h.AUTO.update(phase='battle',turns=0,approved=True,lead_level=1,switch_pending=False)
         registers={'x0':1234,'x2':0,'x3':0}
@@ -128,6 +279,18 @@ class ControllerTests(unittest.TestCase):
              patch.object(self.h,'auto_call',return_value=88),patch.object(self.h,'mon_info',return_value=mon(LEVEL=1)):
             self.assertFalse(self.h.auto_command_menu(Mock(),None,None))
         self.assertEqual(self.h.AUTO['action'],'attack');self.assertEqual(self.h.AUTO['move_slot'],1)
+
+    def test_sleep_waits_but_low_hp_other_status_and_wrong_species_flee(self):
+        for status,hp,approved,action in [(3,100,True,'attack'),(7,100,True,'attack'),
+                (3,20,True,'flee'),(8,100,True,'flee'),(3,100,False,'flee')]:
+            with self.subTest(status=status,hp=hp,approved=approved):
+                self.h.AUTO.update(phase='battle',turns=0,approved=approved,lead_level=50,switch_pending=False,need_heal=False)
+                registers={'x0':1234,'x2':0,'x3':0}
+                with patch.object(self.h,'reg',side_effect=lambda f,n:registers[n]),patch.object(self.h,'cb_target'),\
+                     patch.object(self.h,'auto_call',return_value=88),patch.object(self.h,'mon_info',return_value=mon(STATUS=status,HP=hp)):
+                    self.assertFalse(self.h.auto_command_menu(Mock(),None,None))
+                self.assertEqual(self.h.AUTO['action'],action)
+                if action=='attack':self.assertFalse(self.h.AUTO['need_heal'])
 
     def test_goal_stops_before_more_walking_or_battles(self):
         self.h.AUTO.update(refresh=True);self.h.S['verified']=(1,2)

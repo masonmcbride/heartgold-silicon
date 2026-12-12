@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
 sys.path.insert(0, str(ROOT/'cmake'))
-from native_tables import geometry
+from image import original_layout_geometry as geometry
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build', type=Path, required=True)
@@ -361,7 +361,7 @@ assert resource_plan().returncode==0
 
 # Execute the actual selected BG production IR, with only the terminal GPU and
 # allocation effects instrumented. This is not a reimplementation of the owner.
-from semantic_slots import canonical
+from closure import semantic_slots_canonical as canonical
 registry=json.loads((a.build/'semantic-slots/registry.json').read_text())
 bg=next(r for r in registry.values() if r['source'].endswith('/src/bg_window.c'))
 selected=bg.get('native_ir') if bg['transformed'] else bg['ir']

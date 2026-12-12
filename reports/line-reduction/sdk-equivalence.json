@@ -1,0 +1,17 @@
+{
+  "modes": 11,
+  "byte_identical": true,
+  "expected_sha256": {
+    "audio": "7b442b836f402570753ac93603a0cad3debdd6ab13304ec1b52c52e1b6c0f697",
+    "fs-overlay": "40162ccbca0a14189deb893838061b3cd8185ad129b3e0711a174d26b6312977",
+    "fs-rom": "5267fe9f5b2703e4d44cd10230acdd4a9bae0380f66b7e2b0ebc0d2c69ba32cd",
+    "g2-frame": "ce83a0d4939500815dfdff1856d37e73dcf4ae1536a27b4d95af1a4ed7bb2137",
+    "g2-reference": "f2dc0469663e4da8f3e0c959d96c3b545c763ede5d04e5ad412511318d78b0c4",
+    "bg-char-address": "9df1494531bcdf62d122dd2849782227051f7327ee9a9e1efb94c5bca927f623",
+    "g3-math": "199235a030789cf5b014468c71295a7e00d223dffbfcfa4d771ff1551a615b34",
+    "g3-state": "d7a9e5096465c553eb887e75d2b018f69330f5da7f7176283937e2d1d37d06ba",
+    "g3x": "6fcf4926ab73e35627dcbfca2478c4596be3947e80ca7108025e12c1cf1a30f0",
+    "palette-decoder": "be4f76be2984d28cbcf81cf1d57b0612aa3e34d4306dc8a786cff4567e418c49",
+    "palette-transport": "0606450eac8eda3f04a6e7f85cb65be95821d41561e1533b0875b11e0129baba"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "targets": {
+    "asset_manifest": "asset_manifest",
+    "build_asset_batch": "asset_manifest",
+    "build_heartgold_script": "asset_manifest",
+    "build_zone_event": "asset_manifest",
+    "build_heartgold_json_binary": "asset_manifest",
+    "validate_heartgold_encounters": "asset_manifest"
+  },
+  "exports": {
+    "asset_manifest": {},
+    "build_asset_batch": {
+      "main": "build_asset_batch_main"
+    },
+    "build_heartgold_script": {
+      "CPP_INCLUDE": "build_heartgold_script_CPP_INCLUDE",
+      "ASM_INCLUDE": "build_heartgold_script_ASM_INCLUDE",
+      "run": "build_heartgold_script_run",
+      "remove_comment": "build_heartgold_script_remove_comment",
+      "normalize_initializers": "build_heartgold_script_normalize_initializers",
+      "depfile_escape": "build_heartgold_script_depfile_escape",
+      "main": "build_heartgold_script_main"
+    },
+    "build_zone_event": {
+      "INCLUDE": "build_zone_event_INCLUDE",
+      "run": "build_zone_event_run",
+      "main": "build_zone_event_main"
+    },
+    "build_heartgold_json_binary": {
+      "run": "build_heartgold_json_binary_run",
+      "main": "build_heartgold_json_binary_main"
+    },
+    "validate_heartgold_encounters": {
+      "RECORD_SIZE": "validate_heartgold_encounters_RECORD_SIZE",
+      "SLOT_GROUPS": "validate_heartgold_encounters_SLOT_GROUPS",
+      "require": "validate_heartgold_encounters_require",
+      "species_definitions": "validate_heartgold_encounters_species_definitions",
+      "number": "validate_heartgold_encounters_number",
+      "checked_pack": "validate_heartgold_encounters_checked_pack",
+      "expected_record": "validate_heartgold_encounters_expected_record",
+      "read_narc": "validate_heartgold_encounters_read_narc",
+      "verify_indices": "validate_heartgold_encounters_verify_indices",
+      "run": "validate_heartgold_encounters_run"
+    }
+  },
+  "cli": {
+    "build_asset_batch": "asset_manifest",
+    "build_heartgold_script": "asset_manifest",
+    "build_zone_event": "asset_manifest",
+    "build_heartgold_json_binary": "asset_manifest",
+    "validate_heartgold_encounters": "asset_manifest"
+  }
+}

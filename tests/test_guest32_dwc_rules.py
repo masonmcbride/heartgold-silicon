@@ -14,8 +14,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'compiler/guest32'), str(ROOT/'cmake')]
-from frontend import flags
-from code_ids import allocate
+from image import incremental_frontend_flags as flags
+from image import original_layout_allocate as allocate
 from native_image_graph import parse_manifest
 from native_data_ir import parse, raw_layout
 

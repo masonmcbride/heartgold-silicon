@@ -1,0 +1,42 @@
+{
+  "(root)": {
+    "files": 8,
+    "bytes": 267250
+  },
+  "cmake": {
+    "files": 88,
+    "bytes": 3488768
+  },
+  "compiler": {
+    "files": 69,
+    "bytes": 3602540
+  },
+  "data silo": {
+    "files": 2,
+    "bytes": 2352768
+  },
+  "docs": {
+    "files": 4,
+    "bytes": 88836
+  },
+  "hardware_drivers": {
+    "files": 106,
+    "bytes": 766071
+  },
+  "local-runtime": {
+    "files": 12,
+    "bytes": 526974
+  },
+  "reports": {
+    "files": 25,
+    "bytes": 7281572
+  },
+  "tests": {
+    "files": 233,
+    "bytes": 1823557
+  },
+  "tools": {
+    "files": 27,
+    "bytes": 283745
+  }
+}

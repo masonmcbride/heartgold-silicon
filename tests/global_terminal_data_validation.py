@@ -5,7 +5,7 @@ independent allocations. See docs/GLOBAL_TERMINAL_NATIVE.md for the ABI proof.
 """
 
 def recipe(game, original):
-    from native_data_layouts import recipe as shared_recipe
+    from native_data_ir import data_layouts_recipe as shared_recipe
     native = shared_recipe(game, original)
     blocks = []
     for record in native:
@@ -58,5 +58,5 @@ def validate(data, sections, symbols, blocks):
 
 
 def validate_object(path, blocks):
-    from native_assembly_data import read_object
+    from native_data_ir import assembly_data_read_object as read_object
     return validate(*read_object(path), blocks)

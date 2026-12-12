@@ -9,11 +9,11 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
-from native_data_ir import parse,raw_layout,integer
-from original_layout import anchored_sections,verified_sections,MAIN_BASE,MAIN_SIZE
+from native_data_ir import parse, raw_layout, integer
+from image import original_layout_anchored_sections as anchored_sections, original_layout_verified_sections as verified_sections, original_layout_MAIN_BASE as MAIN_BASE, original_layout_MAIN_SIZE as MAIN_SIZE
 
 
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 from provider_software_execution import compile_step
 
 def main():
@@ -38,7 +38,7 @@ def main():
         raw,labels,refs=raw_layout(parse(source));placement=anchored_sections(raw,labels,ident)
         # An unanchored section must stay unknown, never inherit a neighbour.
         if stem=='http_data':assert '.data' not in placement
-        historical=json.loads((ROOT/'compiler/guest32/original_data_layouts.json').read_text()).get(str(source.relative_to(game)))
+        historical=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['original_data_layouts'].get(str(source.relative_to(game)))
         if historical:placement.update(verified_sections(raw,labels,refs,historical))
         for section,meta in placement.items():
             for name,(s,off) in labels.items():
@@ -71,7 +71,7 @@ def main():
             assert m,('unverified original C address',g)
             globals[g['name']]=dict(offset=int(m[1],16),size=g['size'])
         units.append((stem,ir,roots))
-    spec=json.loads((ROOT/'compiler/guest32/ovy0_registers.json').read_text())
+    spec=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['ovy0_registers']
     import hashlib
     for relative,digest in spec['source_hashes'].items():assert hashlib.sha256((game/relative).read_bytes()).hexdigest()==digest
     edges=[dict(e,source=str(game/e['source'])) for e in spec['edges']]

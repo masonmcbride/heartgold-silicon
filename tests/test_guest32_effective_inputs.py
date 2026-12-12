@@ -3,9 +3,9 @@ import argparse,json,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
-from incremental import run
-from frontend import flags
-from native_sources import guest32_frontend,write_if_changed
+from image import incremental_run as run
+from image import incremental_frontend_flags as flags
+from native_sources import guest32_frontend, write_if_changed
 p=argparse.ArgumentParser()
 for name in ('build','llvm-bin'):p.add_argument('--'+name,type=Path,required=True)
 a=p.parse_args();b=a.build.resolve();llvm=a.llvm_bin.resolve();game=ROOT/'upstream/pokeheartgold';out=b/'guest32-effective-inputs';out.mkdir(exist_ok=True)

@@ -1,0 +1,48 @@
+{
+  "compiler": {
+    "files": 12,
+    "source_lines": 10276,
+    "bytes": 3888515,
+    "sources": {
+      "compiler/assets/compiler.cpp": 350,
+      "compiler/assets/tool.c": 103,
+      "compiler/guest32/CMakeLists.txt": 73,
+      "compiler/guest32/bridges.c": 285,
+      "compiler/guest32/closure.py": 2101,
+      "compiler/guest32/codegen.cpp": 243,
+      "compiler/guest32/image.py": 3436,
+      "compiler/guest32/lower.cpp": 3556,
+      "compiler/guest32/native_object.cpp": 129
+    }
+  },
+  "cmake": {
+    "files": 15,
+    "source_lines": 14247,
+    "bytes": 1041497,
+    "sources": {
+      "cmake/assets/asset_manifest.py": 938,
+      "cmake/build_trace/sitecustomize.py": 53,
+      "cmake/guest32.cmake": 679,
+      "cmake/guest32_closure.py": 812,
+      "cmake/heartgold.cmake": 2231,
+      "cmake/native_data_ir.py": 2691,
+      "cmake/native_image_graph.py": 761,
+      "cmake/native_overlay_link.py": 1572,
+      "cmake/native_overlays.cmake": 1165,
+      "cmake/native_sources.py": 1003,
+      "cmake/profile_build.py": 603,
+      "cmake/source_cartridge.py": 247,
+      "cmake/trace_build.py": 535,
+      "cmake/wl_arm7_guest32.py": 957
+    }
+  },
+  "source_lines": 24523,
+  "bytes": 4930012,
+  "source_lines_removed": 5332,
+  "bytes_removed": 620623,
+  "catalogue": {
+    "stored_bytes": 293629,
+    "decoded_json_bytes": 1051541
+  },
+  "runtime_inputs_unchanged": true
+}

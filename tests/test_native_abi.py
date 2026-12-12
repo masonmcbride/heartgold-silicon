@@ -10,10 +10,10 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/'upstream/pokeheartgold'
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_abi import conflicts, require_consistent
+from native_data_ir import abi_conflicts as conflicts, abi_require_consistent as require_consistent
 from native_data_ir import native_blocks, parse
-from native_data_layouts import contracts, recipe
-import native_assembly_data as assembly
+from native_data_ir import data_layouts_contracts as contracts, data_layouts_recipe as recipe
+import native_data_ir as assembly
 import test_shared_provider_native as provider
 
 
@@ -115,9 +115,9 @@ int main() {
             '.public generated_with_arg\ngenerated_with_arg:\n.word 0x01000001, 1, HG_ABI_Set, 0\n')
         blocks=native_blocks(source,{'generated':dict(source_size=12,member_pointers=[4],padding={4:4}),
                                     'generated_with_arg':dict(source_size=16,member_pointers=[8])})
-        asm=self.work/'member.S';obj=self.work/'member.o';asm.write_text(assembly.emit_reviewed(blocks))
+        asm=self.work/'member.S';obj=self.work/'member.o';asm.write_text(assembly.assembly_data_emit_reviewed(blocks))
         fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
-        self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
+        self.assertTrue(assembly.assembly_data_validate_object(obj,blocks)['validated'])
         exe=self.work/'member-call'
         r=fixture_run(['clang++','-arch','arm64','-std=c++17','-O2','-fsanitize=address,undefined',
                           '-fno-sanitize-recover=all',str(cpp),str(obj),'-o',str(exe)],capture_output=True,text=True)
@@ -135,10 +135,10 @@ int main() {
             source=self.work/(record.symbol+'.s');source.write_text(text)
             layout=dict(layouts[record.symbol]);layout['padding']={int(k):v for k,v in layout.get('padding',{}).items()}
             blocks=native_blocks(source,{record.symbol:layout})
-            asm=source.with_suffix('.S');obj=source.with_suffix('.o');asm.write_text(assembly.emit_reviewed(blocks))
+            asm=source.with_suffix('.S');obj=source.with_suffix('.o');asm.write_text(assembly.assembly_data_emit_reviewed(blocks))
             fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
-            self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
-            expected,_=assembly.reviewed_layout(blocks)
+            self.assertTrue(assembly.assembly_data_validate_object(obj,blocks)['validated'])
+            expected,_=assembly.assembly_data_reviewed_layout(blocks)
             self.assertEqual(len(expected['__data']['data']),24)
             prefix=bytes(expected['__data']['data'][:4 if record.symbol=='ov45_02255200' else 8])
             self.assertEqual(prefix,bytes([1,0,0,0]) if record.symbol=='ov45_02255200' else bytes([1,0,0,1,1,0,0,0]))

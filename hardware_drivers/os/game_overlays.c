@@ -46,11 +46,18 @@ static int image_info(int id, Dl_info *info)
 }
 
 
-static int check_binding(int importer, uintptr_t offset, const char *name, int provider, uintptr_t addend)
+typedef struct {
+    const char *name;
+    int provider;
+    void *address;
+} BindingLookup;
+
+static int check_binding(int importer, uintptr_t offset, const char *name, int provider, uintptr_t addend, BindingLookup *previous)
 {
     Dl_info source, expected, actual;
     uintptr_t slot = 0;
-    void *resolved = dlsym(RTLD_DEFAULT, name);
+    int reused = previous->name && previous->provider == provider && strcmp(previous->name, name) == 0;
+    void *resolved = reused ? previous->address : dlsym(RTLD_DEFAULT, name);
     if (!resolved || !image_info(importer, &source)) goto fail;
     /* Read dyld's actual GOT/data slot, not merely its import permission or
      * dlsym's global lookup. Dylibs use the default zero preferred TEXT base. */
@@ -83,7 +90,7 @@ static int check_binding(int importer, uintptr_t offset, const char *name, int p
                 bound_info.dli_fname ? bound_info.dli_fname : "?");
         }
     }
-    if (provider == -6) {
+    if (!reused && provider == -6) {
         /* libc++ reexports exception/typeinfo symbols from libc++abi. Verify
          * the exact export through its declared two-level library handle;
          * dladdr names the implementing image, not the reexporting library.
@@ -93,7 +100,7 @@ static int check_binding(int importer, uintptr_t offset, const char *name, int p
         void *exported = dlsym(library, name);
         dlclose(library);
         if (exported != resolved) goto fail;
-    } else if (provider == -3 || provider == -4 || provider == -5) {
+    } else if (!reused && (provider == -3 || provider == -4 || provider == -5)) {
         const char *expected_name =
             provider == -3 ? "libheartgold_dwc_status.dylib" :
             provider == -4 ? "libheartgold_wm_arm9.dylib" :
@@ -107,10 +114,13 @@ static int check_binding(int importer, uintptr_t offset, const char *name, int p
 
         if (strcmp(base, expected_name) != 0)
             goto fail;
-    } else if (provider != -2) {
+    } else if (!reused && provider != -2) {
         if (!image_info(provider, &expected) || !dladdr(resolved, &actual) ||
             expected.dli_fbase != actual.dli_fbase) goto fail;
     }
+    previous->name = name;
+    previous->provider = provider;
+    previous->address = resolved;
     return 1;
 fail:
     /* HG_BINDING_FAILURE_DIAGNOSTIC */
@@ -133,8 +143,9 @@ fail:
  * activates images; registration does not initialize game state or run sinit. */
 int HG_PrepareGameOverlays(void)
 {
+    BindingLookup previous = {0};
 #define HG_NATIVE_BINDING(image, offset, name, provider, addend) \
-    if (!check_binding(image, offset, name, provider, addend)) return 0;
+    if (!check_binding(image, offset, name, provider, addend, &previous)) return 0;
 #include "bindings.inc"
 #undef HG_NATIVE_BINDING
     static const struct { uint32_t id; const void *anchor; } images[] = {

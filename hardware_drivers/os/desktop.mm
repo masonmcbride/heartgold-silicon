@@ -5,8 +5,12 @@
 #import <AudioToolbox/AudioToolbox.h>
 #import <GameController/GameController.h>
 #include "desktop_metal.h"
+#include "trainer_input.h"
+#include "unicode_text.h"
+#include "startup.h"
 #include <ntr_host.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -84,6 +88,10 @@ static unsigned short button(unsigned short key)
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (void)keyDown:(NSEvent *)event {
+    if ((event.modifierFlags & NSEventModifierFlagCommand) && HG_NameActive()) {
+        if (event.keyCode == 32) { HG_NameEdit(); return; }
+        if (event.keyCode == 9) { HG_NamePaste(); return; }
+    }
     unsigned short pressed=button(event.keyCode);
     self.pendingButtons |= pressed & ~self.buttons;
     self.buttons |= pressed;
@@ -188,6 +196,7 @@ int HG_RuntimeInitializeWithControllerSource(
     @autoreleasepool {
         if(active)return 1;
         if(!render || ![NSThread isMainThread])return 0;
+        HG_StartupMark("desktop_begin");
         pcmRender=render;
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -200,6 +209,7 @@ int HG_RuntimeInitializeWithControllerSource(
         window.contentAspectRatio=NSMakeSize(256,384);
         [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:screen];
         [NSApp finishLaunching];[NSApp activateIgnoringOtherApps:YES];
+        HG_StartupMark("window_ready");
         controllerNotifications=notifications;
         controllerEnumeration=enumerate;
         controllerConnected=[notifications addObserverForName:GCControllerDidConnectNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
@@ -217,6 +227,7 @@ int HG_RuntimeInitializeWithControllerSource(
         capture=getenv("HEARTGOLD_CAPTURE_DIR");
         if(capture){char path[4096];snprintf(path,sizeof path,"%s/audio.wav",capture);wav=fopen(path,"wb+");if(!wav){perror(path);HG_RuntimeShutdown();return 0;}wavHeader(wav,0);}
         AudioStreamBasicDescription format={};
+        HG_StartupMark("controllers_ready");
         format.mSampleRate=44100;format.mFormatID=kAudioFormatLinearPCM;
         format.mFormatFlags=kLinearPCMFormatFlagIsSignedInteger|kLinearPCMFormatFlagIsPacked;
         format.mBytesPerPacket=4;format.mFramesPerPacket=1;format.mBytesPerFrame=4;format.mChannelsPerFrame=2;format.mBitsPerChannel=16;
@@ -267,7 +278,7 @@ extern "C" uint16_t HG_RuntimePollInput(uint16_t *x,uint16_t *y,int *touch)
         uint16_t buttons=screen.buttons|screen.pendingButtons|screen.controllerButtons|screen.pendingControllerButtons;
         screen.pendingButtons=0;
         screen.pendingControllerButtons=0;
-        return buttons;
+        return HG_TrainerPollInput(buttons);
     }
 }
 extern "C" void HG_RuntimePresent(const uint8_t *rgba)
@@ -319,5 +330,13 @@ id<CAMetalDrawable> HG_RuntimeNextMetalDrawable(id<MTLDevice> device)
     CGSize size=CGSizeMake(screen.bounds.size.width*scale,screen.bounds.size.height*scale);
     if(!CGSizeEqualToSize(surface.drawableSize,size))surface.drawableSize=size;
     if(size.width<1 || size.height<1)return nil;
-    return [surface nextDrawable];
+    id<CAMetalDrawable> drawable=[surface nextDrawable];
+    static std::atomic<bool> presented{false};
+    if(drawable && HG_StartupTracing() && !presented.load()) {
+        [drawable addPresentedHandler:^(id<MTLDrawable> displayed) {
+            if(displayed.presentedTime>0 && !presented.exchange(true))
+                HG_StartupPresented(displayed.presentedTime);
+        }];
+    }
+    return drawable;
 }

@@ -17,7 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'compiler/guest32'), str(ROOT/'cmake')]
 from native_image_graph import parse_manifest, source_record, source_records
-from incremental import run as cached_run, snapshot_tools, verify_tools, digest
+from image import incremental_run as cached_run, incremental_snapshot_tools as snapshot_tools, incremental_verify_tools as verify_tools, incremental_digest as digest
 
 
 def main():
@@ -141,7 +141,7 @@ def main():
     def compile_remaining(m):
         work = out/'members'/m['member']
         r = subprocess.run(
-            [sys.executable, '-B', str(ROOT/'compiler/guest32/member.py'),
+            [sys.executable, '-B', str(ROOT/'compiler/guest32/closure.py'), "--task", 'member',
              '--game', str(game), '--build', str(b), '--out', str(work),
              '--llvm-bin', str(llvm), '--lowerer', str(lowerer),
              '--owner', 'main', '--member', m['member']],
@@ -210,13 +210,13 @@ def execute_cases(a,b,llvm,lowerer,out,game,flags):
     def execute(args):subprocess.run(list(map(str,args)),check=True)
     preparing=os.environ.get('HEARTGOLD_TEST_STATE')!='consume'
     if preparing:
-        execute([sys.executable,'-B',ROOT/'compiler/guest32/data.py','--game',game,'--out',out/'main-data','--llvm-bin',llvm,'--owner','main',
+        execute([sys.executable,'-B',ROOT/'compiler/guest32/closure.py', "--task", 'data','--game',game,'--out',out/'main-data','--llvm-bin',llvm,'--owner','main',
                  '--member','lib/MSL_C/asm/MSL_Common_ctype.o','--member','lib/MSL_C/asm/MSL_Common_errno.o','--member','lib/asm/wifi_bss.o'])
-        execute([sys.executable,'-B',ROOT/'compiler/guest32/member.py','--game',game,'--build',b,'--out',out/'string-provider','--llvm-bin',llvm,'--lowerer',lowerer,
+        execute([sys.executable,'-B',ROOT/'compiler/guest32/closure.py', "--task", 'member','--game',game,'--build',b,'--out',out/'string-provider','--llvm-bin',llvm,'--lowerer',lowerer,
                  '--owner','main','--member','lib/MSL_C/src/msl_string_extras.o','--catalog',out/'other/catalog.json'])
     incomplete=json.loads((out/'other/catalog.json').read_text());incomplete['c_globals']={}
     bad=out/'missing-storage.json';bad.write_text(json.dumps(incomplete))
-    rejected=subprocess.run(list(map(str,[sys.executable,'-B',ROOT/'compiler/guest32/member.py','--game',game,'--build',b,'--out',out/'rejected-rng','--llvm-bin',llvm,'--lowerer',lowerer,
+    rejected=subprocess.run(list(map(str,[sys.executable,'-B',ROOT/'compiler/guest32/closure.py', "--task", 'member','--game',game,'--build',b,'--out',out/'rejected-rng','--llvm-bin',llvm,'--lowerer',lowerer,
                                          '--owner','main','--member','lib/MSL_C/src/rand.o','--catalog',bad])),capture_output=True,text=True)
     (out/'missing-storage-rejection.log').write_text(rejected.stdout+rejected.stderr)
     assert rejected.returncode and 'shared catalog lacks defined storage' in rejected.stderr

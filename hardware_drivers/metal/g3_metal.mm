@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include "desktop_metal.h"
+#include "startup.h"
 
 extern "C" {
 extern volatile uint32_t s_reg_G3X_EDGE_COLOR_0, s_reg_G3X_EDGE_COLOR_1;
@@ -127,6 +128,7 @@ struct Renderer {
     bool initialize() {
         if(ready)return true;
         if(device)return false;
+        HG_StartupMark("gpu_begin");
         if(!HG_Resolution::parse(std::getenv("HEARTGOLD_RENDER_SCALE"),resolution.scale)) {
             NSLog(@"HEARTGOLD_RENDER_SCALE must be an integer from 1 through 16");return false;
         }
@@ -136,6 +138,7 @@ struct Renderer {
         }
         useTinygrad=backend && !std::strcmp(backend,"tinygrad");
         device=MTLCreateSystemDefaultDevice();if(!device)return false;
+        HG_StartupMark("gpu_device");
         raytracedLighting=HG_LightingEnabled();
         if(raytracedLighting) {
             if(!device.supportsRaytracingFromRender || resolution.scale<2) {
@@ -180,6 +183,7 @@ struct Renderer {
             dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{});
         id<MTLLibrary> lib=[device newLibraryWithData:libraryData error:&error];
         if(!lib){NSLog(@"Native Metal shader: %@",error);device=nil;return false;}
+        HG_StartupMark("gpu_library");
         MTLRenderPipelineDescriptor *p=[MTLRenderPipelineDescriptor new];
         p.vertexFunction=[lib newFunctionWithName:@"g3_vertex"];p.fragmentFunction=[lib newFunctionWithName:@"g3_fragment"];
         p.colorAttachments[0].pixelFormat=MTLPixelFormatRGBA8Unorm;
@@ -212,6 +216,7 @@ struct Renderer {
             NSLog(@"Native Metal pipeline: %@",error);device=nil;return false;
         }
         for(auto &s:slots) {
+            if(&s==&slots[0])HG_StartupMark("gpu_pipelines");
             s.registers=buffer(sizeof(MetalRegisters));
             auto *t=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:256 height:192 mipmapped:NO];
             t.storageMode=MTLStorageModeShared;t.usage=MTLTextureUsageShaderWrite|MTLTextureUsageShaderRead;
@@ -243,6 +248,7 @@ struct Renderer {
                 if(!s.highColor||!s.highAttributes)return false;
             }
         }
+        HG_StartupMark("gpu_ready");
         NSLog(@"HeartGold graphics: backend=%s GPU=%@ unified=%s render scale=%u raster=%ux%u per display tile attributes=%s",
             useTinygrad?"tinygrad":"metal",device.name,device.hasUnifiedMemory?"yes":"no",resolution.scale,
             resolution.rasterWidth(),resolution.rasterHeight(),memoryless?"memoryless":"private");

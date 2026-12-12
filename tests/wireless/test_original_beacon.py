@@ -203,8 +203,10 @@ static unsigned read32(const u8 *p)
     return read16(p) | (read16(p + 2) << 16);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    const char *station = argc > 1 ? argv[1] : "local-runtime/distributions/beacons";
+    unsigned expected_id = argc > 2 ? strtoul(argv[2], NULL, 0) : 0x4a07;
     _Static_assert(
         sizeof(WlRxFrame) == 44,
         "Original RX frame size"
@@ -239,8 +241,8 @@ int main(void)
 
         snprintf(
             path, sizeof(path),
-            "local-runtime/distributions/beacons/%02u%s.bin",
-            i, i == 9 ? "-title" : ""
+            "%s/%02u%s.bin",
+            station, i, i == 9 ? "-title" : ""
         );
 
         FILE *f = fopen(path, "rb");
@@ -311,7 +313,7 @@ int main(void)
         ) == 0);
 
         assert(read32(desc->data + 4) == 0x400318);
-        assert(read16(desc->data + 16) == 0x4a07);
+        assert(read16(desc->data + 16) == expected_id);
 
         unsigned index = read16(desc->data + 18);
 
@@ -359,4 +361,5 @@ with tempfile.TemporaryDirectory() as directory:
         "-o", str(executable)
     ], check=True)
 
-    subprocess.run([str(executable)], check=True)
+    for station, data_id in (('beacons', '0x4a07'), ('beacons-raikou-shinsegae', '0x9900'), ('beacons-raikou-cgv', '0x1acc')):
+        subprocess.run([str(executable), str(root / 'local-runtime/distributions' / station), data_id], check=True)

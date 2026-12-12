@@ -1,0 +1,522 @@
+{
+  "counts": {
+    "NCGR": 6229,
+    "NCLR": 3780,
+    "NSCR": 1506,
+    "NCER": 978,
+    "NANR": 962,
+    "NMCR": 0,
+    "NMAR": 0,
+    "NFTR": 0,
+    "NSBTX": 1157,
+    "NSBMD": 1542,
+    "NSBCA": 287,
+    "NSBTA": 185,
+    "NSBTP": 189,
+    "NSBMA": 58,
+    "NSBVA": 4
+  },
+  "fixtures": [
+    {
+      "format": "NCGR",
+      "file": "NCGR-0.bin",
+      "source": "a/0/0/6",
+      "member": 0,
+      "compressed": false,
+      "size": 25648,
+      "sha256": "562aedbf4ada30cc196ec6261629b2dabd78e1abe370a7374884548424cd1000",
+      "wild_transition": false
+    },
+    {
+      "format": "NCLR",
+      "file": "NCLR-0.bin",
+      "source": "a/0/0/6",
+      "member": 1,
+      "compressed": false,
+      "size": 552,
+      "sha256": "258836f57d0349ecb908f89637dfd2fe8981131a05ac7ebd57ab76be21dfaaef",
+      "wild_transition": false
+    },
+    {
+      "format": "NCER",
+      "file": "NCER-0.bin",
+      "source": "a/0/0/6",
+      "member": 2,
+      "compressed": false,
+      "size": 666,
+      "sha256": "88d1fc9bc0989bc0c0ae56fbf93e9b3bec03bcc788282764bdc202132ebb4c25",
+      "wild_transition": false
+    },
+    {
+      "format": "NANR",
+      "file": "NANR-0.bin",
+      "source": "a/0/0/6",
+      "member": 3,
+      "compressed": false,
+      "size": 358,
+      "sha256": "d6e205159e34851dba12db0e8e2221f4d5fc58c3136e9cc36f4b07008894c607",
+      "wild_transition": false
+    },
+    {
+      "format": "NCGR",
+      "file": "NCGR-1.bin",
+      "source": "a/0/0/6",
+      "member": 4,
+      "compressed": false,
+      "size": 6448,
+      "sha256": "9b8907a3996d35ccb5003ca1fc328f439fd33dc8cbc506ef44cd797e6dc422c1",
+      "wild_transition": false
+    },
+    {
+      "format": "NCGR",
+      "file": "NCGR-2.bin",
+      "source": "a/0/0/6",
+      "member": 5,
+      "compressed": false,
+      "size": 25648,
+      "sha256": "7f1ddfdd1c197824d7e96f5dc4eaf4cb118720e8339c6cea9af04fe93e1328a0",
+      "wild_transition": false
+    },
+    {
+      "format": "NCLR",
+      "file": "NCLR-1.bin",
+      "source": "a/0/0/6",
+      "member": 6,
+      "compressed": false,
+      "size": 552,
+      "sha256": "1a334e2c0cf5799358d52a569e85c5e0fdacd076d0e11a84318dae474b46afba",
+      "wild_transition": false
+    },
+    {
+      "format": "NCER",
+      "file": "NCER-1.bin",
+      "source": "a/0/0/6",
+      "member": 7,
+      "compressed": false,
+      "size": 666,
+      "sha256": "0c1d7c92449948226664d76e1a3b5db5996f7241588fe9ae0b77814d8c93b82f",
+      "wild_transition": false
+    },
+    {
+      "format": "NANR",
+      "file": "NANR-1.bin",
+      "source": "a/0/0/6",
+      "member": 8,
+      "compressed": false,
+      "size": 358,
+      "sha256": "2bb1debaca37332a5cc7abb7db0c60145f5fb2fdd24a7b29c87c7720da42a200",
+      "wild_transition": false
+    },
+    {
+      "format": "NCGR",
+      "file": "NCGR-3.bin",
+      "source": "a/0/0/6",
+      "member": 9,
+      "compressed": false,
+      "size": 6448,
+      "sha256": "a805690a4e43a6a6520b263e2b699bf9545bffad2d8a6ae5bb43d33b363359d8",
+      "wild_transition": false
+    },
+    {
+      "format": "NCLR",
+      "file": "NCLR-2.bin",
+      "source": "a/0/0/6",
+      "member": 11,
+      "compressed": false,
+      "size": 552,
+      "sha256": "29d58fd1a1c2b6275a8f6b957d29b23732c058f9800611ca80ef206d509aec99",
+      "wild_transition": false
+    },
+    {
+      "format": "NCER",
+      "file": "NCER-2.bin",
+      "source": "a/0/0/6",
+      "member": 12,
+      "compressed": false,
+      "size": 666,
+      "sha256": "5b9a06eeac7b7170ded57234fb9493de7e2fa1ad3cc2763e6ff7b53156674c6a",
+      "wild_transition": false
+    },
+    {
+      "format": "NANR",
+      "file": "NANR-2.bin",
+      "source": "a/0/0/6",
+      "member": 13,
+      "compressed": false,
+      "size": 358,
+      "sha256": "d6e205159e34851dba12db0e8e2221f4d5fc58c3136e9cc36f4b07008894c607",
+      "wild_transition": false
+    },
+    {
+      "format": "NCLR",
+      "file": "NCLR-3.bin",
+      "source": "a/0/0/6",
+      "member": 16,
+      "compressed": false,
+      "size": 552,
+      "sha256": "de3452de4febe5db48c63b0a3241a6d44c002fdee5b364411b0abd65331c051e",
+      "wild_transition": false
+    },
+    {
+      "format": "NCER",
+      "file": "NCER-3.bin",
+      "source": "a/0/0/6",
+      "member": 17,
+      "compressed": false,
+      "size": 666,
+      "sha256": "f5da26b6143bb6c2dbbe66ffa64a27d21a23d3d17feda52bcd7f4ddbf62bf639",
+      "wild_transition": false
+    },
+    {
+      "format": "NANR",
+      "file": "NANR-3.bin",
+      "source": "a/0/0/6",
+      "member": 18,
+      "compressed": false,
+      "size": 358,
+      "sha256": "6924b3d76a2144a4ea9830a380ff1d2fe77a458223a3e8e41a264a585d3035f1",
+      "wild_transition": false
+    },
+    {
+      "format": "NSCR",
+      "file": "NSCR-0.bin",
+      "source": "a/0/0/7",
+      "member": 1,
+      "compressed": true,
+      "size": 2084,
+      "sha256": "ba60226c94f6855877ae6deda9d1c1d898d0b83b800eeba39b0223dd26684cbb",
+      "wild_transition": false
+    },
+    {
+      "format": "NSCR",
+      "file": "NSCR-1.bin",
+      "source": "a/0/0/7",
+      "member": 2,
+      "compressed": true,
+      "size": 4132,
+      "sha256": "ce43f86c46a4b5ec79cffc70faf3c926e4f3fa39ca83924426d4920e5dfeb7d6",
+      "wild_transition": false
+    },
+    {
+      "format": "NSCR",
+      "file": "NSCR-2.bin",
+      "source": "a/0/0/7",
+      "member": 27,
+      "compressed": true,
+      "size": 2084,
+      "sha256": "2773036e942e2ed5543085d6df948f02161a506db7288e7823f2a3e35a7a2625",
+      "wild_transition": false
+    },
+    {
+      "format": "NSCR",
+      "file": "NSCR-3.bin",
+      "source": "a/0/0/7",
+      "member": 35,
+      "compressed": true,
+      "size": 2084,
+      "sha256": "a81e9bae22382e7b8d6ad74cac9cb2f88a078e0ddf961bd3ece29cdd37e9f180",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMD",
+      "file": "NSBMD-0.bin",
+      "source": "a/0/1/5",
+      "member": 55,
+      "compressed": false,
+      "size": 49736,
+      "sha256": "d70f31585fcf91c9be4097c04a23b186b44726efbe86812a16acabd5a288f12c",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTP",
+      "file": "NSBTP-0.bin",
+      "source": "a/0/1/5",
+      "member": 56,
+      "compressed": false,
+      "size": 384,
+      "sha256": "2a288b0224b413b0be6f5419639a814fe9ea25f1914d24682e8d84be9a7fd993",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTP",
+      "file": "NSBTP-1.bin",
+      "source": "a/0/1/5",
+      "member": 57,
+      "compressed": false,
+      "size": 416,
+      "sha256": "421999e8dd81d888fb083b60bef51ac533fe80656bbaef69a72740cfa6198275",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTP",
+      "file": "NSBTP-2.bin",
+      "source": "a/0/1/5",
+      "member": 58,
+      "compressed": false,
+      "size": 416,
+      "sha256": "8721e54704fb95ab132fb36bb58098c5cb33bc8512bcdd129909c000c0aa6fd9",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTP",
+      "file": "NSBTP-3.bin",
+      "source": "a/0/1/5",
+      "member": 59,
+      "compressed": false,
+      "size": 416,
+      "sha256": "99d9022710f75885182feb75d5c5c7ff34b92f2acf48c68e05f438e9a8574322",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBCA",
+      "file": "NSBCA-0.bin",
+      "source": "a/0/1/5",
+      "member": 65,
+      "compressed": false,
+      "size": 708,
+      "sha256": "38681cd3a4e28e21c98df12147c1113eb6a2a146d2b50b7259e5f7548f40a476",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBCA",
+      "file": "NSBCA-1.bin",
+      "source": "a/0/1/5",
+      "member": 66,
+      "compressed": false,
+      "size": 708,
+      "sha256": "f58c27924a4eff691e068d30c35b5f7680ce1997c75b0e9799ed148df7dfd21f",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBCA",
+      "file": "NSBCA-2.bin",
+      "source": "a/0/1/5",
+      "member": 67,
+      "compressed": false,
+      "size": 708,
+      "sha256": "390fca7674d2d78b778faf4b571277e4357f2524875fe63da705726bb8e4761d",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBCA",
+      "file": "NSBCA-3.bin",
+      "source": "a/0/1/5",
+      "member": 68,
+      "compressed": false,
+      "size": 708,
+      "sha256": "0480eba16a714075d026667da150dc50a7cceb36f7ac3dc1cc663172afe6c57e",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTA",
+      "file": "NSBTA-0.bin",
+      "source": "a/0/1/5",
+      "member": 73,
+      "compressed": false,
+      "size": 232,
+      "sha256": "15050d3f5ee00333ec1f2d5ff07ce2ad11befd2181462a379cbd0fd8a2a04b11",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMD",
+      "file": "NSBMD-1.bin",
+      "source": "a/0/1/5",
+      "member": 74,
+      "compressed": false,
+      "size": 59436,
+      "sha256": "3efee4056d4564c4386f89f2ccabac103fbd0a838da6107747712a1e2a6b73d4",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTA",
+      "file": "NSBTA-1.bin",
+      "source": "a/0/1/5",
+      "member": 92,
+      "compressed": false,
+      "size": 232,
+      "sha256": "bc8c7a21b0a768587286d179952058ebbe768a6f97aea1829817fd9a37077534",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMD",
+      "file": "NSBMD-2.bin",
+      "source": "a/0/4/0",
+      "member": 0,
+      "compressed": false,
+      "size": 1900,
+      "sha256": "8b2aaf318eb94bc2800c286e4ded39c15817626c40b67faa2507d85a5edec4da",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMD",
+      "file": "NSBMD-3.bin",
+      "source": "a/0/4/0",
+      "member": 1,
+      "compressed": false,
+      "size": 8804,
+      "sha256": "1274e3004c4a59abf4355ba6f6e607a5376e0f0c73ae0c54ad2c9fcee61cc3ea",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTX",
+      "file": "NSBTX-0.bin",
+      "source": "a/0/4/4",
+      "member": 0,
+      "compressed": false,
+      "size": 8004,
+      "sha256": "73d9cb6773d336de035b33927d9cfee01b955d873b9b67293389abb3d9817932",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTX",
+      "file": "NSBTX-1.bin",
+      "source": "a/0/4/4",
+      "member": 1,
+      "compressed": false,
+      "size": 8004,
+      "sha256": "73d9cb6773d336de035b33927d9cfee01b955d873b9b67293389abb3d9817932",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTX",
+      "file": "NSBTX-2.bin",
+      "source": "a/0/4/4",
+      "member": 2,
+      "compressed": false,
+      "size": 37092,
+      "sha256": "bfecfce0640b92a69c32fe4339cafc5a77a088a668a66f67b12e6be8cf727de1",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTX",
+      "file": "NSBTX-3.bin",
+      "source": "a/0/4/4",
+      "member": 3,
+      "compressed": false,
+      "size": 34624,
+      "sha256": "f72db12119d1dc86ea911ff90f9e0cbfa1f1ffe499e00cc2429975b3dd082d14",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTA",
+      "file": "NSBTA-2.bin",
+      "source": "a/0/9/4",
+      "member": 1,
+      "compressed": false,
+      "size": 2332,
+      "sha256": "179ead8d8c051a1ec2afeb9ab52334d8103f6d7f288204f8650c7e879298d56b",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMA",
+      "file": "NSBMA-0.bin",
+      "source": "a/0/9/4",
+      "member": 3,
+      "compressed": false,
+      "size": 1576,
+      "sha256": "a641418c0bb5db1dc8ed207b67ad31fffacc60008f35e3ba48364ef511592aef",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMA",
+      "file": "NSBMA-1.bin",
+      "source": "a/0/9/4",
+      "member": 9,
+      "compressed": false,
+      "size": 2016,
+      "sha256": "4d431f2f288801301e2f174d09f15205de257f45925de37910238111fd21368b",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBTA",
+      "file": "NSBTA-3.bin",
+      "source": "a/0/9/4",
+      "member": 10,
+      "compressed": false,
+      "size": 11132,
+      "sha256": "70cc4a56a804e6f49ecf713f8d441ba6467d1f7b3c95c7c7deb4f85c7ad1a8ae",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBVA",
+      "file": "NSBVA-0.bin",
+      "source": "a/0/9/4",
+      "member": 11,
+      "compressed": false,
+      "size": 3236,
+      "sha256": "a90f7e29463265540593f64bcf5a21ec822e7fe4ef6838d146fc1a31641e5302",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMA",
+      "file": "NSBMA-2.bin",
+      "source": "a/0/9/4",
+      "member": 14,
+      "compressed": false,
+      "size": 9172,
+      "sha256": "34f07b9863b956e40d44c249a96629d988a77700767bac36487e3a7275fa2806",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBMA",
+      "file": "NSBMA-3.bin",
+      "source": "a/0/9/4",
+      "member": 17,
+      "compressed": false,
+      "size": 2484,
+      "sha256": "857a2e7da9f0d2075cd3686f1f51efbfce8f349813388aa60fe7400fbbdc9748",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBVA",
+      "file": "NSBVA-1.bin",
+      "source": "a/0/9/4",
+      "member": 19,
+      "compressed": false,
+      "size": 340,
+      "sha256": "9f065135a268255e1feca594ea4745ec9f5d7faa71c35e103228219c7764211c",
+      "wild_transition": false
+    },
+    {
+      "format": "NCGR",
+      "file": "NCGR-4.bin",
+      "source": "a/1/0/9",
+      "member": 161,
+      "compressed": false,
+      "size": 12352,
+      "sha256": "bf461a87ceb042688e3ec32be72fe7963e40b5edef13d4dec6c5d51b2243aa49",
+      "wild_transition": true
+    },
+    {
+      "format": "NCGR",
+      "file": "NCGR-5.bin",
+      "source": "a/1/0/9",
+      "member": 164,
+      "compressed": false,
+      "size": 6208,
+      "sha256": "58d93e1ead1bb8ae8c80e89f35ce97d4b3c38327b4405572fc4be2c02a6667ec",
+      "wild_transition": true
+    },
+    {
+      "format": "NSBVA",
+      "file": "NSBVA-2.bin",
+      "source": "data/demo_climax.narc",
+      "member": 11,
+      "compressed": false,
+      "size": 3236,
+      "sha256": "a90f7e29463265540593f64bcf5a21ec822e7fe4ef6838d146fc1a31641e5302",
+      "wild_transition": false
+    },
+    {
+      "format": "NSBVA",
+      "file": "NSBVA-3.bin",
+      "source": "data/demo_climax.narc",
+      "member": 19,
+      "compressed": false,
+      "size": 340,
+      "sha256": "9f065135a268255e1feca594ea4745ec9f5d7faa71c35e103228219c7764211c",
+      "wild_transition": false
+    }
+  ],
+  "archive_errors": []
+}

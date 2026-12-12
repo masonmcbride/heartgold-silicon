@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / 'cmake/native_source_batch.py'
+SCRIPT = ROOT / 'cmake/native_sources.py'
 GAME = ROOT / 'upstream/pokeheartgold'
 
 
@@ -34,7 +34,7 @@ class SourceBatch(unittest.TestCase):
                 'jobs': [{'kind': 'resdat-types', 'input': str(root/'sprite_resource.h'),
                           'output': str(output)}]}))
             def run():
-                return command(sys.executable, '-B', SCRIPT, '--manifest', manifest).stdout
+                return command(sys.executable, '-B', SCRIPT, '--task', 'native_source_batch', '--manifest', manifest).stdout
             run()
             self.assertIn('0 transformations', run())
             stamp = output.stat().st_mtime_ns
@@ -62,7 +62,7 @@ class SourceBatch(unittest.TestCase):
                               'output': str(output), 'dependencies': [str(extra)]}]}
             manifest.write_text(json.dumps(spec))
             def run(ok=True):
-                return command(sys.executable, '-B', SCRIPT, '--manifest', manifest, ok=ok)
+                return command(sys.executable, '-B', SCRIPT, '--task', 'native_source_batch', '--manifest', manifest, ok=ok)
             self.assertIn('1 guarded transformations', run().stdout)
             expected = output.read_bytes()
             stamp = output.stat().st_mtime_ns
@@ -98,6 +98,7 @@ class SourceBatch(unittest.TestCase):
             project = f'''cmake_minimum_required(VERSION 3.24)
 project(SourceOwnership NONE)
 set(PROJECT_SOURCE_DIR "{ROOT}")
+set(hg_cmake_dir "{ROOT}/cmake")
 set(Python3_EXECUTABLE "{sys.executable}")
 set(game_source "{GAME}")
 {functions}

@@ -30,7 +30,6 @@ end = cmake_source.index('    if(id EQUAL 45)', start)
 link_rule = cmake_source[start:end] + 'endforeach()\n'
 shutil.copyfile((a.baseline_dir / 'baseline-link.py') if a.baseline_dir else root / 'cmake/native_overlay_link.py',
                 source / 'native_overlay_link.py')
-shutil.copyfile(root / 'cmake/native_provider_registry.py', source / 'native_provider_registry.py')
 (source / 'empty.c').write_text('/* no resident imports in this fixture */\n')
 (source / 'main.c').write_text('int main_provider(void){return 11;}\n'
                                'int DWC_GetMyAID(void){return 0;}\n'
@@ -43,6 +42,7 @@ initial_c = 'int c(void){return 3;}\n'
 (source / 'overlay_3.c').write_text(initial_c)
 (source / 'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.30)
 project(overlay_incremental C)
+set(hg_cmake_dir "${CMAKE_SOURCE_DIR}")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(overlay_link_dir "${PROJECT_BINARY_DIR}/native-overlays")
 set(overlay_imports "${overlay_link_dir}/imports.rsp")
@@ -76,7 +76,9 @@ if not a.baseline_dir:
         'find_package(Python3 REQUIRED COMPONENTS Interpreter)',
         'add_executable(guest32-lower IMPORTED)\n'
         'set_target_properties(guest32-lower PROPERTIES IMPORTED_LOCATION [==['+str(lowerer)+']==])\n'
-        'find_package(Python3 REQUIRED COMPONENTS Interpreter)'))
+        'find_package(Python3 REQUIRED COMPONENTS Interpreter)').replace(
+        'set(hg_cmake_dir "${CMAKE_SOURCE_DIR}")',
+        'set(hg_cmake_dir [==['+str(root/'cmake')+']==])'))
 log = work / 'commands.log'
 log.write_text('')
 

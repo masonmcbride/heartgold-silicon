@@ -6,10 +6,10 @@ import subprocess
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
-from native_mi import translate
+from native_data_ir import mi_translate as translate
 
 
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 from provider_software_execution import compile_step
 
 def main():

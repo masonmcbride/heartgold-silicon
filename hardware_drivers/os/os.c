@@ -6,7 +6,9 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
+#include "startup.h"
 
 struct HG_Thread {
     pthread_t worker;
@@ -45,6 +47,27 @@ static uint64_t monotonic_ns(void)
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now)) { perror("clock_gettime"); abort(); }
     return (uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec;
+}
+
+int HG_StartupTracing(void)
+{
+    const char *value = getenv("HEARTGOLD_STARTUP_TRACE");
+    return value && strcmp(value, "1") == 0;
+}
+
+void HG_StartupMark(const char *stage)
+{
+    if (HG_StartupTracing())
+        fprintf(stderr, "HG_STARTUP stage=%s ns=%llu\n", stage,
+                (unsigned long long)monotonic_ns());
+}
+
+void HG_StartupPresented(double host_seconds)
+{
+    if (HG_StartupTracing() && host_seconds > 0)
+        fprintf(stderr, "HG_STARTUP stage=first_present ns=%llu presented_ns=%llu\n",
+                (unsigned long long)monotonic_ns(),
+                (unsigned long long)(host_seconds * 1000000000.0));
 }
 
 /* Darwin's relative wait avoids wall-clock changes; recompute after spurious wakes. */

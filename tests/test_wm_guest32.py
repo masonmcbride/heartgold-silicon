@@ -9,8 +9,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
-from code_ids import allocate
-from frontend import flags
+from image import original_layout_allocate as allocate
+from image import incremental_frontend_flags as flags
 
 
 def main():

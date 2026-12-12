@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
-from native_overlay_preflight import validate
+from native_overlay_link import overlay_preflight_validate as validate
 
 class PreflightTests(unittest.TestCase):
     def image(self,kind):

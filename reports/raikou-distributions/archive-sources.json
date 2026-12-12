@@ -1,0 +1,32 @@
+[
+  {
+    "filename": "028 DPPtHGSS - 크라운시티 Raikou (KOR).wc4",
+    "git_blob": "89b0bca744701228c591aedce86ee012ea96ea9a",
+    "sha256": "337f35083bbc089019c7b3b6b2dbc69d0954566d39c7bf828ac4a66106380486",
+    "source": "https://github.com/projectpokemon/EventsGallery/blob/master/Released/Gen%204/Wondercards/KOR/028%20DPPtHGSS%20-%20%ED%81%AC%EB%9D%BC%EC%9A%B4%EC%8B%9C%ED%8B%B0%20Raikou%20(KOR).wc4",
+    "download": "https://raw.githubusercontent.com/projectpokemon/EventsGallery/master/Released/Gen%204/Wondercards/KOR/028%20DPPtHGSS%20-%20%ED%81%AC%EB%9D%BC%EC%9A%B4%EC%8B%9C%ED%8B%B0%20Raikou%20%28KOR%29.wc4",
+    "event": "raikou-shinsegae",
+    "tid": 9180,
+    "card_id": 28,
+    "pcd": "local-runtime/distributions/raikou-shinsegae-2010.pcd",
+    "pcd_sha256": "cf890c80b69bedfbf39496aed3ae04e1a0f7ef153c0feeee82534a03becf49b9",
+    "station": "local-runtime/distributions/beacons-raikou-shinsegae",
+    "conversion": "PK4 block shuffle and Gen IV encryption only; all decoded fields and card metadata preserved",
+    "blob_url": "https://api.github.com/repos/projectpokemon/EventsGallery/git/blobs/89b0bca744701228c591aedce86ee012ea96ea9a"
+  },
+  {
+    "filename": "030 DPPtHGSS - 크라운시티 Shiny Raikou (KOR).wc4",
+    "git_blob": "7b616fe9f84a372c5ca385700edf03fd75cef817",
+    "sha256": "ec35c46d91b05828b87e5540a46795f94b65cd34ed18c51bb527a658422820f6",
+    "source": "https://github.com/projectpokemon/EventsGallery/blob/master/Released/Gen%204/Wondercards/KOR/030%20DPPtHGSS%20-%20%ED%81%AC%EB%9D%BC%EC%9A%B4%EC%8B%9C%ED%8B%B0%20Shiny%20Raikou%20(KOR).wc4",
+    "download": "https://raw.githubusercontent.com/projectpokemon/EventsGallery/master/Released/Gen%204/Wondercards/KOR/030%20DPPtHGSS%20-%20%ED%81%AC%EB%9D%BC%EC%9A%B4%EC%8B%9C%ED%8B%B0%20Shiny%20Raikou%20%28KOR%29.wc4",
+    "event": "raikou-cgv",
+    "tid": 12160,
+    "card_id": 30,
+    "pcd": "local-runtime/distributions/raikou-cgv-2010.pcd",
+    "pcd_sha256": "4471ee56d158fa88bb0f937403e79879c46bb453588ad9315bbae66b1c4f92eb",
+    "station": "local-runtime/distributions/beacons-raikou-cgv",
+    "conversion": "PK4 block shuffle and Gen IV encryption only; all decoded fields and card metadata preserved",
+    "blob_url": "https://api.github.com/repos/projectpokemon/EventsGallery/git/blobs/7b616fe9f84a372c5ca385700edf03fd75cef817"
+  }
+]

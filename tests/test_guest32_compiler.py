@@ -16,7 +16,7 @@ import statistics
 import subprocess
 import time
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 

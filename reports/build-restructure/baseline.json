@@ -1,0 +1,7 @@
+{
+  "compiler_files": 71,
+  "cmake_files": 92,
+  "compiler_source_lines": 10249,
+  "cmake_source_lines": 28064,
+  "notes": "Physical source lines include declarative Python tables; exclude JSON, generated files and bytecode."
+}

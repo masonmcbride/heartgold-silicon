@@ -1,0 +1,15 @@
+{
+  "member_count": 836,
+  "member_sha256": "fcfe7a210ee42f3d2ea7a70d8335112b43f7506673d5c76b76210a26933efcda",
+  "recipes": {
+    "compiler/guest32/frontend.py": "f80969991be97ccbe754555a576499035f55052bfe70730350a960eb2bb4332e",
+    "compiler/guest32/lower.cpp": "68d3230c16dd3ea8166d95d732f7b8fc5859f75915fee32db6ef7906c00170bc",
+    "compiler/guest32/abi.h": "f8044ec4294d6887d3f9a274956e815aad657ad282ab77a291d0aab3c180851c",
+    "compiler/guest32/coverage.h": "c34657e2a6b6f76dd61a7b20fe63a48211d2f5581abe46828796737537f16731",
+    "compiler/guest32/fingerprint_files.h": "7389695158e8e9356798eb954fb486805a01a8c185f54d4a9762b2de361952ef",
+    "compiler/guest32/image.h": "f2d5754094738b1cb07033750a92815e1e8442a265ce8a62bae5590011e441a6",
+    "compiler/guest32/lower_batch.h": "5d24163845a59b6fa830a4b7a0b661b416403402218c44a9e93913f574cd3e0c",
+    "compiler/guest32/rules.h": "60b4b7a063930411a5623b0b3a37892d5814388fccf497b53fb9f7a5b82d3650",
+    "compiler/guest32/storage_contract.h": "7d19c55f5be0a7e9c4c31c47e92969e23277bdcf193f468f45e6647fad74df04"
+  }
+}

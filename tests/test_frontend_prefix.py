@@ -10,7 +10,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
-from frontend_prefix import PrefixSession, guarded_header
+from image import incremental_source_compiler_PrefixSession as PrefixSession, incremental_source_compiler_guarded_header as guarded_header
 
 
 class PrefixTests(unittest.TestCase):

@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ROWS = make_layout(SIZES)
 GIFT = ROWS[27]
 SECTORS = specs(ROWS)
+EVENTS = {'arceus': (19,), 'raikou-shinsegae': (28,), 'raikou-cgv': (30,), 'raikou': (28, 30)}
 
 
 def validate(data):
@@ -46,17 +47,36 @@ def validate(data):
             raise ValueError(f'Bank {bank}: Mystery Gift checksum mismatch')
 
 
-def clear_mystery_gift(data):
+def clear_mystery_gift(data, card_ids=None):
+    if card_ids is not None:
+        card_ids = frozenset(card_ids)
+        if not card_ids or any(type(i) is not int or not 0 <= i < 0x7ff for i in card_ids):
+            raise ValueError('Choose event receipt IDs from 0 through 2046')
     validate(data)
     result = bytearray(data)
     for bank in range(2):
         base = bank * BANK_SIZE
         start = base + GIFT['offset']
         end = start + GIFT['size'] - 4
-        # Receipt flag 0x7ff controls menu state rather than an event receipt.
-        unlocked = result[start + 255] & 0x80
-        result[start:end] = bytes(end - start)
-        result[start + 255] = unlocked
+        if card_ids is None:
+            # Receipt flag 0x7ff controls menu state rather than an event receipt.
+            unlocked = result[start + 255] & 0x80
+            result[start:end] = bytes(end - start)
+            result[start + 255] = unlocked
+        else:
+            slots = set()
+            for slot in range(3):
+                card = start + 0x920 + slot * 856
+                if struct.unpack_from('<H', result, card + 0x150)[0] in card_ids:
+                    slots.add(slot)
+                    result[card:card + 856] = bytes(856)
+            for slot in range(8):
+                gift = start + 0x100 + slot * 260
+                tag, flag = struct.unpack_from('<HH', result, gift)
+                if tag and (flag & 3) in slots:
+                    result[gift:gift + 260] = bytes(260)
+            for card_id in card_ids:
+                result[start + card_id // 8] &= ~(1 << (card_id % 8))
         struct.pack_into('<H', result, end, crc16(result[start:end]))
         # Preserve sector counter/size/magic/slot; replace only its checksum.
         offset, size = SECTORS[0]
@@ -71,12 +91,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('save', nargs='?', type=Path,
                         default=ROOT / 'local-runtime/source-cartridge.nds.sav')
+    parser.add_argument('--event', choices=EVENTS, help='Delete only this event and its receipt history; default: all events')
     args = parser.parse_args()
     temporary = None
     try:
         path = args.save.resolve(strict=True)
         original = path.read_bytes()
-        cleared = clear_mystery_gift(original)
+        cleared = clear_mystery_gift(original, EVENTS[args.event] if args.event else None)
         if cleared == original:
             print('Mystery Gift is already clear; save unchanged.')
             return
@@ -89,7 +110,7 @@ def main():
         if path.read_bytes() != original:
             raise ValueError('Save changed during editing; close the game and try again')
         os.replace(temporary, path)
-        print(f'Cleared Mystery Gift in both banks; checksums valid: {path}')
+        print(f'Cleared {args.event or "all Mystery Gift events"} in both banks; checksums valid: {path}')
     except (OSError, ValueError) as error:
         parser.exit(1, f'Error: {error}\n')
     finally:

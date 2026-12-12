@@ -12,9 +12,9 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from frontend import flags as original_flags
-from native_data_layouts import recipe
-from native_assembly_data import emit_reviewed,validate_object
+from image import incremental_frontend_flags as original_flags
+from native_data_ir import data_layouts_recipe as recipe
+from native_data_ir import assembly_data_emit_reviewed as emit_reviewed, assembly_data_validate_object as validate_object
 from native_sources import adapt
 
 

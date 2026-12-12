@@ -53,7 +53,7 @@ def main():
             if target:
                 assert target['definition'] and target['address_taken']
                 assert relocation['value'] == target['address']
-    gate = subprocess.run(['python3', '-B', str(root / 'cmake/wl_arm7_image.py'),
+    gate = subprocess.run(['python3', '-B', str(root / 'cmake/wl_arm7_guest32.py'), "--task", 'wl_arm7_image',
                            '--check-closure', str(image / 'image-evidence.json')], capture_output=True, text=True)
     assert gate.returncode == 1 and 'closure BLOCKED' in gate.stdout
     # The actual object closure must not be confused with operational readiness.

@@ -12,7 +12,7 @@ import signal
 import subprocess
 import sys
 import time
-from build_trace.resources import instrument, read as read_resources
+from trace_build import resources_instrument as instrument, resources_read as read_resources
 
 
 def build_activity(line):
@@ -294,7 +294,7 @@ class Runner:
             if stage == 'Testing':
                 (self.trace / 'test-events.json').write_text(json.dumps(test_events, indent=2)+'\n')
             if stage in ('Testing', 'Runtime diagnostic') or status:
-                from build_trace.report import report as run_report
+                from trace_build import session_report as run_report
                 run_report(self.trace, self.stages)
         if stage == 'Native build' and env and env.get('HEARTGOLD_COMMAND_TRACE'):
             from trace_build import report
@@ -363,9 +363,9 @@ def main():
         native_env = dict(os.environ, HEARTGOLD_COMMAND_TRACE=str(runner.trace/'rules'))
     runner.run('Native build', ['cmake', '--build', str(build), '--parallel', '8'], env=native_env)
     if runner.trace:
-        from build_trace.inventory import snapshot
+        from trace_build import inventory_snapshot as snapshot
         snapshot(build,runner.trace)
-    runner.run('Symbol closure', [sys.executable, '-B', str(root / 'cmake/native_dynamic_closure.py'),
+    runner.run('Symbol closure', [sys.executable, '-B', str(root / 'cmake/native_overlay_link.py'), "--task", 'native_dynamic_closure',
         str(build / 'heartgold'), '--report', str(build / 'native-overlays/dynamic-closure.json')])
     closure = json.loads((build / 'native-overlays/dynamic-closure.json').read_text())
     if closure['application_images'] != 121 or closure['missing']:
@@ -373,7 +373,7 @@ def main():
     print(f"Bindings: {closure['application_images']} native images, {closure['strong_application_imports']} required application imports, 0 missing.", flush=True)
     runner.run('ARM64 executable', ['lipo', str(build / 'heartgold'), '-verify_arch', 'arm64'])
     print('Tests include a brief red/blue desktop window after compilation.', flush=True)
-    evidence = [sys.executable, '-B', str(root/'cmake/test_proofs.py'), '--build', str(build)]
+    evidence = [sys.executable, '-B', str(root/'cmake/profile_build.py'), "--task", 'test_proofs', '--build', str(build)]
     # A source or artifact change invalidates the previous complete CTest proof.
     # Traced builds always execute every test to retain current-run evidence.
     reusable = False
@@ -405,11 +405,199 @@ def main():
         print(f'  {stage}: {seconds:.1f}s', flush=True)
     print(f"Executable: {build / 'heartgold'}\nTotal: {time.monotonic()-start+bootstrap:.1f}s\nLogs: {runner.logs}", flush=True)
     if runner.trace:
-        from build_trace.inventory import generate
+        from trace_build import inventory_generate as generate
         generate(runner.trace,bootstrap)
         print('Complete work inventory: ' + str(runner.trace/'inventory.md'), flush=True)
         print('Diagnostic report: ' + str(runner.trace/'summary.txt'), flush=True)
 
-
-if __name__ == '__main__':
+def cli_profile_build():
     main()
+
+
+import hashlib
+import platform
+import tempfile
+
+test_proofs_ROOT = Path(__file__).resolve().parents[1]
+test_proofs_SOURCES = ('CMakeLists.txt', 'build.sh', 'cmake', 'compiler', 'docs',
+           'hardware_drivers', 'tests')
+test_proofs_EXCLUDED_BUILD_DIRS = {'logs', 'Testing', 'bootstrap', '__pycache__'}
+test_proofs_EXCLUDED_FILES = {'.ninja_log', '.ninja_deps', '.DS_Store'}
+# Presentation/bootstrap counters do not affect compiler or CTest behavior.
+test_proofs_EPHEMERAL_ENV = {'HEARTGOLD_BOOTSTRAP_SECONDS', 'SHLVL', 'OLDPWD', '_',
+                 'TERM', 'COLUMNS', 'LINES', 'HEARTGOLD_FULL_TESTS'}
+
+
+def test_proofs_file_hash(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def test_proofs_stat_identity(s):
+    return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns]
+
+
+def test_proofs_file_entries(build, *, identities=True):
+    # Preserve directory-entry metadata through hashing instead of discarding
+    # it in os.walk and then repeating is_file/is_symlink/stat for each input.
+    def walk(root, excluded, production=False):
+        directories=[]
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in excluded and not (
+                            production and Path(root)==build and entry.name.startswith('provider-closure170.previous-')):
+                        directories.append(entry.path)
+                elif entry.name not in test_proofs_EXCLUDED_FILES and entry.is_file(follow_symlinks=False):
+                    yield Path(entry.path),test_proofs_stat_identity(entry.stat(follow_symlinks=False)) if identities else None
+        for directory in directories:
+            yield from walk(directory,excluded,production)
+    for name in test_proofs_SOURCES:
+        item=test_proofs_ROOT/name
+        if item.is_file():yield item,test_proofs_identity(item) if identities else None
+        elif item.is_dir():yield from walk(item,{'__pycache__','.git'})
+    yield from walk(build,test_proofs_EXCLUDED_BUILD_DIRS,True)
+
+
+
+
+def test_proofs_identity(path):
+    return test_proofs_stat_identity(path.stat())
+
+
+def test_proofs_measure(path, previous=None, *, before=None):
+    if before is None:before = test_proofs_identity(path)
+    if previous and before == previous['identity']:
+        return previous
+    sha = test_proofs_file_hash(path)
+    if test_proofs_identity(path) != before:
+        raise ValueError(f'Input modified during test evidence check: {path}')
+    return dict(identity=before, sha256=sha)
+
+
+def test_proofs_context(build):
+    # The repository's pinned upstream trees are separately checked as pristine
+    # by the production driver. Their commit hashes still enter this receipt.
+    upstream = {}
+    for name in ('pokeheartgold', 'libntr'):
+        path = test_proofs_ROOT/'upstream'/name
+        result = subprocess.run(['git','-C',str(path),'rev-parse','HEAD'],
+                                text=True,capture_output=True)
+        if result.returncode:
+            raise ValueError('Missing exact upstream checkout: '+str(path))
+        upstream[name] = result.stdout.strip()
+    tests = subprocess.check_output(['ctest','--test-dir',str(build),'--show-only=json-v1'],text=True)
+    definitions = json.loads(tests)['tests']
+    if not definitions:
+        raise ValueError('Refusing empty CTest suite')
+    return dict(root=str(test_proofs_ROOT),build=str(build),upstream=upstream,
+                tests_hash=hashlib.sha256(json.dumps(definitions,sort_keys=True).encode()).hexdigest(),
+                tests=len(definitions),platform=platform.platform(),
+                python=sys.version,environment=dict(sorted((k,v) for k,v in os.environ.items()
+                                        if k not in test_proofs_EPHEMERAL_ENV)))
+
+
+def test_proofs_receipt_path(build):
+    return build/'logs'/'complete-ctest-proof.json'
+
+
+def test_proofs_perform(build, check):
+    build=build.resolve()
+    path=test_proofs_receipt_path(build)
+    previous=None
+    if check and os.environ.get('HEARTGOLD_FULL_TESTS') == '1':
+        print('Full testing explicitly requested')
+        return False
+    # File digests remain reusable after fresh tests, even when the overall
+    # suite context changed. Reusing a digest does not reuse a test result.
+    try:
+        previous=json.loads(path.read_text())
+        if not isinstance(previous,dict) or not isinstance(previous.get('files'),dict):
+            raise ValueError('Invalid CTest receipt')
+    except (FileNotFoundError,ValueError):
+        previous=None
+        if check:
+            print('No prior complete CTest receipt')
+            return False
+    if check and previous.get('full_suite_passed') is not True:
+        print('No prior successful full CTest execution')
+        return False
+    metadata=test_proofs_context(build)
+    if check and previous.get('context')!=metadata:
+        print('CTest inputs/environment changed; rerunning full suite')
+        return False
+    previous_files=previous.get('files',{}) if previous else {}
+    current={}
+    snapshot_started=time.perf_counter();profile={}
+    native=build/'guest32-compiler/native-object-launcher'
+    if not check and native.is_file():
+        paths=[str(f) for f,_ in test_proofs_file_entries(build,identities=False)]
+        (build/'logs').mkdir(exist_ok=True)
+        request=json.dumps(dict(files=paths,previous=previous_files,workers=min(8,os.cpu_count() or 1)),separators=(',',':'))
+        response=subprocess.run([str(native),'--fingerprint-files','/dev/stdin','/dev/stdout'],
+                                input=request,text=True,capture_output=True,check=True)
+        result=json.loads(response.stdout);current=result.pop('files')
+        if set(current)!=set(paths):raise ValueError('Incomplete native proof input inventory')
+        profile.update(native=result,transport='pipe')
+    else:
+        for f,before in test_proofs_file_entries(build):
+            name=str(f)
+            current[name]=test_proofs_measure(f,previous_files.get(name),before=before)
+            if check and (name not in previous_files or current[name]['sha256']!=previous_files[name]['sha256']):
+                print('Changed CTest input:',name)
+                return False
+    profile.update(snapshot_seconds=time.perf_counter()-snapshot_started,files=len(current))
+    if check and set(current)!=set(previous_files):
+        print('CTest input inventory changed; rerunning full suite')
+        return False
+    serialization_started=time.perf_counter()
+    record=dict(context=metadata,files=current,full_suite_passed=True)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.ctest-proof-',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w') as stream:
+            # dumps uses the native encoder and one buffered write rather than
+            # yielding/writing a Python fragment for every field of every file.
+            stream.write(json.dumps(record,separators=(',',':'),sort_keys=True))
+            stream.write('\n')
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    profile['serialization_seconds']=time.perf_counter()-serialization_started
+    (build/'logs/test-proof-profile.json').write_text(json.dumps(profile,indent=2)+'\n')
+    if check:
+        print(f'{metadata["tests"]} previously passed CTests: input snapshot unchanged; '
+              '0 tests executed (reused evidence, not fresh verification)')
+    else:
+        print(f'Recorded successful full execution of {metadata["tests"]} CTests')
+    return True
+
+def cli_test_proofs():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--build',required=True,type=Path)
+    g=p.add_mutually_exclusive_group(required=True)
+    g.add_argument('--check',action='store_true')
+    g.add_argument('--record',action='store_true')
+    args=p.parse_args()
+    try:
+        success=test_proofs_perform(args.build,args.check)
+    except (ValueError,OSError,subprocess.CalledProcessError) as exc:
+        print('Full CTest required:',exc,file=sys.stderr)
+        raise SystemExit(1)
+    raise SystemExit(0 if success else 1)
+
+
+
+
+if __name__ == "__main__":
+    import sys
+    tasks = {'profile_build': 'cli_profile_build', 'test_proofs': 'cli_test_proofs'}
+    if len(sys.argv)>2 and sys.argv[1]=="--task":
+        task=sys.argv[2]
+        del sys.argv[1:3]
+    else:
+        task='profile_build'
+    globals()[tasks[task]]()

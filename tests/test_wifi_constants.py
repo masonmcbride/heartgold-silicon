@@ -8,10 +8,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'cmake'))
-from native_wifi_constants import selected, RECORDS, ALIASES, SOURCE
+from native_data_ir import wifi_constants_selected as selected, wifi_constants_RECORDS as RECORDS, wifi_constants_ALIASES as ALIASES, wifi_constants_SOURCE as SOURCE
 from native_data_ir import parse, raw_layout
-from native_assembly_data import read_object, validate_object
-from link_symbols import image_groups
+from native_data_ir import assembly_data_read_object as read_object, assembly_data_validate_object as validate_object
+from native_overlay_link import link_symbols_image_groups as image_groups
 
 
 def main():

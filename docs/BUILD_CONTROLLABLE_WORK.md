@@ -30,7 +30,7 @@ separate stages. Inclusive/process times below overlap and cannot be summed.
 
 | Work | Existing evidence | Code we can change | Concrete lever |
 | --- | --- | --- | --- |
-| Native IR fingerprints and receipt publication | **2.215 s wall**, publication phase | `compiler/guest32/semantic_slots.py:census` | Hash each unchanged input once per run; batch receipt construction and writes; avoid rereading the receipt just written |
+| Native IR fingerprints and receipt publication | **2.215 s wall**, publication phase | `compiler/guest32/closure.py:semantic_slots_census` | Hash each unchanged input once per run; batch receipt construction and writes; avoid rereading the receipt just written |
 | Dependency-path resolution | **5.126 summed member-seconds**, concurrent | `semantic_slots.py`, `incremental.py:dependency_paths`, frontend dependency handling | Parse/normalize each distinct dependency once per immutable snapshot; index virtual-to-real paths |
 | Member fingerprint/receipt work | **5.788 summed member-seconds**, concurrent; overlaps 2.215 s wall above | `semantic_slots.py`, `incremental.py` | Share verified file digests; reduce duplicate stat/read/hash/JSON work; preserve mutation detection |
 | ABI setup | **1.327 s**, first-party setup phase | `semantic_slots.py` | Build source/command/tool indices once; avoid repeated path and environment normalization |
@@ -46,7 +46,7 @@ separate stages. Inclusive/process times below overlap and cannot be summed.
 | Asset transformations/staging | Text **0.691 s**, graphics **1.369 s**, data **0.772 s** | `compiler/assets/`, asset plan generators | Batch parsing and writes, deduplicate input reads, avoid intermediate conversions; retain all declared outputs |
 | Asset-plan JSON string construction | **29,983 calls**, **0.856 s outside nested CMake commands** | `cmake/assets/native_assets.cmake` and helper definitions | Serialize whole plans once rather than constructing JSON through many CMake calls |
 | Asset-plan array construction | **4,111 calls**, **0.243 s outside nested commands** | Same CMake asset-plan path | Batch list/array encoding; avoid repeated growing-string operations |
-| Test-proof file inventory/hashes/serialization | **8.037 s stage**, **7.991 s outside observed child intervals** | `cmake/test_proofs.py:files/measure/perform` | Profile traversal vs hashing vs serialization; batch independent file work; avoid repeated full-tree metadata walks. This is after CTest, not part of the 97.392 s native stage |
+| Test-proof file inventory/hashes/serialization | **8.037 s stage**, **7.991 s outside observed child intervals** | `cmake/profile_build.py:test_proofs_files/test_proofs_measure/test_proofs_perform` | Profile traversal vs hashing vs serialization; batch independent file work; avoid repeated full-tree metadata walks. This is after CTest, not part of the 97.392 s native stage |
 | Runner source/pin checks and reporting | **2.305 s between measured stages**, mixed | `cmake/profile_build.py`, `build_trace/` | Separate required checks from inventory/report overhead; avoid repeated scans and expensive reporting on the production path |
 | Trace record generation | Thousands of wrappers, separate from production | `trace_build.py`, `build_trace/sitecustomize.py`, `resources.py` | Reduce observer launches and record I/O. Report this as instrumentation improvement, not production compilation speedup |
 
@@ -365,7 +365,7 @@ subsystem, not across independent processes.
 | --- | --- | --- |
 | Bootstrap and configure | `build.sh`, `native_image_graph.py:parse_manifest/ownership/configure`: source membership and selected source records; CMake still has its own graph | Keep initial selection authoritative; share its IDs with later phases. Tool provisioning is separate from graph work. |
 | Source/asset preparation | `native_source_batch.py`, `assets/asset_manifest.py`, assembly batches: declared jobs, per-batch dependencies and receipts | Reuse snapshot file IDs and fingerprints; retain actual transformations and codecs. |
-| Native ABI census | `compiler/guest32/semantic_slots.py:census`: command rows, shared-header fingerprints, approvals and serialized analysis plan | Consume prepared command/dependency IDs; consolidate approval publication. |
+| Native ABI census | `compiler/guest32/closure.py:semantic_slots_census`: command rows, shared-header fingerprints, approvals and serialized analysis plan | Consume prepared command/dependency IDs; consolidate approval publication. |
 | Guest ABI and storage planning | `provider_abi.py:load`, `shared.py:plan`, `closure.py:build_in_workspace`, `image.py`: declarations, definitions, argument dependencies, placements and catalog projections | Build one shared semantic index; preserve per-image ownership and conflicting-definition checks. |
 | Guest lowering | `image.h`, `lower_batch.h`: now one immutable catalog snapshot per batch; ABI buffers already shared | Extend IDs across batches; avoid serializing consumer projections where equivalent. |
 | Native compilation and archives | Object launcher plus Clang/codegen; LLVM types and modules remain worker-local | Feed prepared inputs directly; do not confuse orchestration savings with compiler execution. |

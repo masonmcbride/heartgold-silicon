@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
-from build_trace.inventory import configure_inventory, generate, operation, profile_metrics, union
+from trace_build import inventory_configure_inventory as configure_inventory, inventory_generate as generate, inventory_operation as operation, inventory_profile_metrics as profile_metrics, union
 
 class InventoryTests(unittest.TestCase):
     def test_interval_union_clips_empty_and_overlap(self):

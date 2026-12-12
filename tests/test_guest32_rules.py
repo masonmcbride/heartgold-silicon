@@ -12,15 +12,15 @@ from fixture_state import run as fixture_run, session as fixture_session
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
-from native_data_ir import parse,raw_layout
+from native_data_ir import parse, raw_layout
 from native_image_graph import parse_manifest
-from original_layout import recover_sections,verify_recovery,verified_sections,overlay_id_constants
-from registration_scope import validate_machine_edges,scoped_spec
+from image import original_layout_recover_sections as recover_sections, original_layout_verify_recovery as verify_recovery, original_layout_verified_sections as verified_sections, original_layout_overlay_id_constants as overlay_id_constants
+from image import original_layout_validate_machine_edges as validate_machine_edges, original_layout_scoped_spec as scoped_spec
 from image import private_inline_plan
-from code_ids import allocate
-from frontend import cxx_flags
+from image import original_layout_allocate as allocate
+from image import incremental_frontend_cxx_flags as cxx_flags
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 
 def check_inline_closure():
@@ -66,7 +66,7 @@ def main():
     constants=overlay_id_constants(game,manifest_owners)
     assert '-fno-exceptions' in cxx_flags(game,'src/lobby/lobby_chat_enter_channel.o')
     assert '-fexceptions' in cxx_flags(game,'lib/MSL_C/src/msl_vector_length_error.o')
-    catalog=json.loads((ROOT/'compiler/guest32/original_data_layouts.json').read_text());checked=0
+    catalog=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['original_data_layouts'];checked=0
     for source,proof in catalog.items():
         if proof['provenance'].get('rule')!='anchored-retained-range-v1':continue
         current=raw_layout(parse(game/source,constants=constants))
@@ -160,9 +160,9 @@ def main():
     try:raw_layout(parse(out/'duplicate.s',text='.data\na:\n.byte 1\na:\n.byte 2\n'))
     except ValueError:pass
     else:raise AssertionError('duplicate label accepted')
-    spec=json.loads((ROOT/'compiler/guest32/ovy44_registers.json').read_text())
+    spec=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['ovy44_registers']
     for owner in (44, 45):
-        current = json.loads((ROOT / f'compiler/guest32/ovy{owner}_registers.json').read_text())
+        current = json.loads((ROOT / 'compiler/guest32/catalogue.json').read_text())[f'ovy{owner}_registers']
         for source, digest in current['source_hashes'].items():
             assert hashlib.sha256((game / source).read_bytes()).hexdigest() == digest, source
         for edge in current['edges']:

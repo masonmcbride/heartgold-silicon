@@ -1,0 +1,23 @@
+{
+  "archive": "upstream/pokeheartgold/files/a/0/0/7",
+  "sha256": "ad5e72e1124bc8c8ec267064f42287223c1b6d309055f5634774a8c8e4a925f4",
+  "screen_member": 2,
+  "dimensions": [
+    512,
+    256
+  ],
+  "day_assets": {
+    "general": [
+      3,
+      176
+    ],
+    "city": [
+      5,
+      182
+    ],
+    "forest": [
+      6,
+      185
+    ]
+  }
+}

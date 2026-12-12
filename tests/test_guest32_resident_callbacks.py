@@ -8,8 +8,8 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from script_callback_roots import original_script_names,original_owners
-from recovery import code_constants
+from image import original_layout_original_script_names as original_script_names, original_layout_original_owners as original_owners
+from image import recovery_code_constants as code_constants
 
 
 def verify(providers, build, llvm):

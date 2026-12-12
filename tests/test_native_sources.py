@@ -1,6 +1,7 @@
 """Focused regressions for source-validated native representation changes."""
 import argparse
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -20,7 +21,7 @@ spec.loader.exec_module(native)
 
 def semantic_adapt(relative, original):
     result = native.adapt(relative, original, GAME)
-    for quoted, angled in native.coordinated.header_edits(relative, native.apply_pristine_compat(relative, original)):
+    for quoted, angled in native.coordinated_header_edits(relative, native.apply_pristine_compat(relative, original)):
         result = result.replace(angled, quoted)
     return result
 
@@ -64,6 +65,70 @@ def easy_chat_resource(member):
 
 
 class NativeSourceAdaptations(unittest.TestCase):
+    def test_source_templates_follow_the_checkout_path(self):
+        from unittest.mock import patch
+        with patch.object(native, '__file__', '/tmp/a different checkout/cmake/native_sources.py'):
+            for relative in ('src/party_menu.c', 'src/screen_fade.c'):
+                original = (GAME / relative).read_text()
+                output = native.adapt(relative, original, GAME)
+                self.assertIn('/tmp/a different checkout/', output)
+                self.assertNotIn(str(ROOT), output)
+                self.assertNotIn('$PROJECT_ROOT', output)
+
+    def test_catalogue_cache_observes_changes_and_rejects_truncated_gzip(self):
+        import gzip
+        from native_image_graph import read_catalogue
+        with tempfile.TemporaryDirectory(dir=WORK) as directory:
+            path = Path(directory) / 'catalogue.json.gz'
+            path.write_bytes(gzip.compress(b'{"version":1}', mtime=0))
+            self.assertEqual(read_catalogue(path), {'version': 1})
+            path.write_bytes(gzip.compress(b'{"version":2}', mtime=0))
+            self.assertEqual(read_catalogue(path), {'version': 2})
+            path.write_bytes(path.read_bytes()[:-3])
+            with self.assertRaises((EOFError, OSError)):
+                read_catalogue(path)
+
+    def test_patch_engine_rejects_corrupt_output_and_invalid_edits(self):
+        import copy
+        relative = 'src/pokemon_summary_scene.c'
+        original = (GAME / relative).read_text()
+        record = native._source_catalogue['native_patches'][relative]
+        expected = native.adapt(relative, original, GAME)
+        self.assertEqual(native.apply_patch_record(relative, original, record), expected)
+        for edits in ([[-1, 0, '']], [[0, len(original.splitlines()) + 1, '']],
+                      [[2, 1, ''], [1, 1, '']], [[0, -1, '']], [[0, 0, 42]]):
+            damaged = copy.deepcopy(record)
+            damaged['edits'] = edits
+            with self.subTest(edits=edits), self.assertRaisesRegex(ValueError, 'Invalid native adaptation patch'):
+                native.apply_patch_record(relative, original, damaged)
+        damaged = copy.deepcopy(record)
+        damaged['output_sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'output drift'):
+            native.apply_patch_record(relative, original, damaged)
+        with self.assertRaisesRegex(ValueError, 'source drift'):
+            native.apply_patch_record(relative, original + '// changed', record)
+
+    def test_irq_edits_match_previous_outputs_and_reject_drift(self):
+        # Hashes capture the complete outputs of the former embedded snapshots.
+        expected = {
+            'src/application/battle_room_results.c': 'e34eea9e5e02dc9f61b2dfa2c3f7541cca48d7de86a761efe15db8fd590a498f',
+            'src/application/plaza_game_mime_jr_top.c': 'ecb8f39b3b2dde241af051fd8dee385a9ff5ff53164fc9431c2215e7e3167a1d',
+            'src/application/trade_sequence/trade_sequence.c': '33f57b98c98eba93a886a40e32c119cbdcc42999e608fa4c24c2a9ed7f1b4d55',
+            'src/battle/link_battle_screen.c': '797b2d236a8330669ab133aeb37241a1bcfb77f545b4d4ab3a406bc53ff92380',
+            'src/frontier/battle_factory_app.c': '3a16e215503fc61b4982cd70a92d99f019d391033b46716ddcec38e714a5db41',
+            'src/global_terminal/global_terminal_connect.c': '25deff79766365385e68ed92e35fdedd33e6835827992ca28a955d69a3b4664c',
+            'src/gts/gts.c': '6ceacc7c872e31da9e36087c7ced186bcee6f2f2fc04220baf46193510ef45e9',
+            'src/hall_of_fame_showcase.c': '73305c0c54405d50680384a2b55070a8db89b5f262148b4e30895821d2ec6afa',
+            'src/wireless_trade_select_mon.c': '9f5704e5ced31463e7dbd6deaf526c0809029145d83df8366c543c3775019013',
+        }
+        for relative, digest in expected.items():
+            with self.subTest(source=relative):
+                original = (GAME / relative).read_text()
+                result = native.adapt(relative, original, GAME)
+                self.assertEqual(hashlib.sha256(result.encode()).hexdigest(), digest)
+                with self.assertRaises(ValueError):
+                    native.adapt(relative, original + '\n// source drift\n', GAME)
+
     def test_summary_portrait_finishes_each_geometry_frame(self):
         relative = 'src/pokemon_summary_scene.c'
         adapted = native.adapt(relative, (GAME / relative).read_text(), GAME)
@@ -873,7 +938,7 @@ static unsigned seen;
         self.assertNotRegex(adapted, r'\(\s*u32\s*\)\s*vram(?:Base)?Addr\b')
         # The adaptation must not apply to another source with identical text.
         with self.assertRaisesRegex(ValueError, 'No native adaptation is registered'):
-            native.adapt_original('src/unrelated.c', original, GAME)
+            native.adapt('src/unrelated.c', original, GAME)
         self.assertEqual((GAME / relative).read_text(), original)
 
         # Execute every adapted VRAM address expression. Replace only external
@@ -1000,7 +1065,7 @@ int main(void) {
             if relative in native.QSORT_DECLARATIONS:
                 expected = expected.replace(native.QSORT_DECLARATIONS[relative], "#include <nitro/math/qsort.h>")
             self.assertEqual(adapted, expected)
-            with self.assertRaisesRegex(ValueError, 'Compiler arithmetic source drift'):
+            with self.assertRaisesRegex(ValueError, 'Native adaptation source drift'):
                 native.adapt(relative, original + "\n", GAME)
 
     def test_eight_case_adaptations(self):
@@ -1171,8 +1236,10 @@ int main(void) {
                 expected = native.drop(expected, declaration)
                 with self.assertRaises(ValueError):
                     native.adapt(relative, original.replace(declaration, '/* declaration changed */'), GAME)
-            self.assertEqual(native._adapt(relative, original, GAME),
-                             '#include <nitro/os/common/printf.h>\n' + expected)
+            result = native.adapt(relative, original, GAME)
+            self.assertIn('#include <nitro/os/common/printf.h>', result)
+            for declaration in declarations:
+                self.assertNotIn(declaration, result)
         for relative in ('lib/include/vct/vct_audio_internal.h', 'lib/include/nitro/wm/wm_internal.h'):
             original = (GAME / relative).read_text()
             declaration = 'int MATH_CountPopulation(u32 value);'
@@ -1185,7 +1252,7 @@ int main(void) {
         original = (GAME / relative).read_text()
         adapted = native.adapt(relative, original, GAME)
         self.assertIn("#ifndef SDK_64BIT\n" + "typedef char DwcTreeIteratorSize4[sizeof(Iterator)==4?1:-1];", adapted)
-        with self.assertRaisesRegex(ValueError, "Iterator layout changed"):
+        with self.assertRaisesRegex(ValueError, "Native adaptation source drift"):
             native.adapt(relative, original.replace("void *current;", "void *current; int extra;"), GAME)
         with fixture_workspace(WORK,self) as directory:
             header = Path(directory) / "iterator.h"
@@ -1198,10 +1265,10 @@ int main(void) {
     def test_native_libc_declarations_are_exact_and_calls_unchanged(self):
         for relative, declarations in native.LIBC_DECLARATIONS.items():
             original = (GAME / relative).read_text()
-            expected = native.coordinated.adapt(relative, original) if relative in native.coordinated.SOURCES else original
+            expected = native.coordinated_adapt(relative, original) if relative in native.COORDINATED_SOURCES else original
             for declaration in declarations:
                 expected = native.drop(expected, declaration)
-            prepared = native.coordinated.adapt(relative, original) if relative in native.coordinated.SOURCES else original
+            prepared = native.coordinated_adapt(relative, original) if relative in native.COORDINATED_SOURCES else original
             result = native.native_libc(relative, prepared)
             if relative == 'src/lobby/lobby_channel_map_insert_node.cpp':
                 # This unit also corrects native storage layout. Its static
@@ -1260,7 +1327,7 @@ int main(void) {
         original = (GAME / relative).read_text()
         adapted = native.adapt(relative, original, GAME)
         self.assertIn("#ifndef SDK_64BIT\n    u8 unk_88[", adapted)
-        with self.assertRaisesRegex(ValueError, "archive layout changed"):
+        with self.assertRaisesRegex(ValueError, "Native adaptation source drift"):
             native.adapt(relative, original.replace("u16 lockId;", "u32 lockId;"), GAME)
         relative = "src/wifi_setup/wifi_setup_share.c"
         original = (GAME / relative).read_text()

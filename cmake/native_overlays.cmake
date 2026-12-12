@@ -1,3 +1,4 @@
+set(hg_cmake_dir "${CMAKE_CURRENT_LIST_DIR}")
 # Explicitly selected local-fork integration; preserve original image membership.
 enable_language(ASM)
 # The same declared-output generator handles static and overlay data members.
@@ -5,7 +6,7 @@ include("${PROJECT_BINARY_DIR}/native-graph/main-data.cmake")
 target_sources(heartgold_main PRIVATE ${hg_main_data_sources})
 find_program(HG_NATIVE_OTOOL NAMES otool REQUIRED)
 set(HEARTGOLD_NATIVE_EXTRA_OVERLAYS "" CACHE STRING "Explicit additional original overlay names")
-set(hg_overlay_manifest "${CMAKE_CURRENT_LIST_DIR}/native_overlay_manifest.py")
+set(hg_overlay_manifest "${hg_cmake_dir}/native_image_graph.py")
 set(overlay_link_dir "${PROJECT_BINARY_DIR}/native-overlays")
 set(hg_overlay_select --supported --select OVY_36 --select intro_title --select OVY_62 --select ds_protect --select OVY_39 --select OVY_40 --select OVY_41)
 target_sources(heartgold_main PRIVATE "${PROJECT_SOURCE_DIR}/hardware_drivers/graphics/nsbta_callback.c")
@@ -13,11 +14,11 @@ foreach(name IN LISTS HEARTGOLD_NATIVE_EXTRA_OVERLAYS)
     list(APPEND hg_overlay_select --select "${name}")
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${hg_overlay_manifest}" "${CMAKE_CURRENT_LIST_DIR}/native_assembly_data.py"
-    "${CMAKE_CURRENT_LIST_DIR}/native_image_graph.py" "${CMAKE_CURRENT_LIST_DIR}/native_data_ir.py"
-    "${CMAKE_CURRENT_LIST_DIR}/native_abi.py"
-    "${CMAKE_CURRENT_LIST_DIR}/native_data_layouts.py" "${PROJECT_SOURCE_DIR}/cmake/data/native_data_layouts.json"
-    "${PROJECT_SOURCE_DIR}/cmake/data/native_image_policy.json")
+    "${hg_overlay_manifest}" "${hg_cmake_dir}/native_data_ir.py"
+    "${hg_cmake_dir}/native_image_graph.py" "${hg_cmake_dir}/native_data_ir.py"
+    "${hg_cmake_dir}/native_data_ir.py"
+    "${hg_cmake_dir}/native_data_ir.py" "${hg_cmake_dir}/data/catalogue.json.gz"
+    "${hg_cmake_dir}/data/catalogue.json.gz")
 # Original provider closure: GTS (OVY_70) and Nintendo WFC (OVY_72).
 # Verified original WFC data conversion and provider closure.
 list(APPEND hg_overlay_select --select OVY_72)
@@ -25,7 +26,7 @@ list(APPEND hg_overlay_select --select OVY_72)
 list(APPEND hg_overlay_select --select OVY_38)
 # Original GTS provider; gts_data.o validated with 119 relocations.
 list(APPEND hg_overlay_select --select OVY_70)
-execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${hg_overlay_manifest}"
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${hg_overlay_manifest}" --task native_overlay_manifest
     --model "${PROJECT_BINARY_DIR}/native-graph/images.json"
     --game "${game_source}" --adapted-dir "${native_root}" --out "${overlay_link_dir}" ${hg_overlay_select}
     COMMAND_ERROR_IS_FATAL ANY)
@@ -132,8 +133,8 @@ add_library(hg_dwc_main STATIC
 set(hg_dwc_status_strings "${PROJECT_BINARY_DIR}/native-overlays/dwc_status_strings.S")
 native_generate(native "${game_source}/lib/NitroDWC/asm/dwc_lib_data.s"
     "${hg_dwc_status_strings}"
-    "${CMAKE_CURRENT_LIST_DIR}/native_data_ir.py"
-    "${CMAKE_CURRENT_LIST_DIR}/native_assembly_data.py")
+    "${hg_cmake_dir}/native_data_ir.py"
+    "${hg_cmake_dir}/native_data_ir.py")
 target_sources(hg_dwc_main PRIVATE "${hg_dwc_status_strings}")
 # Original OVY_0 server-time storage: 4 + 8 + 8 bytes.
 # One contiguous record; the labels are aliases into that record.
@@ -218,16 +219,16 @@ set(hg_dwc_download_outputs
 add_custom_command(
     OUTPUT ${hg_dwc_download_outputs}
     COMMAND "${Python3_EXECUTABLE}" -B
-        "${CMAKE_CURRENT_LIST_DIR}/native_dwc_download_data.py"
+        "${hg_cmake_dir}/native_data_ir.py" --task native_dwc_download_data
         --game "${game_source}"
         --out "${hg_dwc_download_dir}"
     DEPENDS
         "${game_source}/lib/NitroDWC/asm/dwc_lib_data.s"
         "${game_source}/lib/NitroDWC/asm/dwc_lib_rodata.s"
         "${game_source}/lib/NitroDWC/src/net_common.c"
-        "${CMAKE_CURRENT_LIST_DIR}/native_dwc_download_data.py"
-        "${CMAKE_CURRENT_LIST_DIR}/native_dwc_remaining_bss.py"
-        "${CMAKE_CURRENT_LIST_DIR}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
     VERBATIM)
 target_sources(hg_dwc_main PRIVATE ${hg_dwc_download_outputs})
 
@@ -265,7 +266,56 @@ add_dependencies(hg_ovy0_wifi_code heartgold_overlay_native_sources heartgold_na
 
 
 # HG_CANONICAL_MAIN_PROVIDER_CLOSURE_V1
-include("${CMAKE_CURRENT_LIST_DIR}/native_wireless.cmake")
+# native_wireless.cmake
+# Canonical source-owned WM/WVR/DWC libraries.
+set(_hg_wireless_sources
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless")
+set(_hg_wireless_output
+    "${PROJECT_BINARY_DIR}/wireless-shadow")
+
+function(_hg_wireless_library name)
+    add_library(${name} STATIC EXCLUDE_FROM_ALL ${ARGN})
+    set_target_properties(${name} PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${_hg_wireless_output}")
+    target_compile_definitions(${name} PRIVATE
+        "$<TARGET_PROPERTY:heartgold_main,COMPILE_DEFINITIONS>")
+    target_include_directories(${name} PRIVATE
+        "$<TARGET_PROPERTY:heartgold_main,INCLUDE_DIRECTORIES>")
+    target_compile_options(${name} PRIVATE
+        "$<$<COMPILE_LANGUAGE:C,CXX>:$<TARGET_PROPERTY:heartgold_main,COMPILE_OPTIONS>>")
+    target_link_libraries(${name} PRIVATE nitro_config)
+    add_dependencies(${name} heartgold_native_headers fx_constants)
+    if(TARGET heartgold_overlay_native_sources)
+        add_dependencies(${name} heartgold_overlay_native_sources)
+    endif()
+endfunction()
+
+
+_hg_wireless_library(heartgold_wm_core_native_original
+    "${ntr_source}/libraries/wm/src/wm_core_compat.c")
+
+_hg_wireless_library(heartgold_wm_native_candidates
+    "${game_source}/lib/NitroSDK/src/wm_requests.c"
+    "${game_source}/lib/NitroSDK/src/wm_settings.c")
+
+_hg_wireless_library(heartgold_wvr_original
+    "${_hg_wireless_sources}/wvr_native_adapted.c"
+    "${_hg_wireless_sources}/wvr_native_state.c")
+
+_hg_wireless_library(heartgold_wm_original_work_storage
+    "${_hg_wireless_sources}/wm_native_work_storage.c")
+
+_hg_wireless_library(heartgold_wm_original_scalar_storage
+    "${_hg_wireless_sources}/wm_original_scalar_storage.c")
+
+_hg_wireless_library(heartgold_dwc_original_typed_storage
+    "${_hg_wireless_sources}/dwc_original_typed_storage.c")
+
+# Preserve the original tentative-definition/common-symbol linkage.
+target_compile_options(heartgold_dwc_original_typed_storage
+    PRIVATE -fcommon)
+
+
 
 get_target_property(overlay_sdk_targets nitro_sdk INTERFACE_LINK_LIBRARIES)
 set(overlay_main_targets heartgold_main heartgold_runtime heartgold_sound_storage native_host hg_dwc_main ${overlay_sdk_targets})
@@ -336,7 +386,7 @@ if(NOT CMAKE_GENERATOR MATCHES "^Ninja")
     list(APPEND hg_contract_touch ${hg_contract_artifacts})
 endif()
 add_custom_command(${hg_contract_outputs}
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_overlay_link.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_cmake_dir}/native_overlay_link.py"
         --nm "${CMAKE_NM}" --lowerer $<TARGET_FILE:guest32-lower> --image-graph "${PROJECT_BINARY_DIR}/native-graph/images.json" ${overlay_link_args}
         --resident-owner "$<TARGET_FILE:hg_dwc_main>=OVY_0"
         --resident-root _DWC_GetMyAID --resident-root _DWC_ProcessFriendsMatch
@@ -346,8 +396,8 @@ add_custom_command(${hg_contract_outputs}
     COMMAND "${CMAKE_COMMAND}" -E touch ${hg_contract_touch}
     DEPENDS guest32-lower ${overlay_link_dependencies} hg_ovy0_wifi_code $<TARGET_OBJECTS:hg_ovy0_wifi_code>
         hg_dwc_status_code $<TARGET_OBJECTS:hg_dwc_status_code>
-        "${CMAKE_CURRENT_LIST_DIR}/native_overlay_link.py"
-        "${CMAKE_CURRENT_LIST_DIR}/native_provider_registry.py" "${PROJECT_BINARY_DIR}/native-graph/images.json"
+        "${hg_cmake_dir}/native_overlay_link.py"
+        "${hg_cmake_dir}/native_overlay_link.py" "${PROJECT_BINARY_DIR}/native-graph/images.json"
     COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(heartgold_overlay_link_contract DEPENDS "${overlay_link_stamp}")
 
@@ -474,7 +524,7 @@ set(hg_dwc_status_consumer_ids 12 39 45 73 75)
 # Never link these guest entries under the native partial-provider identities.
 if(TARGET heartgold_guest32_provider_closure)
     add_custom_target(heartgold_guest32_network_admission
-        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/guest32_admission.py"
+        COMMAND "${Python3_EXECUTABLE}" -B "${hg_cmake_dir}/guest32_closure.py" --task guest32_admission
             --build "${PROJECT_BINARY_DIR}" --closure "${guest32_provider_dir}"
             --out "${overlay_link_dir}/guest32-admission"
             --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>
@@ -482,20 +532,17 @@ if(TARGET heartgold_guest32_provider_closure)
             "${overlay_link_dir}/guest32-admission/libheartgold_image_0.dylib"
             "${overlay_link_dir}/guest32-admission/libheartgold_image_38.dylib"
         DEPENDS heartgold_guest32_provider_closure heartgold_overlay_link_contract
-            "${CMAKE_CURRENT_LIST_DIR}/guest32_admission.py"
+            "${hg_cmake_dir}/guest32_closure.py"
         VERBATIM)
     heartgold_test_fixture(guest32_network_admission heartgold_guest32_provider_closure)
-    add_test(NAME guest32_dwc_rule_integration COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/test_guest32_dwc_rules.py" --build "${PROJECT_BINARY_DIR}"
+    hg_python_test(guest32_dwc_rule_integration test_guest32_dwc_rules.py --build "${PROJECT_BINARY_DIR}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
     set_tests_properties(guest32_dwc_rule_integration PROPERTIES FIXTURES_REQUIRED guest32_network_admission)
-    add_test(NAME guest32_network_admission_rejection COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/test_guest32_admission.py" --build "${PROJECT_BINARY_DIR}"
+    hg_python_test(guest32_network_admission_rejection test_guest32_admission.py --build "${PROJECT_BINARY_DIR}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
     set_tests_properties(guest32_network_admission_rejection PROPERTIES
         FIXTURES_REQUIRED guest32_network_admission)
-    add_test(NAME guest32_general_rules COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/test_guest32_rules.py" --build "${PROJECT_BINARY_DIR}"
+    hg_python_test(guest32_general_rules test_guest32_rules.py --build "${PROJECT_BINARY_DIR}"
         --llvm-bin "${guest32_tools}" --lowerer $<TARGET_FILE:guest32-lower>)
 endif()
 
@@ -598,13 +645,13 @@ foreach(id IN LISTS hg_selected_overlay_ids)
     list(APPEND hg_native_binding_dependencies heartgold_image_${id} "$<TARGET_FILE:heartgold_image_${id}>")
 endforeach()
 add_custom_command(OUTPUT "${overlay_link_dir}/bindings.inc" "${overlay_link_dir}/bindings.json"
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_overlay_bindings.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_cmake_dir}/native_overlay_link.py" --task native_overlay_bindings
         --contracts "${overlay_contracts}" ${hg_native_binding_args}
         --output "${overlay_link_dir}/bindings.inc" --report "${overlay_link_dir}/bindings.json"
     COMMAND "${CMAKE_COMMAND}" -E touch_nocreate "${overlay_link_dir}/bindings.inc"
     DEPENDS ${hg_native_binding_dependencies} "${overlay_contracts}"
-        "${CMAKE_CURRENT_LIST_DIR}/native_overlay_bindings.py"
-        "${CMAKE_CURRENT_LIST_DIR}/native_overlay_preflight.py"
+        "${hg_cmake_dir}/native_overlay_link.py"
+        "${hg_cmake_dir}/native_overlay_link.py"
     VERBATIM)
 add_custom_target(heartgold_overlay_bindings DEPENDS "${overlay_link_dir}/bindings.inc")
 add_dependencies(heartgold heartgold_overlay_bindings)
@@ -626,9 +673,9 @@ endif()
 
 target_link_options(heartgold PRIVATE "LINKER:-export_dynamic" "LINKER:-exported_symbols_list,${overlay_exports}")
 set_property(TARGET heartgold APPEND PROPERTY LINK_DEPENDS
-    "${CMAKE_CURRENT_LIST_DIR}/native_dynamic_closure.py")
+    "${hg_cmake_dir}/native_overlay_link.py")
 add_custom_command(TARGET heartgold POST_BUILD
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_dynamic_closure.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_cmake_dir}/native_overlay_link.py" --task native_dynamic_closure
         "$<TARGET_FILE:heartgold>" --report "${overlay_link_dir}/dynamic-closure.json"
     BYPRODUCTS "${overlay_link_dir}/dynamic-closure.json"
     VERBATIM)
@@ -650,29 +697,232 @@ target_compile_definitions(heartgold PRIVATE HG_NATIVE_OVERLAYS)
 target_include_directories(heartgold PRIVATE "${overlay_link_dir}")
 add_test(NAME native_overlay_manifest COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
     -s "${PROJECT_SOURCE_DIR}/tests" -p "test_native_overlay_manifest.py")
-add_test(NAME native_dynamic_closure COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_dynamic_closure.py")
+hg_python_test(native_dynamic_closure test_native_dynamic_closure.py)
 
 add_custom_target(heartgold_native_images DEPENDS ${hg_native_image_targets} heartgold_overlay_bindings)
-include("${CMAKE_CURRENT_LIST_DIR}/dwc_native_data.cmake")
+# dwc_native_data.cmake
+# Source-owned storage regions; OVY_0 is never relabeled resident to link.
+enable_language(ASM)
+set(hg_dwc_data_dir "${PROJECT_BINARY_DIR}/dwc-native")
+set(hg_dwc_data_driver "${hg_cmake_dir}/native_data_ir.py")
+set(hg_dwc_data_contract "${hg_cmake_dir}/data/catalogue.json.gz")
+set(hg_dwc_bulk_manifest "${hg_cmake_dir}/data/catalogue.json.gz")
+set(hg_dwc_frontier_manifest "${hg_cmake_dir}/data/catalogue.json.gz")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_frontier_manifest}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_bulk_manifest}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_dwc_data_contract}")
+string(JSON hg_dwc_data_inputs_json GET "${hg_source_catalogue_json}" dwc_native_inputs)
+string(JSON hg_dwc_data_count LENGTH "${hg_dwc_data_inputs_json}")
+math(EXPR hg_dwc_data_last "${hg_dwc_data_count}-1")
+set(hg_dwc_data_inputs)
+foreach(i RANGE 0 ${hg_dwc_data_last})
+    string(JSON relative MEMBER "${hg_dwc_data_inputs_json}" ${i})
+    list(APPEND hg_dwc_data_inputs "${game_source}/${relative}")
+endforeach()
+add_custom_command(OUTPUT "${hg_dwc_data_dir}/abi.c"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+        --game "${game_source}" --out "${hg_dwc_data_dir}"
+    DEPENDS "${hg_dwc_data_driver}" "${hg_dwc_data_contract}" ${hg_dwc_data_inputs}
+        "${hg_cmake_dir}/native_sources.py"
+    VERBATIM)
+add_library(heartgold_dwc_data_abi OBJECT "${hg_dwc_data_dir}/abi.c")
+target_compile_definitions(heartgold_dwc_data_abi PRIVATE "$<TARGET_PROPERTY:heartgold_main,COMPILE_DEFINITIONS>")
+target_include_directories(heartgold_dwc_data_abi PRIVATE "$<TARGET_PROPERTY:heartgold_main,INCLUDE_DIRECTORIES>")
+target_compile_options(heartgold_dwc_data_abi PRIVATE "$<TARGET_PROPERTY:heartgold_main,COMPILE_OPTIONS>")
+target_link_libraries(heartgold_dwc_data_abi PRIVATE nitro_config)
+add_dependencies(heartgold_dwc_data_abi heartgold_native_headers fx_constants)
+add_custom_command(OUTPUT "${hg_dwc_data_dir}/main.S" "${hg_dwc_data_dir}/OVY_0.S"
+        "${hg_dwc_data_dir}/OVY_0_qr.S" "${hg_dwc_data_dir}/OVY_0_bulk.S"
+        "${hg_dwc_data_dir}/OVY_0_frontier.S"
+        "${hg_dwc_data_dir}/manifest.json"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+        --game "${game_source}" --out "${hg_dwc_data_dir}"
+        --abi-object "$<TARGET_OBJECTS:heartgold_dwc_data_abi>"
+    DEPENDS heartgold_dwc_data_abi $<TARGET_OBJECTS:heartgold_dwc_data_abi>
+        "${hg_dwc_bulk_manifest}" "${hg_dwc_frontier_manifest}"
+        "${hg_dwc_data_driver}" "${hg_dwc_data_contract}" ${hg_dwc_data_inputs}
+        "${hg_cmake_dir}/native_data_ir.py" "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py" "${hg_cmake_dir}/native_data_ir.py"
+        "${game_source}/main.lsf"
+    VERBATIM)
+add_custom_target(heartgold_dwc_data_sources DEPENDS
+    "${hg_dwc_data_dir}/main.S" "${hg_dwc_data_dir}/OVY_0.S"
+    "${hg_dwc_data_dir}/OVY_0_qr.S" "${hg_dwc_data_dir}/OVY_0_bulk.S"
+    "${hg_dwc_data_dir}/OVY_0_frontier.S" "${hg_dwc_data_dir}/manifest.json")
+foreach(owner main OVY_0)
+    add_library(heartgold_dwc_data_${owner} OBJECT "${hg_dwc_data_dir}/${owner}.S")
+    add_dependencies(heartgold_dwc_data_${owner} heartgold_dwc_data_sources)
+    add_custom_command(OUTPUT "${hg_dwc_data_dir}/${owner}-validated.json"
+        COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+            --game "${game_source}" --out "${hg_dwc_data_dir}"
+            --abi-object "$<TARGET_OBJECTS:heartgold_dwc_data_abi>"
+            --validate "$<TARGET_OBJECTS:heartgold_dwc_data_${owner}>" --owner ${owner}
+        DEPENDS heartgold_dwc_data_${owner} $<TARGET_OBJECTS:heartgold_dwc_data_${owner}>
+            $<TARGET_OBJECTS:heartgold_dwc_data_abi> "${hg_dwc_data_dir}/manifest.json"
+            "${hg_dwc_data_driver}" "${hg_cmake_dir}/native_data_ir.py"
+            "${hg_cmake_dir}/native_data_ir.py" "${hg_cmake_dir}/native_data_ir.py"
+        VERBATIM)
+    add_custom_target(heartgold_dwc_data_${owner}_verified DEPENDS "${hg_dwc_data_dir}/${owner}-validated.json")
+endforeach()
 
-add_test(NAME native_overlay_bindings COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_overlay_bindings.py"
+# Exactly three original OVY_0 QR storage providers.
+# The full OVY_0 storage object is deliberately NOT attached.
+add_library(heartgold_dwc_data_OVY_0_qr OBJECT
+    "${hg_dwc_data_dir}/OVY_0_qr.S")
+add_dependencies(heartgold_dwc_data_OVY_0_qr heartgold_dwc_data_sources)
+set_property(TARGET heartgold_dwc_data_OVY_0_qr
+    PROPERTY HG_ORIGINAL_OWNER OVY_0)
+
+add_custom_command(
+    OUTPUT "${hg_dwc_data_dir}/OVY_0_qr-validated.json"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+        --game "${game_source}" --out "${hg_dwc_data_dir}"
+        --abi-object "$<TARGET_OBJECTS:heartgold_dwc_data_abi>"
+        --validate "$<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_qr>"
+        --owner OVY_0_qr
+    DEPENDS heartgold_dwc_data_OVY_0_qr
+        $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_qr>
+        $<TARGET_OBJECTS:heartgold_dwc_data_abi>
+        "${hg_dwc_data_dir}/manifest.json"
+        "${hg_dwc_data_driver}"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+    VERBATIM)
+
+add_custom_target(heartgold_dwc_data_OVY_0_qr_verified
+    DEPENDS "${hg_dwc_data_dir}/OVY_0_qr-validated.json")
+
+# hg_dwc_main is the existing native provider archive for OVY_0.
+# Only the three QR records enter this archive.
+target_sources(hg_dwc_main PRIVATE
+    $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_qr>)
+add_dependencies(hg_dwc_main heartgold_dwc_data_OVY_0_qr_verified)
+
+
+# Source-owned OVY_0 data providers selected by a reviewed manifest.
+# No complete OVY_0 object, duplicate QR storage, or owner reassignment.
+add_library(heartgold_dwc_data_OVY_0_bulk OBJECT
+    "${hg_dwc_data_dir}/OVY_0_bulk.S")
+add_dependencies(heartgold_dwc_data_OVY_0_bulk heartgold_dwc_data_sources)
+set_property(TARGET heartgold_dwc_data_OVY_0_bulk
+    PROPERTY HG_ORIGINAL_OWNER OVY_0)
+
+add_custom_command(
+    OUTPUT "${hg_dwc_data_dir}/OVY_0_bulk-validated.json"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+        --game "${game_source}" --out "${hg_dwc_data_dir}"
+        --abi-object "$<TARGET_OBJECTS:heartgold_dwc_data_abi>"
+        --validate "$<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_bulk>"
+        --owner OVY_0_bulk
+    DEPENDS heartgold_dwc_data_OVY_0_bulk
+        $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_bulk>
+        $<TARGET_OBJECTS:heartgold_dwc_data_abi>
+        "${hg_dwc_data_dir}/manifest.json"
+        "${hg_dwc_bulk_manifest}"
+        "${hg_dwc_data_driver}"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+    VERBATIM)
+
+add_custom_target(heartgold_dwc_data_OVY_0_bulk_verified
+    DEPENDS "${hg_dwc_data_dir}/OVY_0_bulk-validated.json")
+
+target_sources(hg_dwc_main PRIVATE
+    $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_bulk>)
+add_dependencies(hg_dwc_main
+    heartgold_dwc_data_OVY_0_bulk_verified)
+
+
+# Independent, source-owned OVY_0 frontier storage.
+add_library(heartgold_dwc_data_OVY_0_frontier OBJECT
+    "${hg_dwc_data_dir}/OVY_0_frontier.S")
+add_dependencies(heartgold_dwc_data_OVY_0_frontier heartgold_dwc_data_sources)
+set_property(TARGET heartgold_dwc_data_OVY_0_frontier
+    PROPERTY HG_ORIGINAL_OWNER OVY_0)
+
+add_custom_command(
+    OUTPUT "${hg_dwc_data_dir}/OVY_0_frontier-validated.json"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_dwc_data_driver}" --task dwc_native_data
+        --game "${game_source}" --out "${hg_dwc_data_dir}"
+        --abi-object "$<TARGET_OBJECTS:heartgold_dwc_data_abi>"
+        --validate "$<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_frontier>"
+        --owner OVY_0_frontier
+    DEPENDS heartgold_dwc_data_OVY_0_frontier
+        $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_frontier>
+        $<TARGET_OBJECTS:heartgold_dwc_data_abi>
+        "${hg_dwc_data_dir}/manifest.json"
+        "${hg_dwc_frontier_manifest}"
+        "${hg_dwc_data_driver}"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+    VERBATIM)
+
+add_custom_target(heartgold_dwc_data_OVY_0_frontier_verified
+    DEPENDS "${hg_dwc_data_dir}/OVY_0_frontier-validated.json")
+
+target_sources(hg_dwc_main PRIVATE
+    $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_frontier>)
+add_dependencies(hg_dwc_main
+    heartgold_dwc_data_OVY_0_frontier_verified)
+
+# BEGIN REVIEWED OVY_0 MATCH KEY STORAGE
+# Original OVY_0 BSS aggregate, widened under explicit native ABI assertions.
+# Keep outside hg_dwc_main's original-C semantic-slot census.
+add_library(heartgold_dwc_data_OVY_0_match_keys OBJECT
+    "${PROJECT_SOURCE_DIR}/hardware_drivers/wireless/dwc_match_keys.c")
+set_property(TARGET heartgold_dwc_data_OVY_0_match_keys
+    PROPERTY HG_ORIGINAL_OWNER OVY_0)
+target_include_directories(heartgold_dwc_data_OVY_0_match_keys PRIVATE
+    "$<TARGET_PROPERTY:heartgold_main,INCLUDE_DIRECTORIES>")
+target_compile_definitions(heartgold_dwc_data_OVY_0_match_keys PRIVATE
+    "$<TARGET_PROPERTY:heartgold_main,COMPILE_DEFINITIONS>")
+target_compile_options(heartgold_dwc_data_OVY_0_match_keys PRIVATE
+    "$<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:heartgold_main,COMPILE_OPTIONS>>")
+target_link_libraries(heartgold_dwc_data_OVY_0_match_keys PRIVATE nitro_config)
+add_dependencies(heartgold_dwc_data_OVY_0_match_keys
+    heartgold_native_headers fx_constants)
+
+target_sources(hg_dwc_main PRIVATE
+    $<TARGET_OBJECTS:heartgold_dwc_data_OVY_0_match_keys>)
+add_dependencies(hg_dwc_main
+    heartgold_dwc_data_OVY_0_match_keys)
+# END REVIEWED OVY_0 MATCH KEY STORAGE
+
+target_sources(heartgold_main PRIVATE $<TARGET_OBJECTS:heartgold_dwc_data_main>)
+add_dependencies(heartgold_main heartgold_dwc_data_main_verified)
+# The current OVY_0 image is incomplete. In addition, the original AC socket
+# template is copied with an ARM32 byte count across an untyped adjacent record.
+# These are execution admission blockers, not conditions a data-only object
+# validator can waive. Do not attach this object merely if an image target later
+# appears: the remaining consumer ABI and duplicate-provider checks must pass.
+set_property(TARGET heartgold_dwc_data_OVY_0 PROPERTY HG_ORIGINAL_OWNER OVY_0)
+set_property(TARGET heartgold_dwc_data_main PROPERTY HG_ORIGINAL_OWNER main)
+add_custom_target(heartgold_dwc_native_data DEPENDS
+    heartgold_dwc_data_main_verified heartgold_dwc_data_OVY_0_verified
+    heartgold_dwc_data_OVY_0_qr_verified
+    heartgold_dwc_data_OVY_0_bulk_verified
+    heartgold_dwc_data_OVY_0_frontier_verified)
+hg_python_test(dwc_typed_data test_dwc_typed_data.py --build "${PROJECT_BINARY_DIR}"
+    --game "${game_source}" --compiler "${CMAKE_C_COMPILER}")
+heartgold_test_fixture(dwc_typed_data_ready heartgold_dwc_native_data heartgold_main
+    hg_dwc_main hg_dwc_status_code)
+set_tests_properties(dwc_typed_data PROPERTIES FIXTURES_REQUIRED dwc_typed_data_ready)
+
+
+hg_python_test(native_overlay_bindings test_overlay_bindings.py
     --build "${PROJECT_BINARY_DIR}" --sdk "${ntr_source}" --compiler "${CMAKE_C_COMPILER}")
-add_test(NAME native_overlay_incremental COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_overlay_incremental.py" --build "${PROJECT_BINARY_DIR}"
+hg_python_test(native_overlay_incremental test_overlay_incremental.py --build "${PROJECT_BINARY_DIR}"
     --generator "${CMAKE_GENERATOR}")
-add_test(NAME native_field_effect_abi COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_field_effect_abi.py" --build "${PROJECT_BINARY_DIR}")
+hg_python_test(native_field_effect_abi test_field_effect_abi.py --build "${PROJECT_BINARY_DIR}")
 add_test(NAME native_overlay_data COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
     -s "${PROJECT_SOURCE_DIR}/tests" -p "test_native_assembly*.py")
 
-add_test(NAME native_dsprot_nsbta COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_dsprot_nsbta.py" --build "${PROJECT_BINARY_DIR}")
-add_test(NAME native_nnsys_data COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_nnsys_native_data.py" --build "${PROJECT_BINARY_DIR}")
-add_test(NAME native_sprite_registration COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_sprite_registration.py" --build "${PROJECT_BINARY_DIR}")
+hg_python_test(native_dsprot_nsbta test_dsprot_nsbta.py --build "${PROJECT_BINARY_DIR}")
+hg_python_test(native_nnsys_data test_nnsys_native_data.py --build "${PROJECT_BINARY_DIR}")
+hg_python_test(native_sprite_registration test_sprite_registration.py --build "${PROJECT_BINARY_DIR}")
 
 # OVY_39 private runtime views are checked against their actual source, not
 # duplicated host declarations. Link only the real data member and SDK services.
@@ -692,68 +942,53 @@ target_compile_options(test_global_terminal_layout PRIVATE
     "$<$<COMPILE_LANGUAGE:C>:-UNDEBUG;-fsanitize=address,undefined;-fno-sanitize-recover=all>")
 target_link_options(test_global_terminal_layout PRIVATE -fsanitize=address,undefined -Wl,-dead_strip)
 add_test(NAME global_terminal_native_layout COMMAND test_global_terminal_layout)
-add_test(NAME global_terminal_native_data COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_global_terminal_native.py" --build "${PROJECT_BINARY_DIR}")
-add_test(NAME global_terminal_native_images COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_global_terminal_native.py" --build "${PROJECT_BINARY_DIR}" --images)
+hg_python_test(global_terminal_native_data test_global_terminal_native.py --build "${PROJECT_BINARY_DIR}")
+hg_python_test(global_terminal_native_images test_global_terminal_native.py --build "${PROJECT_BINARY_DIR}" --images)
 set_tests_properties(global_terminal_native_images PROPERTIES TIMEOUT 120)
 
-add_test(NAME global_terminal_native_image40 COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_global_terminal_native.py" --build "${PROJECT_BINARY_DIR}" --image 40)
+hg_python_test(global_terminal_native_image40 test_global_terminal_native.py --build "${PROJECT_BINARY_DIR}" --image 40)
 heartgold_test_fixture(global_terminal_images heartgold_image_39 heartgold_image_40)
 set_tests_properties(global_terminal_native_images global_terminal_native_image40 PROPERTIES
     FIXTURES_REQUIRED global_terminal_images)
 set_tests_properties(global_terminal_native_layout PROPERTIES TIMEOUT 15)
 
 add_custom_target(heartgold_image_report
-    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_LIST_DIR}/native_graph_report.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_cmake_dir}/native_image_graph.py" --task native_graph_report
         --game "${game_source}" --build "${PROJECT_BINARY_DIR}"
         --out "${PROJECT_BINARY_DIR}/native-graph/report" --nm "${CMAKE_NM}"
     COMMENT "Inspect current native artifacts across the entire original image graph"
     VERBATIM)
-add_test(NAME native_data_ir COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_data_ir.py")
-add_test(NAME native_image_graph COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_image_graph.py")
+hg_python_test(native_data_ir test_native_data_ir.py)
+hg_python_test(native_image_graph test_native_image_graph.py)
 set_tests_properties(native_data_ir native_image_graph PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
 
-add_test(NAME native_provider_registry COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_provider_registry.py"
+hg_python_test(native_provider_registry test_native_provider_registry.py
     --build "${PROJECT_BINARY_DIR}" --lowerer $<TARGET_FILE:guest32-lower>)
 
-add_test(NAME native_link_evidence COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_link_evidence.py")
-add_test(NAME shared_provider_native COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_shared_provider_native.py")
+hg_python_test(native_link_evidence test_native_link_evidence.py)
+hg_python_test(shared_provider_native test_shared_provider_native.py)
 set_tests_properties(shared_provider_native PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME dwc_common_native COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_dwc_common_native.py")
+hg_python_test(dwc_common_native test_dwc_common_native.py)
 set_tests_properties(dwc_common_native PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME dwc_ac_contract COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_dwc_ac_contract.py")
+hg_python_test(dwc_ac_contract test_dwc_ac_contract.py)
 set_tests_properties(dwc_ac_contract PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME dwc_native_extents COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_dwc_native_extents.py")
+hg_python_test(dwc_native_extents test_dwc_native_extents.py)
 set_tests_properties(dwc_native_extents PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME native_abi COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_abi.py")
+hg_python_test(native_abi test_native_abi.py)
 set_tests_properties(native_abi PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME dwc_backup_native COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_dwc_backup_native.py")
+hg_python_test(dwc_backup_native test_dwc_backup_native.py)
 set_tests_properties(dwc_backup_native PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME spin_trade_native_data COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_spin_trade_data.py")
+hg_python_test(spin_trade_native_data test_spin_trade_data.py)
 set_tests_properties(spin_trade_native_data PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
-add_test(NAME native_follow_data COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_follow_data.py")
+hg_python_test(native_follow_data test_native_follow_data.py)
 set_tests_properties(native_overlay_manifest native_overlay_data native_link_evidence native_follow_data
     PROPERTIES ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
 
@@ -822,3 +1057,109 @@ target_include_directories(heartgold PRIVATE
 
 set_tests_properties(native_dynamic_closure native_provider_registry PROPERTIES
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}")
+
+
+# native_nnsys_tables.cmake
+# Original NitroSystem data: single producer and runtime owner.
+include_guard(GLOBAL)
+
+# Original producer + texture-matrix closure; no gecom transport or renderer.
+set(g3_probe_tables "${PROJECT_BINARY_DIR}/g3-probe/nnsys_tables.c")
+native_generate(g3-probe-tables "${game_source}/lib/asm/nnsys_data.s" "${g3_probe_tables}")
+add_custom_target(heartgold_g3_probe_tables DEPENDS "${g3_probe_tables}")
+
+if(TARGET heartgold_runtime)
+    # Reuse one deterministic native output for this original assembly input.
+    # Its original main-owned callback globals also serve native overlay imports.
+    add_dependencies(heartgold_runtime heartgold_g3_probe_tables)
+    target_sources(heartgold_runtime PRIVATE "${g3_probe_tables}")
+    target_compile_definitions(heartgold_runtime PRIVATE HG_NATIVE_NNSYS_DATA)
+    target_include_directories(heartgold_runtime PRIVATE "${PROJECT_BINARY_DIR}/native/lib/include")
+    target_compile_options(heartgold_runtime PRIVATE "-idirafter${game_source}/lib/include")
+endif()
+
+
+# semantic_slots.cmake
+# Whole-production native IR constraints. Guest32 keeps its original DS layout.
+set(hg_slot_dir "${PROJECT_BINARY_DIR}/semantic-slots")
+set(hg_slot_driver "${PROJECT_SOURCE_DIR}/compiler/guest32/closure.py")
+set(hg_slot_targets heartgold_main hg_dwc_status_code hg_dwc_main hg_ovy0_wifi_code)
+foreach(id IN LISTS hg_selected_overlay_ids)
+    list(APPEND hg_slot_targets "${hg_overlay_${id}_archive}")
+endforeach()
+list(REMOVE_DUPLICATES hg_slot_targets)
+set(hg_slot_outputs)
+set(hg_slot_members)
+set(hg_slot_sources)
+set(hg_slot_approvals)
+foreach(target IN LISTS hg_slot_targets)
+    get_target_property(sources ${target} SOURCES)
+    foreach(source IN LISTS sources)
+        if(source MATCHES "\\.(c|cpp|cc)$")
+            get_filename_component(source_abs "${source}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
+            list(APPEND hg_slot_sources "${source_abs}")
+            string(SHA256 member "${target}|${source_abs}")
+            list(APPEND hg_slot_approvals "${hg_slot_dir}/members/${member}/codegen.json")
+            list(APPEND hg_slot_members "${hg_slot_dir}/members/${member}")
+        endif()
+    endforeach()
+endforeach()
+# promoted.ll is conditional on the analysis selecting a transformation. Its
+# consumers track it through their per-object approvals and compiler depfiles.
+# Declaring it for unchanged modules makes every subsequent Ninja run dirty.
+foreach(file original.bc original.d receipt.json frontend.log frontend-time-trace.json)
+    set(paths ${hg_slot_members})
+    list(TRANSFORM paths APPEND "/${file}")
+    list(APPEND hg_slot_outputs ${paths})
+endforeach()
+list(REMOVE_DUPLICATES hg_slot_approvals)
+list(REMOVE_DUPLICATES hg_slot_sources)
+add_custom_command(OUTPUT "${hg_slot_dir}/complete.stamp"
+    BYPRODUCTS "${hg_slot_dir}/plan.json" "${hg_slot_dir}/registry.json"
+        "${hg_slot_dir}/profile.json"
+        "${hg_slot_dir}/frontend-batch-profile.json"
+        "${hg_slot_dir}/analysis-receipt.json"
+        "${hg_slot_dir}/plan.pending.json.profile.json"
+        "${hg_slot_dir}/inputs.json" "${hg_slot_dir}/plan.pending.json"
+        "${hg_slot_dir}/census.lock" ${hg_slot_outputs}
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_slot_driver}" --task semantic_slots
+        --build "${PROJECT_BINARY_DIR}" --lowerer $<TARGET_FILE:guest32-lower>
+    DEPENDS guest32-lower guest32-codegen native-object-launcher "${hg_slot_driver}" "${PROJECT_BINARY_DIR}/compile_commands.json"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/image.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/image.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/image.py"
+        "${PROJECT_BINARY_DIR}/guest32-compiler/codegen-inputs.json"
+        ${hg_slot_sources}
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/catalogue.json"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/image.py"
+        "${PROJECT_SOURCE_DIR}/compiler/guest32/catalogue.json"
+        "${hg_cmake_dir}/data/catalogue.json.gz"
+        "${hg_cmake_dir}/native_data_ir.py"
+        "${hg_cmake_dir}/native_data_ir.py"
+        heartgold_native_headers heartgold_overlay_native_sources
+        fx_constants ${heartgold_compile_asset_targets}
+    DEPFILE "${hg_slot_dir}/census.d"
+    VERBATIM)
+add_custom_target(heartgold_semantic_slots DEPENDS "${hg_slot_dir}/complete.stamp")
+# One bulk metadata check replaces a separate Make rule for every unit. It
+# repairs missing records before objects are visited and preserves valid mtimes.
+add_custom_target(heartgold_semantic_slot_approvals
+    COMMAND "${Python3_EXECUTABLE}" -B "${hg_slot_driver}" --task semantic_slots ensure "${hg_slot_dir}/registry.json"
+    BYPRODUCTS ${hg_slot_approvals}
+    DEPENDS heartgold_semantic_slots VERBATIM)
+foreach(target IN LISTS hg_slot_targets)
+    add_dependencies(${target} heartgold_semantic_slot_approvals)
+    set_property(TARGET ${target} PROPERTY C_COMPILER_LAUNCHER
+        "$<TARGET_FILE:native-object-launcher>;--approved-object;${hg_slot_dir}/registry.json")
+    set_property(TARGET ${target} PROPERTY CXX_COMPILER_LAUNCHER
+        "$<TARGET_FILE:native-object-launcher>;--approved-object;${hg_slot_dir}/registry.json")
+endforeach()
+hg_python_test(semantic_pointer_slots test_semantic_slots.py --build "${PROJECT_BINARY_DIR}"
+    --lowerer $<TARGET_FILE:guest32-lower> --llvm-bin "${guest32_tools}")
+heartgold_test_fixture(semantic_slots_production heartgold_main heartgold_overlay_12 heartgold_image_1)
+set_tests_properties(semantic_pointer_slots PROPERTIES FIXTURES_REQUIRED semantic_slots_production)
+hg_python_test(native_semantic_rules test_native_semantics.py --build "${PROJECT_BINARY_DIR}"
+    --lowerer $<TARGET_FILE:guest32-lower> --llvm-bin "${guest32_tools}")
+set_tests_properties(native_semantic_rules PROPERTIES FIXTURES_REQUIRED semantic_slots_production)
+hg_python_test(native_codegen_dependencies test_native_codegen_dependencies.py --build "${PROJECT_BINARY_DIR}"
+    --lowerer $<TARGET_FILE:guest32-lower>)

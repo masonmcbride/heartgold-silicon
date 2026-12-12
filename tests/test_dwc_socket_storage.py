@@ -12,8 +12,8 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
 import native_sources as native
-import dwc_native_data as dwc
-from native_assembly_data import emit_reviewed,validate_object
+import native_data_ir as dwc
+from native_data_ir import assembly_data_emit_reviewed as emit_reviewed, assembly_data_validate_object as validate_object
 
 
 class SocketStorage(unittest.TestCase):
@@ -24,8 +24,8 @@ class SocketStorage(unittest.TestCase):
                    if e['file'].endswith('/native/lib/NitroDWC/src/gs_platform.c'))
         flags=shlex.split(entry['command']);index=flags.index('-o');del flags[index:index+2]
         flags=[f for f in flags if f not in ('-c',entry['file'])]
-        abi=dwc.read_abi(build/'CMakeFiles/heartgold_dwc_data_abi.dir/dwc-native/abi.c.o')
-        blocks,report=dwc.make(game,abi)
+        abi=dwc.dwc_native_data_read_abi(build/'CMakeFiles/heartgold_dwc_data_abi.dir/dwc-native/abi.c.o')
+        blocks,report=dwc.dwc_native_data_make(game,abi)
         region=next(r for r in report['regions'] if r.get('bss')=='ov00_0221B1AC')
         self.assertEqual(region['original_aliases'],dict(ov00_0221B1AC=0,ov00_0221B1B4=8,
                          ov00_0221B1C4=24,ov00_0221B1D8=44,ov00_0221B1F0=68,ov00_0221B1F8=76))

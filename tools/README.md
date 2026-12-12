@@ -1,5 +1,10 @@
 # HeartGold Silicon — offline EV trainer (prototype)
 
+For the current Staryu/Starmie LLDB profile, exact EV accounting, read-only
+inspection/inventory commands and recorded healing routes, see
+[STARYU_TRAINING.md](STARYU_TRAINING.md). That profile reuses `hg_teach.py`;
+the older OCR prototype described below is a separate workflow.
+
 Standalone Python controller for Apple Silicon macOS. No game rebuild, save edits, network services, model inference, or upstream modifications. Uses macOS Vision locally to recognize English game text, Quartz to send keyboard/mouse input, and two recorded routes to heal. First `uv run` installs dependencies; subsequent runs can work offline with cached dependencies.
 
 ## Before starting
@@ -45,5 +50,22 @@ The trainer uses wild encounter text to distinguish Heracross (+2 Attack EVs), S
 The bot **does not read native memory**, and its EV totals are estimates, not authoritative. Screen matching, OCR, keyboard timing and move hitboxes depend on your actual build. Screenshot checkpoints verify visually similar locations, not engine coordinates. The recorded heal/return route is timing-dependent; reaching the tree does not independently prove healing succeeded. If the bot stops, inspect the game and use LLDB to refresh actual EVs before any restart. Don't reuse stale starting values. `last_progress.json` is only a log, not a saved game. If needed, capture the problematic screen with `uv run hg_train.py inspect` (switch to the game within five seconds); it saves `last_screen.png` and copies OCR output to the clipboard. The script may require small OCR adjustments for your specific window and fonts.
 
 ## Validation
+
+The LLDB coordinate trainer in `hg_teach.py` also provides `teach hp tree` for
+Giratina at an Ecruteak Headbutt tree. This mode uses the native desktop input
+controller for A pulses and route replay; no per-frame LLDB input breakpoint is
+installed. LLDB still checks battle encounters, menu decisions and EV changes.
+It fights Hoothoot with DragonBreath, flees other species and stops at 252 HP EVs.
+The running executable must have been rebuilt with native trainer input support.
+
+To teach healing, pause at a tree, import `hg_teach.py`, and run
+`teach hp tree record heal`. Walk to Nurse Joy, heal once, return to the exact
+starting tile and face the tree, then pause and run `teach hp save`. Run
+`teach hp tree` to start. The saved trip lives in
+`local-runtime/teach_ecruteak_tree_hp_routes.json`, separate from grass and Defense
+routes. Native replay waits for the healing task to finish and checks restored
+HP, status and DragonBreath PP before returning. Physical game input stops native
+replay; `teach hp stop` clears the remaining LLDB hooks. This does not edit saves
+or Pokemon data. Full end-to-end gameplay replay remains to be verified.
 
 Ten pure-Python parser/policy assertions passed, as did Python compilation. The macOS input, Vision OCR, screenshot and route replay paths have not been executed in the development environment. This is a first-run prototype, not a validated unattended trainer. A native read-only state bridge would be more robust than OCR once the actual input and field/battle state owners in your current checkout can be inspected.

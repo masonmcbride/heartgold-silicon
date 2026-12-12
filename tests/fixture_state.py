@@ -19,7 +19,7 @@ import time
 import tempfile
 
 from provider_software_execution import compile_step
-from incremental import snapshot_tools, Pending
+from image import incremental_snapshot_tools as snapshot_tools, incremental_Pending as Pending
 
 _active=[]
 _tools={}
@@ -108,8 +108,8 @@ def run(command,**kwargs):
     scope=next((s for s in reversed(_active) if output.is_relative_to(s['work'])),None)
     if scope is None:return subprocess.run(command,**kwargs)
     compiler=shutil.which(args[0]);args[0]=compiler or args[0]
-    sources=[str(directory/x) if not Path(x).is_absolute() else x for x in args[1:]
-             if Path(x).suffix in ('.c','.cpp','.s','.S','.ll','.bc','.json','.hgc')]
+    sources=[str(directory/x) if not Path(x).is_absolute() else x for i,x in enumerate(args[1:],1)
+             if i != output_index and Path(x).suffix in ('.c','.cpp','.s','.S','.ll','.bc','.json','.hgc')]
     # Each current source/configuration gets its own immutable compiled slot.
     key=hashlib.sha256(json.dumps([args,[(p,hashlib.sha256(Path(p).read_bytes()).hexdigest())
                                       for p in sources if Path(p).is_file()]]).encode()).hexdigest()

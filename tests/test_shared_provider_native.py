@@ -15,7 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/'upstream/pokeheartgold'
 sys.path.insert(0,str(ROOT/'cmake'))
 import native_sources as native
-import native_assembly_data as assembly
+import native_data_ir as assembly
 from native_data_ir import native_blocks, parse, raw_layout
 
 
@@ -84,10 +84,10 @@ class ProviderTests(unittest.TestCase):
 
     def test_new_data_members_and_size_annotations(self):
         for original in ['asm/pokedex_rodata.o','lib/NitroDWC/asm/dwc_lobby_data.o']:
-            blocks=assembly.recipe(GAME,original);source=self.work/'data.S';obj=self.work/'data.o'
-            source.write_text(assembly.emit_reviewed(blocks))
+            blocks=assembly.assembly_data_recipe(GAME,original);source=self.work/'data.S';obj=self.work/'data.o'
+            source.write_text(assembly.assembly_data_emit_reviewed(blocks))
             fixture_run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
-            self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
+            self.assertTrue(assembly.assembly_data_validate_object(obj,blocks)['validated'])
         source=self.work/'bad.s';source.write_text('.rodata\nx:\n.byte 1\n.size other,.-x\n')
         with self.assertRaisesRegex(ValueError,'unsupported symbol size'):
             native_blocks(source)
@@ -175,9 +175,9 @@ int main() {
             source=self.work/'ca.s';source.write_text('.data\n.public '+record.symbol+'\n'+'\n'.join(lines[record.line-1:stop])+'\n')
             layout={record.symbol:dict(source_size=20,pointers=[0,8,16],padding={8:4,16:4})}
             blocks=native_blocks(source,layout)
-            asm=self.work/'ca.S';obj=self.work/'ca.o';asm.write_text(assembly.emit_reviewed(blocks))
+            asm=self.work/'ca.S';obj=self.work/'ca.o';asm.write_text(assembly.assembly_data_emit_reviewed(blocks))
             fixture_run(['clang','-arch','arm64','-c',str(asm),'-o',str(obj)],check=True,capture_output=True)
-            self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
+            self.assertTrue(assembly.assembly_data_validate_object(obj,blocks)['validated'])
             self.assertEqual(sum(8 if k=='pointer' else len(v) for k,v in blocks[0]['native_items']),40)
         self.assertEqual(checked,12)
         self.run_code('''#include <stddef.h>

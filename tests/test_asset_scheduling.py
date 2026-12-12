@@ -88,10 +88,13 @@ class Scheduling(unittest.TestCase):
             header.write_text('.byte 17\n')
             for name in ('first','second'):
                 (source/(name+'.s')).write_text('.section .rodata\n.include "values.inc"\n')
+            recipes=(ROOT/'cmake/heartgold.cmake').read_text()
+            functions=recipes[recipes.index('function(hg_asset_json_string '):recipes.index('# Source-owned asset plans.')]
             (source/'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.20)
 project(Batch NONE)
 set(Python3_EXECUTABLE [==['''+sys.executable+''']==])
-include([==['''+str(ROOT/'cmake/assets/asset_batches.cmake')+''']==])
+set(hg_cmake_dir [==['''+str(ROOT/'cmake')+''']==])
+'''+functions+'''
 set(sources "${CMAKE_SOURCE_DIR}/first.s" "${CMAKE_SOURCE_DIR}/second.s")
 hg_asset_batches(test script "${CMAKE_BINARY_DIR}/work" "${CMAKE_BINARY_DIR}/bins" "${sources}"
  --game [==['''+str(ROOT/'upstream/pokeheartgold')+''']==]

@@ -1,0 +1,9 @@
+{
+  "canonical_build_exit": 0,
+  "production_before_sha256": "8f6e859a9bf91a1913b100d2c8cad4c25a65d594c481353077a2205655e00306",
+  "production_after_sha256": "8f6e859a9bf91a1913b100d2c8cad4c25a65d594c481353077a2205655e00306",
+  "production_save_unchanged": true,
+  "runtime_gameplay_tested": false,
+  "runtime_training_started": false,
+  "disposable_save_path": "/var/folders/s3/k2gp2w6s5q1c1qlxwg9sp9qc0000gn/T/hg-staryu-validation-y7bibmzn/source-cartridge.nds.sav"
+}

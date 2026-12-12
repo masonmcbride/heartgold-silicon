@@ -10,9 +10,9 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-from guest32_state import prove, emit_bindings
+from guest32_closure import guest32_state_prove as prove, guest32_state_emit_bindings as emit_bindings
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 
 def main():
@@ -39,7 +39,7 @@ def main():
     assert all(r['native_ir'] in approved for r in proof['rows'] if 'native_ir' in r), 'Unapproved/historical native IR used for storage proof'
     # Compile-database output fields are only an index. A mismatch with the
     # real command must be rejected before any SDK frontend can run.
-    from guest32_sdk_storage import recover
+    from guest32_closure import guest32_state_guest32_sdk_storage_recover as recover
     sdk=sdk_records[0]
     database=json.loads((b/'compile_commands.json').read_text())
     target=Path(sdk['artifact']).stem.removeprefix('lib')

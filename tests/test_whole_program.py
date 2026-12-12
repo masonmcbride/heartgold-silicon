@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'compiler/guest32'))
-from whole_program import components, memory_constraints, project
+from image import whole_program_components as components, whole_program_memory_constraints as memory_constraints, whole_program_project as project
 
 
 class WholeProgram(unittest.TestCase):

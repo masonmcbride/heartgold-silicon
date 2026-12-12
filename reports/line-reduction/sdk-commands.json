@@ -1,0 +1,10 @@
+[
+  [
+    "--kind",
+    "audio",
+    "--input",
+    "/Users/mason/w/cs/fun/heartgold-silicon/upstream/libntr/libraries/sim/src/sim_audio.cpp",
+    "--output",
+    "/Users/mason/w/cs/fun/heartgold-silicon/build/game/native-sdk/sim_audio_enhanced.cpp"
+  ]
+]

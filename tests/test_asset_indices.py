@@ -2,6 +2,7 @@
 import argparse
 import fnmatch
 import fcntl
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -44,6 +45,22 @@ def definitions(path):
 
 
 class AssetIndices(unittest.TestCase):
+    def test_constant_catalogue_rejects_truncation_and_corruption(self):
+        compressed = gzip.compress(b'{"version":1}', mtime=0)
+        corrupt = bytearray(compressed)
+        corrupt[-8] ^= 1  # CRC mismatch, even though the JSON is complete.
+        with tempfile.TemporaryDirectory(dir=BUILD, prefix='catalogue-') as temp:
+            work = Path(temp)
+            catalogue = work / 'constants.json.gz'
+            request = work / 'request.json'
+            request.write_text(json.dumps(dict(mode='data', catalogue=str(catalogue))))
+            for payload in (compressed[:-8], bytes(corrupt)):
+                catalogue.write_bytes(payload)
+                result = subprocess.run([str(BUILD / 'hg_asset_compiler'), str(request),
+                                         str(work / 'report.json')], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('invalid compressed constant catalogue', result.stderr)
+
     def test_cartridge_does_not_duplicate_resource_producers(self):
         # The production Make graph must schedule resource owners rather than
         # copying their conversion rules into a second target (a parallel race).

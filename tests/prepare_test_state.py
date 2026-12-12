@@ -13,7 +13,7 @@ import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-from test_proofs import measure
+from profile_build import test_proofs_measure as measure
 SUITES=('test_native_sources','test_shared_provider_native','test_dwc_common_native',
         'test_native_abi','test_dwc_backup_native','test_dwc_ac_contract',
         'test_dwc_native_extents','test_spin_trade_data','test_coordinated_sources',

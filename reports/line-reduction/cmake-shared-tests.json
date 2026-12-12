@@ -1,0 +1,6 @@
+{
+  "CMakeLists.txt": 4,
+  "cmake/guest32.cmake": 29,
+  "cmake/heartgold.cmake": 25,
+  "cmake/native_overlays.cmake": 29
+}

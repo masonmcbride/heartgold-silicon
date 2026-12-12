@@ -15,9 +15,9 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_data_ir import parse,raw_layout,integer
+from native_data_ir import parse, raw_layout, integer
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 def check_argument_liveness():
     sys.path.insert(0,str(ROOT/'compiler/guest32'))

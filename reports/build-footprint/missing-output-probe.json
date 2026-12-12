@@ -1,0 +1,7 @@
+{
+  "removed": "build/game/wl-arm7-guest32/image-evidence.json",
+  "stamp_before_ns": 1797020270868332454,
+  "regenerated": true,
+  "stamp_after_ns": 1797020491981321376,
+  "transitive_headers": 49
+}

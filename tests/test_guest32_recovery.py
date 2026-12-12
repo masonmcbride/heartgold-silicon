@@ -11,8 +11,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'compiler/guest32'))
-from publication import publish, require_successful_compilations
-from recovery import load, verify_callbacks, code_constants, historical_objects, deferred_blockers
+from image import incremental_publish as publish, incremental_require_successful_compilations as require_successful_compilations
+from image import recovery_load as load, recovery_verify_callbacks as verify_callbacks, recovery_code_constants as code_constants, recovery_historical_objects as historical_objects, recovery_deferred_blockers as deferred_blockers
 from closure import merge_main_overlay_pins
 
 
@@ -29,8 +29,8 @@ class StateContractTests(unittest.TestCase):
         self.table.write_text('const ScrCmdFunc gScriptCmdTable[] = {First, /* repeat */ First, // slot\n Second,};\n')
 
     def test_plain_shapes_reject_nested_pointers_and_unknown_kinds(self):
-        from guest32_state import pointer_free
-        from guest32_typed_state import plain
+        from guest32_closure import guest32_state_pointer_free as pointer_free
+        from guest32_closure import guest32_state_guest32_typed_state_plain as plain
         self.assertIs(pointer_free,plain)
         for kind,expected in [('integer',True),('float',True),('pointer',False),('opaque',False)]:
             shape=dict(kind='struct',fields=[dict(type=dict(kind='array',element=dict(kind=kind)))])
@@ -38,21 +38,21 @@ class StateContractTests(unittest.TestCase):
         self.assertTrue(pointer_free(dict(kind='struct',fields=[])))
 
     def fields(self):
-        from guest32_typed_state import flat
+        from guest32_closure import guest32_state_guest32_typed_state_flat as flat
         guest=dict(kind='array',count=3,size=12,element=dict(kind='pointer',size=4))
         native=dict(kind='array',count=3,size=24,element=dict(kind='pointer',size=8))
         return flat(guest,native)
 
     def test_original_table_slots_keep_repetition_and_callable_roles(self):
-        from script_callback_roots import original_script_names
-        from guest32_typed_state import prove_script_command_roles
+        from image import original_layout_original_script_names as original_script_names
+        from guest32_closure import guest32_state_guest32_typed_state_prove_script_command_roles as prove_script_command_roles
         self.assertEqual(original_script_names(self.game),['First','First','Second'])
         fields=self.fields()
         self.assertEqual(prove_script_command_roles(self.game,dict(size=12),dict(size=24),fields),3)
         self.assertEqual([f['kind'] for f in fields],[2,2,2])
 
     def test_table_layout_and_projection_drift_is_rejected(self):
-        from guest32_typed_state import prove_script_command_roles
+        from guest32_closure import guest32_state_guest32_typed_state_prove_script_command_roles as prove_script_command_roles
         for guest,native,fields in [(13,24,self.fields()),(12,25,self.fields()),(12,24,self.fields()[:-1])]:
             with self.subTest(guest=guest,native=native), self.assertRaisesRegex(ValueError,'layout/count'):
                 prove_script_command_roles(self.game,dict(size=guest),dict(size=native),fields)
@@ -62,7 +62,7 @@ class StateContractTests(unittest.TestCase):
                 prove_script_command_roles(self.game,dict(size=12),dict(size=24),fields)
 
     def test_signature_and_unverified_initializers_are_rejected(self):
-        from guest32_typed_state import prove_script_command_roles
+        from guest32_closure import guest32_state_guest32_typed_state_prove_script_command_roles as prove_script_command_roles
         original=self.table.read_text()
         for initializer in ('', '(ScrCmdFunc)0', 'First + 1'):
             self.table.write_text('const ScrCmdFunc gScriptCmdTable[] = {'+initializer+'};')
@@ -74,7 +74,7 @@ class StateContractTests(unittest.TestCase):
             prove_script_command_roles(self.game,dict(size=12),dict(size=24),self.fields())
 
     def test_typed_flattening_keeps_scalar_width_and_array_count_gates(self):
-        from guest32_typed_state import flat
+        from guest32_closure import guest32_state_guest32_typed_state_flat as flat
         with self.assertRaisesRegex(ValueError,'Scalar width'):
             flat(dict(kind='integer',size=4),dict(kind='integer',size=8))
         with self.assertRaisesRegex(ValueError,'element counts'):
@@ -83,7 +83,7 @@ class StateContractTests(unittest.TestCase):
 
 class OwnerTests(unittest.TestCase):
     def owners(self, text):
-        from script_callback_roots import original_owners
+        from image import original_layout_original_owners as original_owners
         with tempfile.TemporaryDirectory(dir=BUILD) as directory:
             game=Path(directory)
             (game/'main.lsf').write_text(text)
@@ -248,7 +248,7 @@ class HistoricalTests(unittest.TestCase):
                 load(FLOOR, Path(tmp), ROOT / 'upstream/pokeheartgold')
 
     def test_original_overlay_owner_cannot_be_admitted_as_main(self):
-        from script_callback_roots import original_owners
+        from image import original_layout_original_owners as original_owners
         member=next(m for m,owner in original_owners(ROOT/'upstream/pokeheartgold').items() if owner!='main')
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
             tmp=Path(tmp)
@@ -262,12 +262,12 @@ class HistoricalTests(unittest.TestCase):
                 load(tmp/'floor.json',tmp,ROOT/'upstream/pokeheartgold')
 
     def test_battle_virtual_source_preserves_original(self):
-        from trainer_approach_abi import adapt
+        from image import original_layout_adapt as adapt
         source = ROOT / 'upstream/pokeheartgold/src/scrcmd_battle.c'
         before = source.read_bytes()
         adapted = adapt('src/scrcmd_battle.c', before.decode())
         self.assertEqual(adapted, before.decode())
-        from trainer_approach_abi import adapt_public_header
+        from image import original_layout_adapt_public_header as adapt_public_header
         header=(ROOT / 'upstream/pokeheartgold/include/map_object_behavior.h').read_text()
         self.assertEqual(adapt_public_header(header), header)
         with self.assertRaisesRegex(ValueError, 'prototype drift'):

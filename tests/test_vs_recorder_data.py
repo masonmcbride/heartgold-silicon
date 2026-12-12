@@ -11,8 +11,8 @@ import xml.etree.ElementTree as ET
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-from native_data_layouts import recipe
-from native_assembly_data import emit_reviewed,validate_object
+from native_data_ir import data_layouts_recipe as recipe
+from native_data_ir import assembly_data_emit_reviewed as emit_reviewed, assembly_data_validate_object as validate_object
 from native_data_ir import expand_local_data_macros
 
 

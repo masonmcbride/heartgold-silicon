@@ -6,7 +6,7 @@ import os
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
 from native_data_ir import parse, raw_layout, native_blocks
-from native_assembly_data import reviewed_layout, emit_reviewed, validate_object
+from native_data_ir import assembly_data_reviewed_layout as reviewed_layout, assembly_data_emit_reviewed as emit_reviewed, assembly_data_validate_object as validate_object
 import subprocess
 from fixture_state import run as fixture_run, workspace as fixture_workspace
 
@@ -45,7 +45,7 @@ class DataIRTests(unittest.TestCase):
 
     def test_migrated_layouts_match_pre_refactor_objects(self):
         import hashlib,json
-        from native_data_layouts import recipe
+        from native_data_ir import data_layouts_recipe as recipe
         root=Path(__file__).resolve().parents[1]
         expected=json.loads((root/'tests/native_data_layout_hashes.json').read_text())
         expected.update(json.loads((root/'tests/native_data_policy_hashes.json').read_text()))
@@ -65,7 +65,7 @@ class DataIRTests(unittest.TestCase):
 
     def test_migrated_member_objects(self):
         import json
-        from native_data_layouts import recipe
+        from native_data_ir import data_layouts_recipe as recipe
         root=Path(__file__).resolve().parents[1]
         for original in json.loads((root/'tests/native_data_policy_hashes.json').read_text()):
             with self.subTest(original=original):
@@ -95,7 +95,7 @@ class DataIRTests(unittest.TestCase):
 
     def test_object_rejects_missing_duplicate_and_unsupported_relocations(self):
         import copy,struct
-        from native_assembly_data import read_object,validate_reviewed
+        from native_data_ir import assembly_data_read_object as read_object, assembly_data_validate_reviewed as validate_reviewed
         p=self.source('.public r\n.data\nr:\n.word external\n')
         b=native_blocks(p,{'r':dict(kind='native_pointer_array',expected_entries=1)})
         native=p.with_suffix('.S');obj=p.with_suffix('.o');native.write_text(emit_reviewed(b))
@@ -136,7 +136,7 @@ class DataIRTests(unittest.TestCase):
         with self.assertRaises(ValueError):native_blocks(p,{'r':spec})
 
     def test_source_hash_rejection(self):
-        from native_data_layouts import recipe
+        from native_data_ir import data_layouts_recipe as recipe
         with self.assertRaisesRegex(ValueError,'changed'):
             recipe(Path(__file__).resolve().parents[1]/'upstream/pokeheartgold',
                    'asm/pokewalker_data.o',digest=lambda p:'wrong')
@@ -164,7 +164,7 @@ class DataIRTests(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
 
     def test_original_dwc_members_parse_and_unsafe_layouts_remain_blocked(self):
-        from native_data_layouts import recipe
+        from native_data_ir import data_layouts_recipe as recipe
         root=Path(__file__).resolve().parents[1]/'upstream/pokeheartgold'
         expected={'dwc_lib_rodata':(35,{'.rodata':952,'.bss':216},3),
                   'dwc_lib_data':(817,{'.data':16940},115),

@@ -28,7 +28,7 @@ assert len(audit['sources']) == 805 and len(overlays) == 129
 def check(item):
     relative, entry = item
     command = entry['command'][:]
-    if relative in n.coordinated.SOURCES:
+    if relative in n.COORDINATED_SOURCES:
         path = build / 'native' / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#line 1 ' + json.dumps(str((game / relative).resolve())) + '\n'

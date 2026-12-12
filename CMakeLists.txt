@@ -1,12 +1,18 @@
 cmake_minimum_required(VERSION 3.30)
 project(heartgold_silicon LANGUAGES C CXX)
-set(HG_SDK_ADAPTER "${PROJECT_SOURCE_DIR}/cmake/sdk/adapt.py")
-set(HG_SDK_ADAPTER_INPUTS
-    "${HG_SDK_ADAPTER}"
-    "${PROJECT_SOURCE_DIR}/cmake/sdk/audio.py"
-    "${PROJECT_SOURCE_DIR}/cmake/sdk/filesystem.py"
-    "${PROJECT_SOURCE_DIR}/cmake/sdk/graphics.py")
+set(HG_SDK_ADAPTER "${PROJECT_SOURCE_DIR}/cmake/native_sources.py")
+set(HG_SDK_ADAPTER_INPUTS "${HG_SDK_ADAPTER}" "${PROJECT_SOURCE_DIR}/cmake/data/catalogue.json.gz")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HG_SDK_ADAPTER_INPUTS})
+# The native decoder and source adapter share one canonical template record.
+set(hg_source_catalogue "${PROJECT_SOURCE_DIR}/cmake/data/catalogue.json.gz")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${hg_source_catalogue}")
+find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/cmake/native_image_graph.py" --task catalogue
+    OUTPUT_VARIABLE hg_source_catalogue_json COMMAND_ERROR_IS_FATAL ANY)
+string(JSON hg_cell_view GET "${hg_source_catalogue_json}" cell_view_template)
+file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/native-sdk/cell_view.inc" CONTENT "${hg_cell_view}")
+include_directories("${PROJECT_BINARY_DIR}/native-sdk")
 # Source and ABI regression tests inspect the actual compiler invocations.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Emit each static archive's index in the creating command. CMake still removes
@@ -173,14 +179,48 @@ set_source_files_properties(hardware_drivers/wireless/local_plaza_join.mm PROPER
 set_source_files_properties(hardware_drivers/wireless/native_http.mm hardware_drivers/wireless/native_http_trust.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 target_link_libraries(native_host PUBLIC "${HG_FOUNDATION_FRAMEWORK}" "${HG_SECURITY_FRAMEWORK}")
 find_library(HG_APPKIT_FRAMEWORK AppKit REQUIRED)
+find_library(HG_CORETEXT_FRAMEWORK CoreText REQUIRED)
+set(hg_unicode_map "${PROJECT_BINARY_DIR}/native-sdk/hg_unicode_map.inc")
+add_custom_command(OUTPUT "${hg_unicode_map}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/unicode_map.py"
+        --charmap "${PROJECT_SOURCE_DIR}/upstream/pokeheartgold/charmap.txt" --output "${hg_unicode_map}"
+    DEPENDS tools/unicode_map.py upstream/pokeheartgold/charmap.txt VERBATIM)
+add_custom_target(hg_unicode_map DEPENDS "${hg_unicode_map}")
+add_dependencies(native_host hg_unicode_map)
+target_sources(native_host PRIVATE hardware_drivers/os/unicode_text.mm)
+set_source_files_properties(hardware_drivers/os/unicode_text.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+target_compile_features(native_host PRIVATE cxx_std_17)
+target_link_libraries(native_host PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_CORETEXT_FRAMEWORK}")
+add_executable(test_unicode_text tests/test_unicode_text.mm)
+set(hg_unicode_fixture "${PROJECT_BINARY_DIR}/native-sdk/unicode_game_fixture.c")
+add_custom_command(OUTPUT "${hg_unicode_fixture}"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/unicode_game_fixture.py" "${hg_unicode_fixture}"
+    DEPENDS tests/unicode_game_fixture.py tests/test_radio_distribution.py tools/radio/encode_distribution.py tools/unicode_map.py
+        cmake/native_sources.py cmake/native_image_graph.py cmake/data/catalogue.json.gz
+        upstream/pokeheartgold/src/font_data.c upstream/pokeheartgold/src/application/main_menu/wonder_card_album.c
+        upstream/pokeheartgold/src/naming_screen.c
+        upstream/pokeheartgold/src/text.c upstream/pokeheartgold/src/string_control_code.c upstream/pokeheartgold/charmap.txt VERBATIM)
+target_sources(test_unicode_text PRIVATE "${hg_unicode_fixture}")
+target_compile_options(test_unicode_text PRIVATE -fobjc-arc -UNDEBUG)
+target_compile_features(test_unicode_text PRIVATE cxx_std_17)
+target_compile_definitions(test_unicode_text PRIVATE HG_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_include_directories(test_unicode_text PRIVATE hardware_drivers/os)
+target_link_libraries(test_unicode_text PRIVATE native_host)
+add_test(NAME native_unicode_text COMMAND test_unicode_text "${PROJECT_SOURCE_DIR}/reports/unicode-text/glyphs.png")
+set_tests_properties(native_unicode_text PROPERTIES TIMEOUT 30)
 find_library(HG_QUARTZCORE_FRAMEWORK QuartzCore REQUIRED)
 find_library(HG_AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
 find_library(HG_GAMECONTROLLER_FRAMEWORK GameController REQUIRED)
-add_library(hg_desktop STATIC hardware_drivers/os/desktop.mm)
+add_library(hg_desktop STATIC hardware_drivers/os/desktop.mm hardware_drivers/os/trainer_input.mm)
 target_compile_options(hg_desktop PRIVATE -fobjc-arc)
 target_compile_features(hg_desktop PRIVATE cxx_std_17)
 target_include_directories(hg_desktop PUBLIC "${ntr_source}/include")
 target_link_libraries(hg_desktop PUBLIC "${HG_APPKIT_FRAMEWORK}" "${HG_AUDIOTOOLBOX_FRAMEWORK}" "${HG_METAL_FRAMEWORK}" "${HG_QUARTZCORE_FRAMEWORK}" "${HG_GAMECONTROLLER_FRAMEWORK}")
+add_executable(test_trainer_input tests/test_trainer_input.mm)
+target_compile_options(test_trainer_input PRIVATE -fobjc-arc -UNDEBUG)
+target_link_libraries(test_trainer_input PRIVATE hg_desktop)
+add_test(NAME native_trainer_input COMMAND test_trainer_input)
+set_tests_properties(native_trainer_input PROPERTIES TIMEOUT 20)
 add_library(hg_metal_raster STATIC hardware_drivers/metal/metal_raster.mm)
 target_include_directories(hg_metal_raster PUBLIC "${PROJECT_SOURCE_DIR}/hardware_drivers/metal")
 target_compile_options(hg_metal_raster PRIVATE -fobjc-arc)
@@ -200,9 +240,9 @@ add_custom_command(OUTPUT "${HG_METAL_LIBRARY}" "${HG_METAL_LIBRARY_HEADER}"
         -c "${HG_METAL_SHADER_INPUT}" -o "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
     COMMAND xcrun -sdk macosx metallib "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
         -o "${HG_METAL_LIBRARY}"
-    COMMAND "${CMAKE_COMMAND}" "-DINPUT=${HG_METAL_LIBRARY}" "-DOUTPUT=${HG_METAL_LIBRARY_HEADER}"
-        -P "${PROJECT_SOURCE_DIR}/cmake/embed_metal.cmake"
-    DEPENDS "${HG_METAL_SHADER_INPUT}" "${PROJECT_SOURCE_DIR}/cmake/embed_metal.cmake"
+    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/cmake/assets/asset_manifest.py"
+        --task embed_metal --input "${HG_METAL_LIBRARY}" --output "${HG_METAL_LIBRARY_HEADER}"
+    DEPENDS "${HG_METAL_SHADER_INPUT}" "${PROJECT_SOURCE_DIR}/cmake/assets/asset_manifest.py"
     BYPRODUCTS "${PROJECT_BINARY_DIR}/native/ds_graphics.air"
     VERBATIM)
 add_library(hg_g3_metal STATIC hardware_drivers/metal/g3_metal.mm
@@ -251,7 +291,7 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
             "${PROJECT_SOURCE_DIR}/hardware_drivers/os/overlay_disk_format.h")
         execute_process(
             COMMAND "${Python3_EXECUTABLE}" -B
-                "${HG_SDK_ADAPTER}" --kind fs-overlay
+                "${HG_SDK_ADAPTER}" --task sdk --kind fs-overlay
                 --input "${HG_NATIVE_FS_OVERLAY_INPUT}"
                 --output "${HG_NATIVE_FS_OVERLAY_OUTPUT}"
             COMMAND_ERROR_IS_FATAL ANY)
@@ -264,7 +304,7 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
             "${HG_SDK_ADAPTER}")
         execute_process(
             COMMAND "${Python3_EXECUTABLE}" -B
-                "${HG_SDK_ADAPTER}" --kind fs-rom
+                "${HG_SDK_ADAPTER}" --task sdk --kind fs-rom
                 --input "${HG_NATIVE_FS_ROM_INPUT}"
                 --output "${HG_NATIVE_FS_ROM_OUTPUT}"
             COMMAND_ERROR_IS_FATAL ANY)
@@ -277,7 +317,7 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${hg_g3x_input}" "${HG_SDK_ADAPTER}")
         execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-            "${HG_SDK_ADAPTER}" --kind g3x
+            "${HG_SDK_ADAPTER}" --task sdk --kind g3x
             --input "${hg_g3x_input}" --output "${hg_g3x_output}"
             COMMAND_ERROR_IS_FATAL ANY)
         list(REMOVE_ITEM sources "${hg_g3x_input}")
@@ -287,7 +327,7 @@ foreach(component os mi pxi ctrdg spi std card cp fx fs math dgt rtc gx snd)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
             "${hg_bg_address_input}")
         execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-            "${HG_SDK_ADAPTER}" --kind bg-char-address
+            "${HG_SDK_ADAPTER}" --task sdk --kind bg-char-address
             --input "${hg_bg_address_input}" --output "${hg_bg_address_output}"
             COMMAND_ERROR_IS_FATAL ANY)
         list(REMOVE_ITEM sources "${hg_bg_address_input}")
@@ -360,7 +400,7 @@ set_property(CACHE HEARTGOLD_AUDIO_RENDERER PROPERTY STRINGS original enhanced)
 set(hg_audio_source "${ntr_source}/libraries/sim/src/sim_audio.cpp")
 set(hg_enhanced_audio_source "${PROJECT_BINARY_DIR}/native-sdk/sim_audio_enhanced.cpp")
 add_custom_command(OUTPUT "${hg_enhanced_audio_source}"
-    COMMAND "${Python3_EXECUTABLE}" -B "${HG_SDK_ADAPTER}" --kind audio
+    COMMAND "${Python3_EXECUTABLE}" -B "${HG_SDK_ADAPTER}" --task sdk --kind audio
         --input "${ntr_source}/libraries/sim/src/sim_audio.cpp" --output "${hg_enhanced_audio_source}"
     DEPENDS "${ntr_source}/libraries/sim/src/sim_audio.cpp"
         ${HG_SDK_ADAPTER_INPUTS} VERBATIM)
@@ -376,7 +416,7 @@ message(STATUS "Audio renderer: ${HEARTGOLD_AUDIO_RENDERER}")
 # HG_NATIVE_BG_EXT_PALETTE
 
 set(hg_bg_palette_adapter
-    "${PROJECT_SOURCE_DIR}/cmake/sdk/bg_palette.py")
+    "${PROJECT_SOURCE_DIR}/cmake/native_sources.py")
 
 set(hg_bg_palette_input
     "${ntr_source}/libraries/sim/src/sim_g2.cpp")
@@ -396,13 +436,13 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${hg_bg_transport_input}")
 
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-    "${hg_bg_palette_adapter}" decoder
+    "${hg_bg_palette_adapter}" --task sdk palette decoder
     "${hg_bg_palette_input}" "${hg_bg_palette_decoder}"
     "924a892399dab3bb10b7546ae2a23c98e45bc336e0d5efb827da23a71976466f"
     COMMAND_ERROR_IS_FATAL ANY)
 
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-    "${hg_bg_palette_adapter}" transport
+    "${hg_bg_palette_adapter}" --task sdk palette transport
     "${hg_bg_transport_input}" "${hg_bg_transport_output}"
     "993553ef83d761a3f18eae7ebb1c438dad5f3e41bcac95b053349413669e86f4"
     COMMAND_ERROR_IS_FATAL ANY)
@@ -424,7 +464,7 @@ set(hg_g2_output "${PROJECT_BINARY_DIR}/native/hg_g2_frame.cpp")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${hg_g2_input}" "${HG_SDK_ADAPTER}")
 execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-    "${HG_SDK_ADAPTER}" --kind g2-frame
+    "${HG_SDK_ADAPTER}" --task sdk --kind g2-frame
     --input "${hg_g2_input}" --output "${hg_g2_output}"
     --reference-output "${PROJECT_BINARY_DIR}/native/hg_g2_reference.cpp"
     COMMAND_ERROR_IS_FATAL ANY)
@@ -440,7 +480,7 @@ foreach(kind IN ITEMS math state)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${hg_g3_input}" "${HG_SDK_ADAPTER}")
     execute_process(COMMAND "${Python3_EXECUTABLE}" -B
-        "${HG_SDK_ADAPTER}"
+        "${HG_SDK_ADAPTER}" --task sdk
         --input "${hg_g3_input}" --output "${hg_g3_${kind}_output}" --kind "g3-${kind}"
         COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
@@ -543,10 +583,10 @@ target_link_libraries(test_qsort PRIVATE ntr_math)
 target_compile_options(test_qsort PRIVATE -UNDEBUG)
 add_test(NAME native_qsort COMMAND test_qsort)
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-include("${PROJECT_SOURCE_DIR}/cmake/native_wvr_arm7.cmake")
+include("${PROJECT_SOURCE_DIR}/cmake/heartgold.cmake")
+hg_platform()
 option(HEARTGOLD_TRACE_BUILD "Record individual Make rule wall intervals" OFF)
-add_test(NAME build_trace_observation COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_build_trace.py" --build "${PROJECT_BINARY_DIR}/trace-tests")
+hg_python_test(build_trace_observation test_build_trace.py --build "${PROJECT_BINARY_DIR}/trace-tests")
 if(HEARTGOLD_TRACE_BUILD)
     foreach(kind COMPILE LINK CUSTOM)
         string(TOLOWER "${kind}" trace_kind)
@@ -554,8 +594,7 @@ if(HEARTGOLD_TRACE_BUILD)
             "\"${Python3_EXECUTABLE}\" -B \"${PROJECT_SOURCE_DIR}/cmake/trace_build.py\" ${trace_kind}")
     endforeach()
 endif()
-add_test(NAME native_qsort_adaptations COMMAND "${Python3_EXECUTABLE}" -B
-    "${PROJECT_SOURCE_DIR}/tests/test_native_qsort.py")
+hg_python_test(native_qsort_adaptations test_native_qsort.py)
 add_executable(test_os tests/test_os.c)
 target_link_libraries(test_os PRIVATE nitro_sdk)
 add_test(NAME os_init COMMAND test_os)
@@ -604,7 +643,8 @@ if(HEARTGOLD_BUILD_GAME)
         message(FATAL_ERROR "heartgold requires the complete native image graph; HEARTGOLD_NATIVE_OVERLAYS must be ON")
     endif()
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
-    include("${CMAKE_CURRENT_LIST_DIR}/cmake/heartgold.cmake")
+    set(HG_GAME_SOURCES ON)
+    include("${PROJECT_SOURCE_DIR}/cmake/heartgold.cmake")
     set(HEARTGOLD_GUEST32_LLVM_DIR "" CACHE PATH "LLVM 23 configuration required by the production game build")
     # Homebrew removes old versioned Cellar paths during patch upgrades.
     # Rediscover LLVM when an otherwise reusable cache points at that removal.
@@ -633,8 +673,6 @@ if(HEARTGOLD_BUILD_GAME)
     endif()
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/guest32.cmake")
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/native_overlays.cmake")
-    include("${CMAKE_CURRENT_LIST_DIR}/cmake/native_nnsys_tables.cmake")
-    include("${CMAKE_CURRENT_LIST_DIR}/cmake/semantic_slots.cmake")
 endif()
 
 # Geometry arithmetic is independently sanitizer-tested without the renderer.
@@ -759,7 +797,7 @@ if(APPLE)
         "${PROJECT_SOURCE_DIR}/tests/*.py" "${PROJECT_SOURCE_DIR}/cmake/*.py"
         "${PROJECT_SOURCE_DIR}/tests/*.c" "${PROJECT_SOURCE_DIR}/tests/*.cpp"
         "${PROJECT_SOURCE_DIR}/tests/*.h" "${PROJECT_SOURCE_DIR}/tests/*.mm"
-        "${PROJECT_SOURCE_DIR}/cmake/sdk/*.py" "${PROJECT_SOURCE_DIR}/cmake/data/*.json"
+        "${PROJECT_SOURCE_DIR}/cmake/data/*.json" "${PROJECT_SOURCE_DIR}/cmake/data/*.json.gz"
         "${PROJECT_SOURCE_DIR}/compiler/guest32/*.py")
     file(GLOB_RECURSE hg_state_cases CONFIGURE_DEPENDS LIST_DIRECTORIES FALSE
         "${PROJECT_SOURCE_DIR}/tests/fixtures/*")
@@ -787,6 +825,8 @@ if(APPLE)
         # application. CTest's fixture setup becomes an up-to-date check,
         # rather than a second, serialized compilation phase.
         add_custom_target(heartgold_test_fixtures ALL DEPENDS ${hg_fixture_targets})
+        # Keep first-load assessment parallel with shared fixture preparation.
+        add_dependencies(heartgold_test_fixtures heartgold_startup_ready)
         add_test(NAME native_test_fixtures_build COMMAND "${CMAKE_COMMAND}" --build
             "${PROJECT_BINARY_DIR}" --target heartgold_test_fixtures -j8)
         set_tests_properties(native_test_fixtures_build PROPERTIES
@@ -808,12 +848,9 @@ add_test(NAME overlay_disk_format
     COMMAND test_overlay_disk_format)
 
 
-add_test(NAME source_cartridge_overlays
-    COMMAND "${Python3_EXECUTABLE}" -B
-        "${PROJECT_SOURCE_DIR}/tests/test_source_cartridge_overlays.py")
+hg_python_test(source_cartridge_overlays test_source_cartridge_overlays.py)
 
-add_test(NAME native_pc_storage_resources
-    COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/test_pc_box_native.py")
+hg_python_test(native_pc_storage_resources test_pc_box_native.py)
 set_tests_properties(native_pc_storage_resources PROPERTIES TIMEOUT 60
     ENVIRONMENT "HEARTGOLD_TEST_BINARY_DIR=${PROJECT_BINARY_DIR};SDKROOT=${CMAKE_OSX_SYSROOT}")
 

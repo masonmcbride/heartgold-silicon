@@ -1,0 +1,21 @@
+{
+  "ctests_passed": 159,
+  "freshly_executed": true,
+  "canonical_build": "build/game",
+  "entry_point": "./build.sh",
+  "images": 121,
+  "strong_application_imports": 19018,
+  "missing": [],
+  "runtime_exercised": false,
+  "runtime_reason": "HEARTGOLD_CARTRIDGE is absent",
+  "timings": {
+    "Bootstrap": 1.0,
+    "Dependencies and configure": 0.82,
+    "Source audit": 0.528,
+    "Native build": 1.951,
+    "Symbol closure": 0.073,
+    "ARM64 executable": 0.007,
+    "Testing": 20.298,
+    "CTest evidence": 4.101
+  }
+}

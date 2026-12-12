@@ -1,0 +1,36 @@
+{
+  "targets": {
+    "source_cartridge": "source_cartridge",
+    "overlay_cartridge": "source_cartridge",
+    "profile_build": "profile_build",
+    "test_proofs": "profile_build"
+  },
+  "exports": {
+    "source_cartridge": {},
+    "overlay_cartridge": {
+      "RECORD_BYTES": "overlay_cartridge_RECORD_BYTES",
+      "sha256": "overlay_cartridge_sha256",
+      "load": "overlay_cartridge_load"
+    },
+    "profile_build": {},
+    "test_proofs": {
+      "ROOT": "test_proofs_ROOT",
+      "SOURCES": "test_proofs_SOURCES",
+      "EXCLUDED_BUILD_DIRS": "test_proofs_EXCLUDED_BUILD_DIRS",
+      "EXCLUDED_FILES": "test_proofs_EXCLUDED_FILES",
+      "EPHEMERAL_ENV": "test_proofs_EPHEMERAL_ENV",
+      "file_hash": "test_proofs_file_hash",
+      "stat_identity": "test_proofs_stat_identity",
+      "file_entries": "test_proofs_file_entries",
+      "files": "test_proofs_files",
+      "identity": "test_proofs_identity",
+      "measure": "test_proofs_measure",
+      "context": "test_proofs_context",
+      "receipt_path": "test_proofs_receipt_path",
+      "perform": "test_proofs_perform"
+    }
+  },
+  "cli": {
+    "test_proofs": "profile_build"
+  }
+}

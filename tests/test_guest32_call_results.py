@@ -10,8 +10,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'compiler/guest32'))
-from code_ids import allocate
-from registration_scope import validate_machine_edges
+from image import original_layout_allocate as allocate
+from image import original_layout_validate_machine_edges as validate_machine_edges
 
 
 def main():
@@ -33,7 +33,7 @@ def main():
         assert (result.returncode == 0) == succeeds, result.stdout+result.stderr
         return result.stdout+result.stderr
 
-    spec = json.loads((ROOT/'compiler/guest32/ovy45_registers.json').read_text())
+    spec = json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['ovy45_registers']
     validate_machine_edges(ROOT/'upstream/pokeheartgold', spec)
     for edit in ('result_bytes', 'arm_result_offset', 'evidence'):
         invalid = copy.deepcopy(spec)

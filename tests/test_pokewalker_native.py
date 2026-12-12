@@ -77,7 +77,7 @@ def main():
         assert len(providers)==1,(name,providers)
         assert providers[0]['image_owner']==('OVY_112' if name in local else 'main')
         assert symbol in (exports if name in local else imports), name
-    subprocess.run([sys.executable,'-B',str(ROOT/'cmake/native_overlay_preflight.py'),
+    subprocess.run([sys.executable,'-B',str(ROOT/'cmake/native_overlay_link.py'), "--task", 'native_overlay_preflight',
                     '--otool','otool',str(image)],check=True)
     print('All 14 native providers have unique ownership and the expected image exports/imports.')
     print('Native storage identity, >32-bit destinations, original requests, CARD initialization/waits, and three fatal hardware boundaries passed.')

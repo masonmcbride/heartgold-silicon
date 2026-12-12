@@ -1,0 +1,26 @@
+{
+  "entry_point": "./build.sh",
+  "canonical_build": "build/game",
+  "ctests": 159,
+  "fresh_tests": true,
+  "passed": true,
+  "native_sources_identical": 918,
+  "sdk_modes_identical": 11,
+  "images": 121,
+  "strong_imports": 19018,
+  "missing": [],
+  "frozen_abi_members": 836,
+  "frozen_abi_unchanged": true,
+  "runtime_inputs_unchanged": true,
+  "gameplay_exercised": false,
+  "timings": {
+    "Bootstrap": 1.0,
+    "Dependencies and configure": 1.063,
+    "Source audit": 0.186,
+    "Native build": 2.056,
+    "Symbol closure": 0.077,
+    "ARM64 executable": 0.007,
+    "Testing": 20.321,
+    "CTest evidence": 4.286
+  }
+}

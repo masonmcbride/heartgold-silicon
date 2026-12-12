@@ -1,0 +1,168 @@
+{
+  "source_lines": 29855,
+  "bytes": 5550635,
+  "files": {
+    "compiler/guest32/CMakeLists.txt": {
+      "sha256": "304ecd3659823a847cc2768621903a65bff4fbed0e4873267845fc96d6b6037c",
+      "bytes": 4829,
+      "lines": 73
+    },
+    "compiler/guest32/native_object.cpp": {
+      "sha256": "5abae05d1aea51c96b6941ae0758908be5a0e58737957dd7123b94f16f4c9fb2",
+      "bytes": 9457,
+      "lines": 129
+    },
+    "compiler/guest32/main_provider_abi.json.gz": {
+      "sha256": "dfff7c074ba2f2ffc22a0b0d5296d00227b2a40f456e5b1c942a63b1393e98f0",
+      "bytes": 2471169,
+      "lines": null
+    },
+    "compiler/guest32/lower.cpp": {
+      "sha256": "5a78de8847ca3b7baa18bb066d014335e570d14c247052484a8e8c280a01a346",
+      "bytes": 214378,
+      "lines": 3556
+    },
+    "compiler/guest32/catalogue.json": {
+      "sha256": "58f1756960e7b3c56fc3be24510f4804b98d940df57b7037aeac10bf4c8f4eeb",
+      "bytes": 582079,
+      "lines": 16974
+    },
+    "compiler/guest32/codegen.cpp": {
+      "sha256": "119d38a7b889c3f47dbc76ca1bc4b9a000067af05b18873b53c6c82c57ccd270",
+      "bytes": 15158,
+      "lines": 243
+    },
+    "compiler/guest32/bridges.c": {
+      "sha256": "a5e4de792b0280174ec88cf2f5bf0f2e10d1a0cc30c6d7878c5e2b01b512526b",
+      "bytes": 6900,
+      "lines": 285
+    },
+    "compiler/guest32/image.py": {
+      "sha256": "2ce55e66e9911284c68f3e337abb352cf71103058189538e682bbd767ee3aa95",
+      "bytes": 189772,
+      "lines": 3462
+    },
+    "compiler/guest32/closure.py": {
+      "sha256": "26792ae678d6cdeb49d4f4fb152c558d3041c38d808886b5a0a9864df4882022",
+      "bytes": 127514,
+      "lines": 2103
+    },
+    "compiler/assets/tool.c": {
+      "sha256": "034807d7a3eab199fc318500bf83f5ec240e67ebb67eb3bf04e19100a03298aa",
+      "bytes": 3941,
+      "lines": 103
+    },
+    "compiler/assets/compiler.cpp": {
+      "sha256": "487f8c6390891605816d545f48c66dc8014389045ec5313f6134aa0c30ed362f",
+      "bytes": 32578,
+      "lines": 350
+    },
+    "compiler/assets/constants.json.gz": {
+      "sha256": "00bf62647704abf2e4cd90ca8fe8a9fd1abc03ea0015b1a5f483adf4bf61a167",
+      "bytes": 231907,
+      "lines": null
+    },
+    "cmake/guest32.cmake": {
+      "sha256": "2ba38fde792f2d54b774f9b1b4fa1694151fd74d084fc165a7c0a71456856f99",
+      "bytes": 45064,
+      "lines": 708
+    },
+    "cmake/wl_arm7_guest32.py": {
+      "sha256": "25de2f59788c2ae1f81d416ec50ba0a093f50945c7c6c59f1e919964672575e6",
+      "bytes": 49234,
+      "lines": 957
+    },
+    "cmake/heartgold.cmake": {
+      "sha256": "5db237fd4063d1f30581fcee42b60a285df92c89145352d3306de8d03d04752d",
+      "bytes": 114974,
+      "lines": 2250
+    },
+    "cmake/native_data_ir.py": {
+      "sha256": "fb0dac44cc603908cf66c51f5f4a278199c6e4538bd49ebd33607dd7d7a70bf6",
+      "bytes": 137530,
+      "lines": 2792
+    },
+    "cmake/profile_build.py": {
+      "sha256": "15629f883fdcd2b6f21af4e732fe6cd4cc7e4fcefb5a43521cd735d96d232b0c",
+      "bytes": 32718,
+      "lines": 605
+    },
+    "cmake/guest32_closure.py": {
+      "sha256": "3ef8715088794dc6ad6eb981d014b0e0f806949e3f44d7a29efd5aa7f8618d6c",
+      "bytes": 51744,
+      "lines": 812
+    },
+    "cmake/native_overlay_link.py": {
+      "sha256": "e99600e33cee32e8cab540418e2183ab81cc3f5f9da663577d47704f9fec7996",
+      "bytes": 77272,
+      "lines": 1575
+    },
+    "cmake/native_overlays.cmake": {
+      "sha256": "e8c0a64067eadd2c87c1f2dd9f90eca251e9f2e4372d6e59bb78f2675b128c1a",
+      "bytes": 62567,
+      "lines": 1195
+    },
+    "cmake/trace_build.py": {
+      "sha256": "6c126d36ad27a7cb300f5da62b64270a225e88dfbaa3095697572d7ad0a2b67c",
+      "bytes": 31886,
+      "lines": 535
+    },
+    "cmake/source_cartridge.py": {
+      "sha256": "07d45a8135a8495c3f06829744498604127c6bde34317cf890b6b8c6167f71d6",
+      "bytes": 11010,
+      "lines": 247
+    },
+    "cmake/native_image_graph.py": {
+      "sha256": "60ba32cb11191ae7100e56ac04ae3c0fe4cf07908424f114d84ba08be14fd99d",
+      "bytes": 44134,
+      "lines": 737
+    },
+    "cmake/native_sources.py": {
+      "sha256": "5ea2bcb5d476fc58e93645f126f70c6848033cc08c446d2b53ae97f87664fb45",
+      "bytes": 346407,
+      "lines": 6147
+    },
+    "cmake/build_trace/sitecustomize.py": {
+      "sha256": "6445165efc3aef4a99bde9689f2e37eb60c458b5b789d219fa05f57be109a6fe",
+      "bytes": 2130,
+      "lines": 53
+    },
+    "cmake/data/catalogue.json": {
+      "sha256": "3d78dc3b1e9f472ce1dce68bf7fbe9990375814af4319f0777a2a58cb2fa654c",
+      "bytes": 613674,
+      "lines": 18936
+    },
+    "cmake/assets/asset_manifest.py": {
+      "sha256": "7b4bce3822e127b74ba22b3dbbd6777d833d10bd1b7472abca648fbaca4e4155",
+      "bytes": 40609,
+      "lines": 938
+    }
+  },
+  "runtime_inputs": {
+    "local-runtime/before-gift-reset-20261207-135700.sav": "dd078cccc7a5beea2aecbc04558fdcb060d298369d5e29629b20963c8cb98684",
+    "local-runtime/source-cartridge.nds.sav": "6932db4f8f3c636a12c70d369ae74876a69436071caf54e1aa1a971e286b5c6e",
+    "local-runtime/firmware.bin": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a",
+    "local-runtime/source-cartridge.nds.sav.before-sinjoh-20261207-140859-030721": "bc5c2f1bae429eb2e3bda52d912366688731153ea2a97e06caa54ca056537c40",
+    "local-runtime/casesignal-browser-server.json": "625fa32d9afe386755fa13d58d02ac3babfaaa8f5f84dad4285dcf0e9e349421",
+    "local-runtime/teach_routes.json": "43ccdf870503705f9c15c7a029303de8b29e92b23a6730caad87ff2d7fd660e7",
+    "local-runtime/teach_ecruteak_tree_hp_routes.json": "261d1915d9944fab29b61304bc70a5b690647cc2ea9178d5b45049ef716e1177",
+    "local-runtime/trainer-control.json": "60e5461a9efc8815e8aa5213bffab698ddc645c315393a7af36c42ac3277371f",
+    "local-runtime/casesignal-plaza-auth.json": "74df6a278a178fb05577ebd298afb751ba3aff6857df1e5e9d89005b7a1fa31d",
+    "local-runtime/source-cartridge.nds": "864fe9e974b2132bd14f66bec51732f523a14de1fcaa3809d61bcd9cf654a17f",
+    "local-runtime/plaza-stats/profile-201863377.bin": "e984a5aa190a81ddee56b9322034a8c792a33be06c8882c782394b5ce7a95f83",
+    "local-runtime/plaza-stats/questionnaire.bin": "1e93b96a06fcb7e65c8c8eeb224deb7a8cb0ccdcd4c302034a99c654150964e1",
+    "local-runtime/plaza-stats/survey-201863377.bin": "42229b517adffb9bdd69722ce539e5010b6f1e68c68c1c00e9a2a5503fbb4f04",
+    "local-runtime/plaza-stats/schedule.bin": "006506fd73c87c64b5ce80f1daa53a7a597466983460a457cc6bb2f9966aff0c",
+    "local-runtime/distributions/arceus-tru-2009-hgss.pcd": "e2bb5e12dafd4b70a6b8b49c4e78dfe8b50b827c8a7db905f2a96acb34d0e340",
+    "local-runtime/distributions/beacons/01.bin": "4144453876163f3094019a4a54dece635749c331c834584ad1c7531252237319",
+    "local-runtime/distributions/beacons/00.bin": "abe354dd976b0c4dc94a15a6344c13cdbedc5e06a3a867a9b048f4ddde78482d",
+    "local-runtime/distributions/beacons/02.bin": "dbea92643a2c63c08beabb1e4ab951078bd1952a427dcda5375251c169be6a6d",
+    "local-runtime/distributions/beacons/03.bin": "5b2fb5dbe6861464fe98a467b8bc798a6de3093037a0c455ebe8ef254e4eaebc",
+    "local-runtime/distributions/beacons/07.bin": "b317b392427103c184f046d4fc6e61ce4c88658a5c8972f4fa9c540f50f40e81",
+    "local-runtime/distributions/beacons/06.bin": "3e06b2c3628e1ff841c577bb026bbf1e3e611b6a9be5905e7785688a651b693a",
+    "local-runtime/distributions/beacons/04.bin": "cf41562242122d56eef9d631795b9cdcdd305000a604a502b06412609d580337",
+    "local-runtime/distributions/beacons/05.bin": "bfd3b1a1fecc5b91c8a3e35393cb80c8fed685cd4b8c8a8a6f7cddbdad9fec64",
+    "local-runtime/distributions/beacons/08.bin": "1bfbb56b241435031d95fdf5e893ff5a4f46b9d650168fe617078655977caa74",
+    "local-runtime/distributions/beacons/09-title.bin": "eb2541df9a4ffdf17e199d9137dc8c1a11df61cb2233fc5763d7c1ac1c254a25"
+  }
+}

@@ -11,9 +11,9 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32'),str(ROOT/'tests')]
-from native_data_ir import parse,raw_layout,integer
-from shared import plan
-from native_data_layouts import contracts,validate_inputs
+from native_data_ir import parse, raw_layout, integer
+from image import shared_plan as plan
+from native_data_ir import data_layouts_contracts as contracts, data_layouts_validate_inputs as validate_inputs
 from test_shared_provider_native import block
 
 
@@ -256,7 +256,7 @@ g32_destroy(ram);return 0;}
     run([llvm/'clang','-dynamiclib',out/'writer.O2.o',runtime,'-o',writer])
     run([llvm/'clang','-dynamiclib',out/'reader.O2.o',writer,runtime,'-o',reader])
     for image in (writer,reader):
-        run([sys.executable,ROOT/'cmake/native_overlay_preflight.py','--otool','/usr/bin/otool',image])
+        run([sys.executable,ROOT/'cmake/native_overlay_link.py', "--task", 'native_overlay_preflight','--otool','/usr/bin/otool',image])
     exe=out/'cross-images'
     run([llvm/'clang','-I'+str(ROOT/'hardware_drivers'),host,*objects,writer,reader,runtime,'-o',exe]);run([exe])
     accidental=out/'native-view.c'

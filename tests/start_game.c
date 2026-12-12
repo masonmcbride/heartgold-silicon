@@ -9,6 +9,7 @@
 #include <ntr_host.h>
 #include "nvram.h"
 #include "../hardware_drivers/audio/native_audio.h"
+#include "../hardware_drivers/os/startup.h"
 
 extern void NitroMain(void);
 extern void SIM_pxiInit(void);
@@ -63,6 +64,7 @@ _Noreturn void HG_NativeResetCartridge(u32 parameter)
 
 int main(int argc, char **argv)
 {
+    HG_StartupMark("main");
 
     hg_boot_argv = argv;
 
@@ -77,6 +79,11 @@ int main(int argc, char **argv)
 #ifdef HG_NATIVE_OVERLAYS
     if (!HG_PrepareGameOverlays()) { perror("native overlay registration"); return 1; }
 #endif
+    HG_StartupMark("bindings_ready");
+    if (argc == 2 && strcmp(argv[1], "--check-startup") == 0) {
+        fputs("Native startup check: resident images and every binding verified\n", stderr);
+        return 0;
+    }
     const char *cartridge = argc > 1 ? argv[1] : getenv("HEARTGOLD_CARTRIDGE");
     if (!cartridge) {
         fputs("Pass cartridge image path or set HEARTGOLD_CARTRIDGE\n", stderr);
@@ -99,6 +106,7 @@ int main(int argc, char **argv)
         perror(save); free(default_save); HG_CartridgeShutdown(); return 3;
     }
     fprintf(stderr, "HeartGold save: %s\n", save);
+    HG_StartupMark("cartridge_save_ready");
     free(default_save);
     *(vu32 *)HW_RED_RESERVED = HG_CartridgeIdentity();
     *(vu32 *)HW_BOOT_CHECK_INFO_BUF = HG_CartridgeIdentity();
@@ -114,7 +122,9 @@ int main(int argc, char **argv)
     }
 
     HG_SoundInitialize();
+    HG_StartupMark("sound_ready");
     if (!HG_RuntimeInitialize(HG_SoundRenderPCM)) return 2;
+    HG_StartupMark("desktop_ready");
 
 #ifdef HG_ORIGINAL_ARM7_WIRELESS
     const char *station = getenv("HEARTGOLD_RADIO_STATION");
@@ -166,6 +176,7 @@ int main(int argc, char **argv)
         return 3;
     }
 
+    HG_StartupMark("nitro_main");
     NitroMain();
     CARD_WaitRomAsync();
     CARD_WaitBackupAsync();

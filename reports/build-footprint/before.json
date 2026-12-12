@@ -1,0 +1,13 @@
+{
+  "tracked_files": 172,
+  "tracked_bytes": 9015379,
+  "compiler": {
+    "files": 72,
+    "bytes": 5491425
+  },
+  "cmake": {
+    "files": 101,
+    "bytes": 3529751
+  },
+  "lowerer_bytes": 22404688
+}

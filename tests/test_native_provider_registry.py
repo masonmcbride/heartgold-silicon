@@ -12,14 +12,14 @@ import argparse
 
 LOWERER = None
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cmake'))
-from native_provider_registry import provider, registry, import_records
+from native_overlay_link import provider_registry_provider as provider, provider_registry_registry as registry, provider_registry_import_records as import_records
 
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Mach-O symbol inventory')
 class SymbolInventoryTests(unittest.TestCase):
     def test_batch_creates_independent_deterministic_archives(self):
         if LOWERER is None:self.skipTest('requires the source-built LLVM inventory tool')
-        from native_overlay_link import symbols,object_symbol_reader
+        from native_overlay_link import symbols, object_symbol_reader
         root=Path(__file__).resolve().parents[1]
         build=Path(os.environ.get('HEARTGOLD_TEST_BINARY_DIR',root/'build'))
         cache=(build/'CMakeCache.txt').read_text()

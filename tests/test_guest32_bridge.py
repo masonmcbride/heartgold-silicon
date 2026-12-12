@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import sys
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -53,7 +53,7 @@ def main():
         run([clang,'-I'+str(ROOT/'hardware_drivers'),'-O0','-S','-emit-llvm',source,'-o',dest]);native_irs.append(dest)
     native_ir=out/'native.ll'
     run([bindir/'llvm-link','-S',*native_irs,'-o',native_ir])
-    contract=json.loads((ROOT/'compiler/guest32/dwc_abi.json').read_text())
+    contract=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['dwc_abi']
     ptr=lambda role='borrow',nullable=False,**kw:dict(type='ptr',role=role,nullable=nullable,**kw)
     scalar=lambda t:dict(type=t)
     def call(native,args,result):return dict(native=native,args=args,result=result)
@@ -72,7 +72,7 @@ def main():
     test_contract=copy.deepcopy(contract);test_contract['calls'].update(extra)
     test_contract['exports']['GuestCallback']=call('GuestCallbackHost',[ptr(bytes=64),scalar('i32'),scalar('i64')],ptr('alias',bytes=4,argument=0))
     abi=out/'test-abi.json';abi.write_text(json.dumps(test_contract,indent=2)+'\n')
-    base_abi=ROOT/'compiler/guest32/dwc_abi.json'
+    base_abi=build/'guest32-abi/dwc.json'
     common=['--native-ir',native_ir,'--prefix','guest32_']
     roots=['--entry','DWCi_GetNewMatchKeyID','--entry','DWCi_ClearMatchKeys']
     # Full-member admission is mandatory for game providers; preserve its exact
@@ -84,7 +84,7 @@ def main():
     entry=next(e for e in entries if e['file'].endswith('/soc_inet.c'))
     args=entry.get('arguments') or shlex.split(entry['command']);i=args.index('-o');del args[i:i+2]
     flags=[v for v in args[1:] if v not in ('-c',entry['file'])]
-    sys.path.insert(0,str(ROOT/'cmake'));import native_sources
+    sys.path.insert(0,str(ROOT/'cmake'));import native_sources as native_sources
     mi=out/'mi_memory.c'
     text=(game/'lib/NitroSDK/src/mi/mi_memory.c').read_text()
     mi.write_text(native_sources.asset_types('native-mi-clear32',text,game/'lib/NitroSDK/src/mi/mi_memory.c'))

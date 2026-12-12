@@ -9,8 +9,8 @@ import test_shared_provider_native as provider
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'cmake'))
-import native_assembly_data as assembly
-from native_data_ir import parse,raw_layout
+import native_data_ir as assembly
+from native_data_ir import parse, raw_layout
 
 class DataTests(unittest.TestCase):
     setUp=provider.ProviderTests.setUp
@@ -19,14 +19,14 @@ class DataTests(unittest.TestCase):
     def test_complete_members_and_unchanged_scalar_aliases(self):
         game=ROOT/'upstream/pokeheartgold'
         for original in ['asm/spin_trade_data.o','asm/spin_trade_flow_data.o','lib/NitroDWC/asm/dwc_account_data.o']:
-            blocks=assembly.recipe(game,original)
-            source=self.work/(Path(original).stem+'.S');source.write_text(assembly.emit_reviewed(blocks))
+            blocks=assembly.assembly_data_recipe(game,original)
+            source=self.work/(Path(original).stem+'.S');source.write_text(assembly.assembly_data_emit_reviewed(blocks))
             obj=source.with_suffix('.o')
             fixture_run(['clang','-arch','arm64','-c',str(source),'-o',str(obj)],check=True,capture_output=True)
-            self.assertTrue(assembly.validate_object(obj,blocks)['validated'])
+            self.assertTrue(assembly.assembly_data_validate_object(obj,blocks)['validated'])
             if original=='asm/spin_trade_data.o':
                 old_sections,labels,_=raw_layout(parse(game/'asm/spin_trade_data.s'))
-                raw,sections,_=assembly.read_object(obj)
+                raw,sections,_=assembly.assembly_data_read_object(obj)
                 # Independently inspect the two raw cross-label reads at +28/+32
                 # performed by the original consumer at indices 7 and 8.
                 section=next(s for s in sections if s['name']=='__const')

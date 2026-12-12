@@ -8,8 +8,8 @@ import tempfile
 import os
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
-from native_image_graph import graph,ownership,configure,parse_manifest,EMPTY_OVERLAYS,original_membership
-from native_graph_report import report, executable_diagnostic, image_accounting
+from native_image_graph import graph, ownership, configure, parse_manifest, EMPTY_OVERLAYS, original_membership
+from native_image_graph import graph_report_report as report, graph_report_executable_diagnostic as executable_diagnostic, graph_report_image_accounting as image_accounting
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -44,7 +44,7 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len({i['id'] for i in model['images'].values() if i['kind']=='Overlay'}),129)
         self.assertFalse(set(i['name'] for i in empty) &
                          {owner for owners in model['ownership'].values() for owner in owners})
-        from native_overlay_manifest import select
+        from native_image_graph import overlay_manifest_select as select
         for image in empty:
             with self.assertRaisesRegex(ValueError, 'No native providers'):
                 select(model['images'], [image['name']], game)
@@ -178,7 +178,7 @@ class GraphTests(unittest.TestCase):
             for relative in MAIN_NATIVE_SOURCES:
                 self.assertIn('"'+str((ROOT/'upstream/pokeheartgold'/relative).resolve())+'"',sources)
             self.assertIn('native_data_ir.py',generated)
-            self.assertIn('native_data_layouts.json',generated)
+            self.assertIn('catalogue.json.gz',generated)
             self.assertIn('add_custom_command(OUTPUT',generated)
 
 

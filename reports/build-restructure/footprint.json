@@ -1,0 +1,61 @@
+{
+  "baseline": {
+    "compiler_files": 71,
+    "cmake_files": 92,
+    "compiler_source_lines": 10249,
+    "cmake_source_lines": 28064,
+    "notes": "Physical source lines include declarative Python tables; exclude JSON, generated files and bytecode."
+  },
+  "before_bytes": {
+    "compiler": 3842314,
+    "cmake": 2108695
+  },
+  "after": {
+    "compiler": {
+      "files": 12,
+      "source_lines": 10304,
+      "bytes": 3889682,
+      "data_bytes": 3285155,
+      "paths": [
+        "compiler/assets/compiler.cpp",
+        "compiler/assets/constants.json.gz",
+        "compiler/assets/tool.c",
+        "compiler/guest32/CMakeLists.txt",
+        "compiler/guest32/bridges.c",
+        "compiler/guest32/catalogue.json",
+        "compiler/guest32/closure.py",
+        "compiler/guest32/codegen.cpp",
+        "compiler/guest32/image.py",
+        "compiler/guest32/lower.cpp",
+        "compiler/guest32/main_provider_abi.json.gz",
+        "compiler/guest32/native_object.cpp"
+      ]
+    },
+    "cmake": {
+      "files": 15,
+      "source_lines": 19551,
+      "bytes": 1660953,
+      "data_bytes": 613674,
+      "paths": [
+        "cmake/assets/asset_manifest.py",
+        "cmake/build_trace/sitecustomize.py",
+        "cmake/data/catalogue.json",
+        "cmake/guest32.cmake",
+        "cmake/guest32_closure.py",
+        "cmake/heartgold.cmake",
+        "cmake/native_data_ir.py",
+        "cmake/native_image_graph.py",
+        "cmake/native_overlay_link.py",
+        "cmake/native_overlays.cmake",
+        "cmake/native_sources.py",
+        "cmake/profile_build.py",
+        "cmake/source_cartridge.py",
+        "cmake/trace_build.py",
+        "cmake/wl_arm7_guest32.py"
+      ]
+    },
+    "combined_source_lines": 29855,
+    "combined_bytes": 5550635,
+    "lowerer_bytes": 773216
+  }
+}

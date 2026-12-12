@@ -5,6 +5,9 @@
 ./build.sh --verbose
 ```
 
+Use `./build.sh --help-env` or `./run_cmd --help-env` to list supported
+environment settings, values and defaults. See [the complete catalogue](ENVIRONMENT.md).
+
 Use Apple Silicon macOS with Homebrew, Git and Xcode with its Metal compiler
 and library linker installed.
 The entrypoint selects LLVM 23 for C/C++, Apple's Objective-C++/Metal tools,
@@ -94,7 +97,32 @@ uv run tools/radio/encode_distribution.py event.pcd local-runtime/distributions/
 Use `HEARTGOLD_RADIO_STATION=/path/to/station ./run_cmd` to select another station,
 or `HEARTGOLD_RADIO_STATION= ./run_cmd` to disable virtual wireless.
 The encoder preserves event contents; it does not convert incompatible events.
-No distribution selector interface is included.
+Archived decoded `.wc4` Pokemon cards are re-encoded into their original Gen IV
+PK4 wire representation before beacon generation.
+
+The two Korean shiny Raikou events are also installed as separate stations:
+
+```sh
+./run_cmd --gift raikou-shinsegae
+./run_cmd --gift raikou-cgv
+```
+
+Launch one at a time. At the title menu select **Mystery Gift → Receive Gift →
+Get via Wireless**, confirm the gift, and let the original game finish saving.
+After returning to the game, speak to the deliveryman in a Poké Mart with room
+in your party and save normally. Quit before launching the other station.
+The Shinsegae card is ID 28 / OT trainer ID 09180; the later CGV card is ID 30 /
+OT trainer ID 12160. Their distinct receipt IDs allow both on the same save.
+They retain their Korean names, OT, title and text. The native text renderer
+uses macOS font fallback for characters missing from the cartridge font,
+including the Korean titles and names. No card metadata, Pokemon identity, moves,
+shiny status or recipient compatibility was translated or changed.
+
+`./run_cmd --gift arceus` explicitly selects the original Arceus station;
+plain `./run_cmd` retains that default. `HEARTGOLD_RADIO_STATION` still selects
+arbitrary external stations when `--gift` is not passed. These launches use the
+same canonical save and firmware, without clearing existing gifts or editing
+party/PC data. See [the event provenance and verification report](../reports/raikou-distributions/README.md).
 
 Local Wi-Fi Plaza remains opt-in:
 
@@ -150,9 +178,8 @@ is specific to that legacy layout; authentic DS saves should not be migrated.
 Pokémon and Wonder Card sizes now match their DS serialized layouts, but no
 independent authentic DS save fixture has been tested here. The bounded audit
 found `SysInfo` still occupies 104 native bytes versus 92 with the original ARM32
-headers, so complete save compatibility is not established. The canonical save
-keeps the checkpoint before Arceus reception, with no Wonder Cards or pending
-gifts. The original game automatically saves a successfully received card. To
+headers, so complete save compatibility is not established. The original game
+automatically saves a successfully received card. To
 repeat wireless reception while keeping your current story progress, close the
 game and clear Mystery Gift before each attempt:
 
@@ -166,6 +193,36 @@ file instead. It clears all Wonder Cards, pending gifts and event receipt flags
 in both banks, repairs checksums, and preserves menu unlock state and all other
 save data. Already redeemed Pokemon remain in your party or PC. Invalid saves
 are rejected before writing. Only the migrated native save layout is supported.
+
+To remove just the Raikou cards and allow receiving those events again, close
+the game first, then run:
+
+```sh
+uv run tools/clear_mystery_gift.py --event raikou
+```
+
+Use `--event raikou-shinsegae`, `--event raikou-cgv`, or `--event arceus` for one
+event. Other cards, pending gifts, and receipt flags are preserved. In the game,
+**Mystery Gift → Check Card → select a card → Trash** uses the original game's
+confirmation and save process; it retains receipt history, as on the cartridge.
+
+## Names and multilingual text
+
+The original cartridge font remains in use for its supported characters. Missing
+glyphs use cached CoreText font fallback, converted into the game's normal tiled
+text and palette format. Korean, Japanese, Chinese and Latin text can appear
+together. Coverage depends on installed macOS fonts; this does not provide full
+complex-script shaping, right-to-left layout, or multi-character emoji shaping.
+
+On a naming screen, press **⌘U** to open the native text field and use any macOS
+keyboard/input method, or **⌘V** to paste a name. Confirm the entry in the game
+normally. This supports future Ho-Oh nicknames such as `鳳王` or `凤王`; no Pokémon
+is renamed automatically. Names retain the game's existing storage limits
+(normally ten 16-bit slots for Pokémon; supplementary characters use two slots).
+Input is normalized to NFC and rejected if it exceeds the limit or contains
+control characters. Native text extensions retain all original game IDs and
+reserve unused IDs for additional Unicode characters. Extended names are for
+this native port; stock DS games do not have these added glyphs or mappings.
 
 ## DualSense controller
 

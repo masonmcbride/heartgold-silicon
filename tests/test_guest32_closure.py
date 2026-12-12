@@ -8,10 +8,10 @@ import subprocess
 import sys
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
-from native_data_ir import parse,raw_layout,integer
+from native_data_ir import parse, raw_layout, integer
 
 
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 from provider_software_execution import compile_step
 
 def main():
@@ -29,11 +29,11 @@ def main():
         return r.stdout+r.stderr
     image=b/'guest32-ovy38-image';catalog=json.loads((image/'image.json').read_text());coverage=json.loads((image/'coverage.json').read_text())
     assert coverage['summary']['compiled']==8 and coverage['summary']['data_represented']==2 and coverage['summary']['complete_compilation']
-    register=json.loads((ROOT/'compiler/guest32/ovy38_registers.json').read_text())
+    register=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['ovy38_registers']
     old=run(['git','-C',game,'show',register['provenance']['commit']+':'+register['provenance']['path']])
     assert hashlib.sha256(old.encode()).hexdigest()==register['provenance']['sha256']
     for proof in register['original_functions'].values():assert proof in old
-    data_proof=json.loads((ROOT/'compiler/guest32/original_data_layouts.json').read_text())['lib/NitroDWC/asm/http_data.s']
+    data_proof=json.loads((ROOT/'compiler/guest32/catalogue.json').read_text())['original_data_layouts']['lib/NitroDWC/asm/http_data.s']
     historical_data=old[old.index('\t.data\n'):old.index('\t.bss\n')]
     assert hashlib.sha256(historical_data.encode()).hexdigest()==data_proof['provenance']['section_sha256']
     # Independent source snapshots versus the actual generated loader functions.

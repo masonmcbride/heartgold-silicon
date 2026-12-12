@@ -14,13 +14,13 @@ p.add_argument('--images',action='store_true')
 p.add_argument('--image',type=int,choices=(39,40))
 a=p.parse_args();build=a.build.resolve();root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'cmake'))
-import native_assembly_data as assembly
+import native_data_ir as assembly
 import global_terminal_data_validation as data
-import native_overlay_manifest as manifest
+import native_image_graph as manifest
 work=build/'global-terminal-integration';work.mkdir(parents=True,exist_ok=True)
 game=root/'upstream/pokeheartgold'
 selection={i['id']:i for i in json.loads((build/'native-overlays/selection.json').read_text())}
-original=manifest.parse_manifest(game/'main.lsf')
+original=manifest.overlay_manifest_parse_manifest(game/'main.lsf')
 assert selection[39]['objects']==original['OVY_39']['objects'] and len(selection[39]['sources'])==5
 assert selection[39]['after']==['OVY_38'] and selection[40]['after']==['OVY_39']
 assert selection[40]['objects']==original['OVY_40']['objects'] and len(selection[40]['sources'])==21
@@ -49,12 +49,12 @@ for name in ['global_terminal_data','global_terminal_socket_data']:
     emitted=b''.join(b['bytes'] for b in blocks)
     if name=='global_terminal_data':emitted=emitted[:len(expected)]
     assert emitted==expected
-    assert assembly.emit(game,original_object)==assembly.emit(game,original_object)
-    for dep in assembly.recipe_dependencies(original_object):assert (game/dep).is_file()
-    assert str(root/'cmake/data/native_data_layouts.json') in assembly.recipe_script_dependencies(original_object)
-    assert not any('global_terminal' in p for p in assembly.recipe_script_dependencies(original_object))
+    assert assembly.assembly_data_emit(game,original_object)==assembly.assembly_data_emit(game,original_object)
+    for dep in assembly.assembly_data_recipe_dependencies(original_object):assert (game/dep).is_file()
+    assert str(root/'cmake/data/catalogue.json.gz') in assembly.assembly_data_recipe_script_dependencies(original_object)
+    assert not any('global_terminal' in p for p in assembly.assembly_data_recipe_script_dependencies(original_object))
     # The shared validator must agree with the independent source-specific oracle.
-    assert assembly.validate_object(obj, assembly.recipe(game, original_object))['validated']
+    assert assembly.assembly_data_validate_object(obj, assembly.assembly_data_recipe(game, original_object))['validated']
 # Reject corrupt data and alias nlists using the independent Mach-O reader.
 obj=build/'CMakeFiles/heartgold_overlay_39.dir/native-overlays/data/asm/global_terminal_socket_data.S.o'
 original_bytes=obj.read_bytes();blocks=data.recipe(game,'asm/global_terminal_socket_data.o')
@@ -104,7 +104,7 @@ if a.images or a.image:
         header=image.read_bytes()[:32]
         assert header[:8]==bytes.fromhex('cffaedfe0c000001') and int.from_bytes(header[12:16],'little')==6
         assert int.from_bytes(header[24:28],'little')&0x81==0x81, 'Require two-level binding and MH_NOUNDEFS'
-        run([sys.executable,'-B',str(root/'cmake/native_overlay_preflight.py'),'--otool','otool',str(image)])
+        run([sys.executable,'-B',str(root/'cmake/native_overlay_link.py'), "--task", 'native_overlay_preflight','--otool','otool',str(image)])
         exported=run(['nm','-gU',str(image)])
         exports={line.split()[-1] for line in exported.splitlines() if line.split()}
         archive=build/f'libheartgold_overlay_{ident}.a'

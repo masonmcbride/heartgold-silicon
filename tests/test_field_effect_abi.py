@@ -7,7 +7,7 @@ import subprocess
 import sys
 import re
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build',type=Path,required=True)
@@ -127,7 +127,7 @@ print(run([str(work/'test')]),end='')
 # Check every original typed field-effect callback state against the native
 # pool's storage, including states outside the newly converted data members.
 sys.path.insert(0,str(root/'cmake'))
-import native_sources
+import native_sources as native_sources
 state_probes={}
 game=root/'upstream/pokeheartgold'
 for original in sorted((game/'src').rglob('*.c')):

@@ -13,14 +13,28 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT/'build'
 sys.path.insert(0, str(ROOT/'cmake'))
-spec = importlib.util.spec_from_file_location('build_trace_report', ROOT/'cmake/build_trace/report.py')
+spec = importlib.util.spec_from_file_location('build_trace_report', ROOT/'cmake/trace_build.py')
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
 
 
 class TraceTests(unittest.TestCase):
+    def test_merged_driver_tasks_keep_distinct_trace_groups(self):
+        cases = [
+            ('closure.py', 'finish', 'Provider closure pipeline'),
+            ('guest32_closure.py', None, 'Provider closure pipeline'),
+            ('closure.py', 'semantic_slots', 'ABI census and approval publication'),
+            ('closure.py', 'plan', 'Original asset generation'),
+        ]
+        for script, task, expected in cases:
+            with self.subTest(script=script, task=task):
+                command = ['python', '/repo/compiler/guest32/' + script]
+                if task:
+                    command += ['--task', task]
+                self.assertEqual(report.group('custom', command), expected)
+
     def test_resource_counters_and_missing_data(self):
-        from build_trace.resources import read
+        from trace_build import resources_read as read
         BUILD.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory(dir=BUILD,prefix='trace-counters-') as temp:
             path=Path(temp)/'time.txt'
@@ -52,7 +66,7 @@ class TraceTests(unittest.TestCase):
             self.assertEqual(row['elapsed_ns'],row['end_ns']-row['start_ns'])
             stages=[dict(name='Synthetic',start=row['start'],end=row['end'],status=7)]
             (trace/'stages.json').write_text(json.dumps(stages))
-            command=[sys.executable,'-B',str(ROOT/'cmake/build_trace/report.py'),str(trace)]
+            command=[sys.executable,'-B',str(ROOT/'cmake/trace_build.py'),'--task','report',str(trace)]
             subprocess.run(command,check=True,capture_output=True)
             subprocess.run([*command,'--compare',str(trace)],check=True,capture_output=True)
             diff=json.loads((trace/'comparison.json').read_text())
@@ -77,7 +91,7 @@ class TraceTests(unittest.TestCase):
             child2=dict(child,start=2,end=8,pid=12,command=['clang','-c','input.c','-o','b.o'])
             for i,row in enumerate((parent,child,child2)):
                 (trace/'subprocesses'/f'{i}.json').write_text(json.dumps(row))
-            result=report.report(trace,[dict(name='Synthetic',start=0,end=10,status=0)])
+            result=report.session_report(trace,[dict(name='Synthetic',start=0,end=10,status=0)])
             self.assertEqual(result['parent_child_attribution'][0]['outside_observed_children_seconds'],3)
             self.assertEqual(result['repeated_command_candidates'][0]['invocations'],2)
             self.assertEqual(result['stages']['Synthetic']['subprocess_active_wall_seconds'],10)
@@ -86,9 +100,9 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(report.union([(0,3),(1,2),(2,5),(7,8)]),6)
         a=['clang','-c','input.c','-o','a.o','-MF','a.d']
         b=['clang','-c','input.c','-o','b.o','-MF','b.d']
-        self.assertEqual(report.compiler_key(a,'/tmp'),report.compiler_key(b,'/tmp'))
-        self.assertNotEqual(report.compiler_key(a,'/tmp'),report.compiler_key(b+['-O2'],'/tmp'))
-        self.assertIsNone(report.compiler_key(['clang','a.o','-o','app'],'/tmp'))
+        self.assertEqual(report.session_compiler_key(a,'/tmp'),report.session_compiler_key(b,'/tmp'))
+        self.assertNotEqual(report.session_compiler_key(a,'/tmp'),report.session_compiler_key(b+['-O2'],'/tmp'))
+        self.assertIsNone(report.session_compiler_key(['clang','a.o','-o','app'],'/tmp'))
 
     def test_nested_processes_failure_binary_and_timeout(self):
         build = BUILD
@@ -120,7 +134,7 @@ except subprocess.TimeoutExpired:
             self.assertEqual(len(records),6)
             self.assertEqual(sorted(r['status'] for r in records),[-9,0,0,0,0,7])
             self.assertTrue(all(r['end']>=r['start'] and r['phase']=='Synthetic' for r in records))
-            result=report.report(trace,[dict(name='Synthetic',start=start,end=end,status=0)])
+            result=report.session_report(trace,[dict(name='Synthetic',start=start,end=end,status=0)])
             phase=result['stages']['Synthetic']
             self.assertLessEqual(phase['subprocess_active_wall_seconds'],phase['wall_seconds'])
             self.assertTrue((trace/'summary.txt').exists())

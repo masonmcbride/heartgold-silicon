@@ -1,0 +1,12 @@
+{
+  "Native build": 47.7,
+  "Testing": 23.9,
+  "Dependencies and configure": 8.6,
+  "CTest evidence": 6.2,
+  "Bootstrap": 1.0,
+  "Source audit": 0.4,
+  "Symbol closure": 0.1,
+  "ARM64 executable": 0.0,
+  "total_seconds": 88.1,
+  "precision": "Rounded console stage times; exact timings.json was replaced by the next canonical run."
+}

@@ -10,7 +10,7 @@ sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
 from native_overlay_link import generate_contracts
 
 
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 from provider_software_execution import compile_step
 
 def main():

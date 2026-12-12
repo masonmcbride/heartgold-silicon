@@ -12,7 +12,7 @@ import time
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from semantic_slots import canonical,codegen,identity,launch,publish_approvals,approval_path
+from closure import semantic_slots_canonical as canonical, semantic_slots_codegen as codegen, semantic_slots_identity as identity, semantic_slots_launch as launch, semantic_slots_publish_approvals as publish_approvals, semantic_slots_approval_path as approval_path
 
 class LauncherTests(unittest.TestCase):
     def test_removed_approval_is_deleted_using_declared_output_ownership(self):
@@ -20,7 +20,7 @@ class LauncherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=BUILD) as name:
             out=Path(name);ir=out/'members/first/original.bc'
             row=dict(command=['clang','-c','source.c','-o','object.o'],directory=name,ir=str(ir))
-            with patch('semantic_slots.approval_text',return_value='{}\n'), patch.object(Path,'glob',side_effect=AssertionError('output discovery')):
+            with patch('closure.semantic_slots_approval_text',return_value='{}\n'), patch.object(Path,'glob',side_effect=AssertionError('output discovery')):
                 publish_approvals(out,[row])
                 approval=ir.with_name('codegen.json')
                 self.assertTrue(approval.exists())

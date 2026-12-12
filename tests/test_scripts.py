@@ -10,14 +10,15 @@ import unittest
 import contextlib
 import io
 import sys
+import textwrap
 from unittest.mock import patch
 
 # Match the module search path used when executing the production runner.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cmake'))
-import test_proofs as proofs
+import profile_build as proofs
 
 spec = importlib.util.spec_from_file_location(
-    "converter", Path(__file__).resolve().parents[1] / "cmake/assets/build_heartgold_script.py"
+    "converter", Path(__file__).resolve().parents[1] / "cmake/assets/asset_manifest.py"
 )
 converter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(converter)
@@ -32,6 +33,69 @@ trace = importlib.util.module_from_spec(trace_spec)
 trace_spec.loader.exec_module(trace)
 
 
+class StartupMeasurement(unittest.TestCase):
+    def setUp(self):
+        spec=importlib.util.spec_from_file_location('measure_startup',Path(__file__).resolve().parents[1]/'tools/measure_startup.py')
+        self.measure=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.measure)
+
+    def test_actual_presentation_time_and_isolated_runtime_writes(self):
+        with tempfile.TemporaryDirectory(dir=DepfilePaths.work) as directory:
+            root=Path(directory);report=root/'reports';report.mkdir()
+            runtime={key:root/name for key,name in (('save','test.sav'),('firmware','firmware.bin'),('cartridge','test.nds'))}
+            for path in runtime.values():path.write_bytes(b'original')
+            launcher=root/'run_cmd'
+            launcher.write_text('#!'+sys.executable+'\n'+textwrap.dedent('''\
+                import os,time
+                from pathlib import Path
+                Path(os.environ['HEARTGOLD_SAVE']).write_bytes(b'test writes only to its copy')
+                print('HG_STARTUP stage=main ns='+str(time.clock_gettime_ns(time.CLOCK_MONOTONIC)),flush=True)
+                presented=time.perf_counter_ns()
+                time.sleep(0.04)
+                print('HG_STARTUP stage=first_present ns='+str(time.clock_gettime_ns(time.CLOCK_MONOTONIC))+' presented_ns='+str(presented),flush=True)
+                time.sleep(10)
+            '''));launcher.chmod(0o700)
+            with patch.object(self.measure,'ROOT',root):
+                result=self.measure.trial(report,'test',1,runtime,None)
+            self.assertGreaterEqual(result['first_present_ms'],0)
+            self.assertGreater(result['stages_ms']['first_present']-result['first_present_ms'],30)
+            self.assertFalse(result['timed_out'])
+            self.assertTrue(all(path.read_bytes()==b'original' for path in runtime.values()))
+
+    def test_clean_retains_runtime_inputs_and_records_without_archiving_binaries(self):
+        with tempfile.TemporaryDirectory(dir=DepfilePaths.work) as directory:
+            root=Path(directory);build=root/'build/game';build.mkdir(parents=True)
+            report=root/'reports';report.mkdir()
+            (build/'logs').mkdir();(build/'logs/cold-build.log').write_text('retained')
+            (build/'test.sav').write_bytes(b'save');(build/'heartgold').write_bytes(b'disposable executable')
+            with patch.object(self.measure,'ROOT',root),patch.object(self.measure,'BUILD',build):
+                self.measure.clean(report,'test')
+            self.assertFalse(build.exists())
+            self.assertEqual((root/'local-runtime/preserved-before-clean/test.sav').read_bytes(),b'save')
+            self.assertEqual((report/'test-previous-build-records/logs/cold-build.log').read_text(),'retained')
+            self.assertFalse(list(report.rglob('heartgold')))
+
+
+class FixtureCompilation(unittest.TestCase):
+    def test_first_preparation_is_reusable_when_ir_output_now_exists(self):
+        from fixture_state import workspace, run
+        compiler=subprocess.check_output(['xcrun','--find','clang'],text=True).strip()
+        with tempfile.TemporaryDirectory(dir=DepfilePaths.work) as directory:
+            root=Path(directory);work=root/'work';work.mkdir()
+            source=work/'provider.c';source.write_text('int value(void){return 7;}\n')
+            output=work/'provider.ll'
+            command=[compiler,'-S','-emit-llvm',str(source),'-o',str(output)]
+            with workspace(root,self,work=work):
+                with patch.dict(os.environ,HEARTGOLD_TEST_STATE='prepare'):
+                    first=run(command,capture_output=True,text=True,check=True)
+                self.assertFalse(first.cache_hit)
+                with patch.dict(os.environ,HEARTGOLD_TEST_STATE='consume'):
+                    second=run(command,capture_output=True,text=True,check=True)
+                    self.assertTrue(second.cache_hit)
+                    source.write_text('int value(void){return 8;}\n')
+                    with self.assertRaisesRegex(RuntimeError,'missing or stale'):
+                        run(command,capture_output=True,text=True,check=True)
+
+
 class TestEvidence(unittest.TestCase):
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory(dir=DepfilePaths.work)
@@ -40,52 +104,52 @@ class TestEvidence(unittest.TestCase):
         self.build=self.root/'build/game';self.build.mkdir(parents=True)
         self.source=self.root/'source.cpp';self.source.write_text('old')
         self.artifact=self.build/'active.o';self.artifact.write_bytes(b'object')
-        for attribute,value in [('ROOT',self.root),('SOURCES',('source.cpp',))]:
+        for attribute,value in [('test_proofs_ROOT',self.root),('test_proofs_SOURCES',('source.cpp',))]:
             patched=patch.object(proofs,attribute,value);patched.start();self.addCleanup(patched.stop)
-        patched=patch.object(proofs,'context',return_value=dict(tests=1,toolchain='first'))
+        patched=patch.object(proofs,'test_proofs_context',return_value=dict(tests=1,toolchain='first'))
         self.context=patched.start();self.addCleanup(patched.stop)
         patched=patch.dict(os.environ,{'HEARTGOLD_FULL_TESTS':'0'})
         patched.start();self.addCleanup(patched.stop)
 
     def record(self):
-        self.assertTrue(proofs.perform(self.build,False))
+        self.assertTrue(proofs.test_proofs_perform(self.build,False))
 
     def test_fresh_record_reuses_file_digests_after_context_changes(self):
         self.record();self.context.return_value=dict(tests=1,toolchain='changed')
-        self.assertFalse(proofs.perform(self.build,True))
-        with patch.object(proofs,'file_hash',side_effect=AssertionError('unchanged file rehashed')):
+        self.assertFalse(proofs.test_proofs_perform(self.build,True))
+        with patch.object(proofs,'test_proofs_file_hash',side_effect=AssertionError('unchanged file rehashed')):
             self.record()
-            self.assertTrue(proofs.perform(self.build,True))
+            self.assertTrue(proofs.test_proofs_perform(self.build,True))
 
     def test_changed_bytes_invalidate_even_with_preserved_size_and_mtime(self):
         self.record();before=self.source.stat()
         self.source.write_text('new');os.utime(self.source,ns=(before.st_atime_ns,before.st_mtime_ns))
-        self.assertFalse(proofs.perform(self.build,True))
-        self.record();self.assertTrue(proofs.perform(self.build,True))
+        self.assertFalse(proofs.test_proofs_perform(self.build,True))
+        self.record();self.assertTrue(proofs.test_proofs_perform(self.build,True))
 
     def test_active_artifact_changes_and_inventory_changes_invalidate(self):
         self.record();self.artifact.write_bytes(b'changed')
-        self.assertFalse(proofs.perform(self.build,True));self.record()
+        self.assertFalse(proofs.test_proofs_perform(self.build,True));self.record()
         extra=self.build/'new-input.bin';extra.write_bytes(b'new')
-        self.assertFalse(proofs.perform(self.build,True));self.record()
-        extra.unlink();self.assertFalse(proofs.perform(self.build,True))
+        self.assertFalse(proofs.test_proofs_perform(self.build,True));self.record()
+        extra.unlink();self.assertFalse(proofs.test_proofs_perform(self.build,True))
 
     def test_archived_provider_generations_do_not_invalidate_active_inputs(self):
         archive=self.build/'provider-closure170.previous-test';archive.mkdir()
         (archive/'old.o').write_bytes(b'old');self.record()
         (archive/'old.o').write_bytes(b'changed')
-        self.assertTrue(proofs.perform(self.build,True))
+        self.assertTrue(proofs.test_proofs_perform(self.build,True))
         active=self.build/'provider-closure170';active.mkdir();(active/'current.o').write_bytes(b'active')
-        self.assertFalse(proofs.perform(self.build,True))
+        self.assertFalse(proofs.test_proofs_perform(self.build,True))
 
     def test_failed_receipt_and_explicit_full_testing_cannot_reuse_success(self):
         import json
-        self.record();path=proofs.receipt_path(self.build);receipt=json.loads(path.read_text())
+        self.record();path=proofs.test_proofs_receipt_path(self.build);receipt=json.loads(path.read_text())
         receipt['full_suite_passed']=False;path.write_text(json.dumps(receipt))
-        self.assertFalse(proofs.perform(self.build,True))
+        self.assertFalse(proofs.test_proofs_perform(self.build,True))
         self.record()
         with patch.dict(os.environ,{'HEARTGOLD_FULL_TESTS':'1'}):
-            self.assertFalse(proofs.perform(self.build,True))
+            self.assertFalse(proofs.test_proofs_perform(self.build,True))
 
 
 class BuildTrace(unittest.TestCase):
@@ -319,19 +383,19 @@ file(APPEND "${CMAKE_BINARY_DIR}/visits" "configured\\n")
 
 class InitializerConversion(unittest.TestCase):
     def test_battle_equ_constants_preserve_values(self):
-        self.assertEqual(converter.normalize_initializers('    .equ FALSE 0\n    .equ TRUE 1\n'),
+        self.assertEqual(converter.build_heartgold_script_normalize_initializers('    .equ FALSE 0\n    .equ TRUE 1\n'),
                          '    .equ FALSE, 0\n    .equ TRUE, 1\n')
-        self.assertEqual(converter.normalize_initializers('.equ TRUE, 1\n'), '.equ TRUE, 1\n')
+        self.assertEqual(converter.build_heartgold_script_normalize_initializers('.equ TRUE, 1\n'), '.equ TRUE, 1\n')
 
     def test_tabs_and_lowercase_n_in_argument(self):
         self.assertEqual(
-            converter.normalize_initializers("\tInitScriptEntry_OnResume entry, 0\n"),
+            converter.build_heartgold_script_normalize_initializers("\tInitScriptEntry_OnResume entry, 0\n"),
             "\tInitScriptEntry_OnResume entry\n",
         )
 
     def test_both_macros_and_zero_script_id(self):
         self.assertEqual(
-            converter.normalize_initializers(
+            converter.build_heartgold_script_normalize_initializers(
                 "  InitScriptEntry_OnTransition 0, 0\n\n"
                 "  InitScriptEntry_OnResume 17\n"
             ),
@@ -340,12 +404,12 @@ class InitializerConversion(unittest.TestCase):
 
     def test_does_not_consume_next_line_or_other_macros(self):
         source = "OtherMacro 1, 0\nInitScriptEntry_OnResume \nnext, 0\n"
-        self.assertEqual(converter.normalize_initializers(source), source)
+        self.assertEqual(converter.build_heartgold_script_normalize_initializers(source), source)
 
     def test_rejects_unverified_argument_changes(self):
         for arguments in ("entry, 1", "entry, 0, 0", ", 0", "entry, unknown"):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):
-                converter.normalize_initializers("InitScriptEntry_OnResume " + arguments)
+                converter.build_heartgold_script_normalize_initializers("InitScriptEntry_OnResume " + arguments)
 
 
 class ObjectAdmission(unittest.TestCase):
@@ -381,15 +445,15 @@ class ObjectAdmission(unittest.TestCase):
                             '--clang', tool('CMAKE_C_COMPILER'),
                             '--objcopy', tool('HG_ASSET_OBJCOPY'),
                             '--readelf', tool('HG_ASSET_READELF')]
-                    with patch.object(sys, 'argv', argv), patch.object(converter, 'run', wraps=converter.run) as calls:
+                    with patch.object(sys, 'argv', argv), patch.object(converter, 'build_heartgold_script_run', wraps=converter.build_heartgold_script_run) as calls:
                         if isinstance(expected, bytes):
-                            converter.main()
+                            converter.build_heartgold_script_main()
                             self.assertEqual(binary.read_bytes(), expected)
-                            self.assertIn(converter.depfile_escape(source),
+                            self.assertIn(converter.build_heartgold_script_depfile_escape(source),
                                           (work / (name + '.d')).read_text())
                         else:
                             with self.assertRaisesRegex(ValueError, expected):
-                                converter.main()
+                                converter.build_heartgold_script_main()
                             self.assertFalse(binary.exists())
                         inspections = [c for c in calls.call_args_list
                                        if c.args[0][0] == tool('HG_ASSET_READELF')]
@@ -406,13 +470,13 @@ class DepfilePaths(unittest.TestCase):
             source.write_text("input")
             os.utime(source, (100, 100))
             os.utime(target, (200, 200))
-            escaped_target = converter.depfile_escape(target)
-            escaped_source = converter.depfile_escape(source)
+            escaped_target = converter.build_heartgold_script_depfile_escape(target)
+            escaped_source = converter.build_heartgold_script_depfile_escape(source)
             dep = root / "generated.d"
             dep.write_text(f"{escaped_target}: {escaped_source}\n")
             makefile = root / "Makefile"
             makefile.write_text(
-                f"include {converter.depfile_escape(dep)}\n"
+                f"include {converter.build_heartgold_script_depfile_escape(dep)}\n"
                 f"{escaped_target}:\n\t@echo REBUILT\n"
             )
             command = ["make", "--no-print-directory", "-f", str(makefile), "-n", str(target)]

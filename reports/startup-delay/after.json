@@ -1,0 +1,29 @@
+{
+  "method": "Full canonical build then run_cmd; first launch distinguished from repeated launches; actual Metal presentedTime; no debugger; no OS cache purge",
+  "label": "after",
+  "clean_build": true,
+  "dyld_statistics": false,
+  "runtime": {
+    "save": {
+      "path": "local-runtime/startup-measurement-inputs/source-cartridge.nds.sav",
+      "sha256": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3"
+    },
+    "cartridge": {
+      "path": "local-runtime/source-cartridge.nds",
+      "sha256": "864fe9e974b2132bd14f66bec51732f523a14de1fcaa3809d61bcd9cf654a17f"
+    },
+    "firmware": {
+      "path": "local-runtime/startup-measurement-inputs/firmware.bin",
+      "sha256": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+    }
+  },
+  "environment": {},
+  "trials": [],
+  "cleanup": {
+    "removed_existing_tree": true,
+    "preserved_runtime_inputs": [],
+    "retained_records": "reports/startup-delay/after-previous-build-records"
+  },
+  "build_seconds": 168.05767070799993,
+  "build_status": 8
+}

@@ -12,9 +12,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'cmake'))
-import dwc_native_data as dwc
-from native_storage import Field, Record, SourceLayout, compile_region
-from native_assembly_data import emit_reviewed, validate_object, read_object
+import native_data_ir as dwc
+from native_data_ir import storage_Field as Field, storage_Record as Record, storage_SourceLayout as SourceLayout, storage_compile_region as compile_region
+from native_data_ir import assembly_data_emit_reviewed as emit_reviewed, assembly_data_validate_object as validate_object, assembly_data_read_object as read_object
 
 
 def main():
@@ -29,13 +29,13 @@ def main():
         (out/'commands.json').write_text(json.dumps(commands,indent=2))
         assert r.returncode==0,r.stdout+r.stderr
         return r.stdout
-    import native_sources
+    import native_sources as native_sources
     relative='lib/NitroDWC/src/auth_http.c'
     adapted=native_sources.adapt(relative,(a.game/relative).read_text(),a.game)
     assert 'extern CpsRootCa *gDwcRootCaList[12];' in adapted
     assert 'CPS_SetRootCa(CpsRootCa **, int)' in adapted
-    abi=dwc.read_abi(a.build/'CMakeFiles/heartgold_dwc_data_abi.dir/dwc-native/abi.c.o')
-    blocks,manifest=dwc.make(a.game,abi)
+    abi=dwc.dwc_native_data_read_abi(a.build/'CMakeFiles/heartgold_dwc_data_abi.dir/dwc-native/abi.c.o')
+    blocks,manifest=dwc.dwc_native_data_make(a.game,abi)
     validations={}
     exports=set()
     for owner in blocks:
@@ -64,7 +64,7 @@ def main():
         for rec in records:
             owner,address,data,sec=lookup[rec['identity']]
             offset=sec['offset']+address-sec['address']
-            _,raw0,_,_=dwc.view(a.game,rec['original_source'])
+            _,raw0,_,_=dwc.dwc_native_data_view(a.game,rec['original_source'])
             expected=raw0[rec['original_section']][rec['original_offset']:rec['original_offset']+rec['size']]
             assert hashlib.sha256(expected).hexdigest()==rec['sha256'],rec['identity']
             assert data[offset:offset+rec['size']]==expected,rec['identity']
@@ -103,7 +103,7 @@ def main():
 
     # All original certificate scalars and pointer targets are independently
     # checked through compiled native C access, not merely an emitter roundtrip.
-    _,raw,labels,refs=dwc.view(a.game,dwc.DATA)
+    _,raw,labels,refs=dwc.dwc_native_data_view(a.game,dwc.dwc_native_data_DATA)
     names=set(manifest['root_ca_order'])|{'gDwcRootCaList'}
     for name in manifest['root_ca_order']:
         for offset in (0,8,16): names.add(refs[('.data',labels[name][1]+offset)][0])
@@ -150,7 +150,7 @@ def main():
         if value in ('-o','-MF','-MT','-MQ'):skip=True;continue
         if value not in ('-c','-MD','-MMD',entry['file']):args.append(value)
     run([a.compiler,*args,'-c',out/'certificates.c','-o',out/'certificates-c.o'])
-    from native_link_evidence import recorded_link_tokens
+    from native_overlay_link import link_evidence_recorded_link_tokens as recorded_link_tokens
     sdk=recorded_link_tokens(a.build,'test_coordinated')
     sdk=[x for x in sdk if not x.endswith(('.c.o','.cpp.o')) and x!='libheartgold_wm_guest32_services.a']
     ix=sdk.index('-o');sdk[ix+1]=str(out/'certificates')
@@ -158,18 +158,18 @@ def main():
     run(sdk,a.build);run([out/'certificates'])
     # All source callback slots resolve to original compiled functions. Calls
     # through their exact declared types exercise integer/FP/string conventions.
-    cb=dwc.abi_source(a.game)
+    cb=dwc.dwc_native_data_abi_source(a.game)
     cb+='#include <stdlib.h>\n#include <string.h>\n#include <stdio.h>\n#define CHECK(x) do {if (!(x)) {fprintf(stderr,\"Failed: %s\\n\",#x); __builtin_trap();}} while(0)\n'
     cb+='extern char authWorkAlias[] __asm__("_ov00_0221A69C"); extern AuthWiFiInfo authInfoAlias __asm__("_ov00_0221A6A0");\n'
     cb+='extern NativePersistBlock callbackBlock __asm__("_ov00_022198D8");\n'
     cb+='extern void *TableNew2(int,int,int,int(*)(const void*,int),int(*)(const void*,const void*),void(*)(void*));\nextern void TableFree(void*);\nextern void DWC_SetMemFunc(void *(*)(uintptr_t,u32,int),void(*)(uintptr_t,void*,u32));\n'
     cb+='static void *allocate(uintptr_t heap,u32 size,int align){void *p=0;return posix_memalign(&p,align,size)?0:p;}\nstatic void release(uintptr_t heap,void *p,u32 size){free(p);}\nstatic int hash(const void *key,int n){return 0;}\nstatic int compare(const void *a,const void *b){return strcmp(((const Bucket*)a)->name,((const Bucket*)b)->name);}\nint main(void){\n'
-    for i,name in enumerate(dwc.CALLBACKS): cb+=f'CHECK(callbackBlock.callback{i}==&{name});\n'
+    for i,name in enumerate(dwc.dwc_native_data_CALLBACKS): cb+=f'CHECK(callbackBlock.callback{i}==&{name});\n'
     cb+='CHECK(sizeof(callbackBlock)==144); CHECK(callbackBlock.socket.socket==-1);\nDWC_SetMemFunc(allocate,release); BucketSet set={TableNew2(sizeof(Bucket),3,4,hash,compare,0)}; CHECK(set.table); CHECK((uintptr_t)set.table>UINT32_MAX); int value=12;\n'
     for i in range(7):cb+=f'CHECK(callbackBlock.callback{i}(&set,"absent",&value)==0);\n'
     cb+='AuthWork *work=calloc(1,sizeof(AuthWork)); CHECK(work && (uintptr_t)work>UINT32_MAX); CHECK(gDwcAuthState.work==0); gDwcAuthState.work=work; CHECK(*(AuthWork**)(void*)authWorkAlias==work); volatile uintptr_t infoAddress=(uintptr_t)&authInfoAlias; CHECK((uintptr_t)&gDwcAuthState.userId==infoAddress); memset(&gDwcAuthState,0,sizeof(gDwcAuthState)); CHECK(*(AuthWork**)(void*)authWorkAlias==0); free(work); volatile uintptr_t httpAddress=(uintptr_t)&ov00_0221A6D0, authAddress=(uintptr_t)&ov00_0221A6EC; CHECK((uintptr_t)&gDwcNetCheckState.httpParams==httpAddress); CHECK((uintptr_t)&gDwcNetCheckState.authParams==authAddress);\n'
     cb+='TableFree(set.table); char text[]="payload";\n'
-    for i,name in enumerate(dwc.CALLBACKS[7:],7):
+    for i,name in enumerate(dwc.dwc_native_data_CALLBACKS[7:],7):
         if 'Double' in name: value='2.75';ty='double'
         elif 'String' in name:value='text';ty='char *'
         else:value='137';ty='int'
@@ -212,14 +212,14 @@ def main():
     source_input=SourceLayout.read(source)
     assert compile((valid,))!=expected,'A new operation reused stale source bytes'
     # A modified pinned source is rejected before emitting any storage.
-    contract=dwc.INPUTS; altered=out/'wrong-contract.json'
-    hashes=json.loads(contract.read_text());hashes[dwc.DATA]='0'*64;altered.write_text(json.dumps(hashes))
+    contract=dwc.dwc_native_data_INPUTS; altered=out/'wrong-contract.json'
+    hashes=copy.deepcopy(dwc.read_catalogue(contract));hashes['dwc_native_inputs'][dwc.dwc_native_data_DATA]='0'*64;altered.write_text(json.dumps(hashes))
     try:
-        dwc.INPUTS=altered
-        try:dwc.pin(a.game)
+        dwc.dwc_native_data_INPUTS=altered
+        try:dwc.dwc_native_data_pin(a.game)
         except ValueError:pass
         else:raise AssertionError('Source hash drift accepted')
-    finally:dwc.INPUTS=contract
+    finally:dwc.dwc_native_data_INPUTS=contract
     summary=dict(objects={owner:dict(definitions=len(v['symbols']),relocations=v['pointer_count']) for owner,v in validations.items()},legacy_definitions=legacy_count,legacy_contiguous_pairs=legacy_pairs,certificates=12,prior_pointer_slots_runtime=17,negative_tests=list(negative)+['source-drift','object-alias-offset','object-relocation-width'],callbacks=manifest['callbacks'],callback_runtime='all 16 original functions dispatched; host allocation above 4 GiB',production_owner='main; OVY_0 gated on owning image')
     (out/'results.json').write_text(json.dumps(summary,indent=2))
     print('Typed source bytes, 91 native relocations, 12 executable CA records and CPS_SetRootCa, all 16 callbacks, 9 negative cases verified')

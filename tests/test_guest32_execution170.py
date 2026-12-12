@@ -3,11 +3,11 @@ import argparse,atexit,hashlib,json,re,subprocess,sys,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
-from frontend import flags
-from runtime_contracts import apply, dispatcher
-from native_sources import guest32_frontend,write_if_changed
+from image import incremental_frontend_flags as flags
+from image import original_layout_apply as apply, original_layout_dispatcher as dispatcher
+from native_sources import guest32_frontend, write_if_changed
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 
 def main():

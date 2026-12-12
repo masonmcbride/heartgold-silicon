@@ -1,0 +1,17 @@
+{
+  "targets": {
+    "plan": "plan",
+    "catalogue": "plan"
+  },
+  "exports": {
+    "plan": {},
+    "catalogue": {
+      "ROOT": "catalogue_ROOT",
+      "dependency_paths": "catalogue_dependency_paths",
+      "generate": "catalogue_generate"
+    }
+  },
+  "cli": {
+    "catalogue": "plan"
+  }
+}

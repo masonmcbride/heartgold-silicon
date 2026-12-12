@@ -1,0 +1,6 @@
+Native build: complete (46.5s)
+Bindings: 121 native images, 19018 required application imports, 0 missing.
+Testing: complete (35.9s)
+100% tests passed out of 159
+Runtime: not tested (HEARTGOLD_CARTRIDGE is absent).
+Total: 87.7s

@@ -1,0 +1,13 @@
+{
+  "ctests_passed": 160,
+  "canonical_build": "build/game",
+  "native_parser_frames": 30,
+  "pokemon_block_selectors_tested": 32,
+  "archive_cards_verified": 2,
+  "existing_arceus_frames_unchanged": true,
+  "save_unchanged_at_installation": true,
+  "save_backup": "local-runtime/before-raikou-reception-6932db4f8f3c.sav",
+  "launched_station": "raikou-shinsegae",
+  "in_game_receipt_verified": false,
+  "redemption_verified": false
+}

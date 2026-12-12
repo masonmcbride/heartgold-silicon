@@ -1,0 +1,10 @@
+{
+  "Bootstrap": 1.0,
+  "Dependencies and configure": 7.918,
+  "Source audit": 0.485,
+  "Native build": 44.066,
+  "Symbol closure": 0.057,
+  "ARM64 executable": 0.007,
+  "Testing": 20.961,
+  "CTest evidence": 3.343
+}

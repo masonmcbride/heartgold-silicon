@@ -1,0 +1,11 @@
+{
+  "native": {
+    "count": 80023,
+    "reused": 72667,
+    "seconds": 3.005845667
+  },
+  "transport": "pipe",
+  "snapshot_seconds": 3.8610095830008504,
+  "files": 80023,
+  "serialization_seconds": 0.06457370899988746
+}

@@ -1,0 +1,44 @@
+[
+  {
+    "file": "cmake/native_data_ir.py",
+    "name": "assembly_data_inventory",
+    "line": 819,
+    "lines": 27
+  },
+  {
+    "file": "cmake/native_data_ir.py",
+    "name": "assembly_data_reviewed_recipe",
+    "line": 892,
+    "lines": 3
+  },
+  {
+    "file": "cmake/native_data_ir.py",
+    "name": "gamespy_b0_native_adapt",
+    "line": 2121,
+    "lines": 72
+  },
+  {
+    "file": "cmake/profile_build.py",
+    "name": "test_proofs_files",
+    "line": 465,
+    "lines": 2
+  },
+  {
+    "file": "cmake/native_overlay_link.py",
+    "name": "dynamic_closure_exports",
+    "line": 1324,
+    "lines": 3
+  },
+  {
+    "file": "compiler/guest32/image.py",
+    "name": "original_layout_resident_roots",
+    "line": 2464,
+    "lines": 27
+  },
+  {
+    "file": "compiler/guest32/closure.py",
+    "name": "semantic_slots_make_escape",
+    "line": 318,
+    "lines": 2
+  }
+]

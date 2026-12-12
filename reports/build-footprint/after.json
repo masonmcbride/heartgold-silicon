@@ -1,0 +1,14 @@
+{
+  "compiler": {
+    "files": 71,
+    "bytes": 3842314
+  },
+  "cmake": {
+    "files": 92,
+    "bytes": 2108695
+  },
+  "lowerer_bytes": 790496,
+  "catalogue_bytes": 231907,
+  "source_bytecode_files": 0,
+  "retained_arm7_depfiles": 1
+}

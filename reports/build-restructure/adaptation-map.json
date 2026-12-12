@@ -1,0 +1,86 @@
+{
+  "targets": {
+    "sdk": "native_sources",
+    "native_network_adapt": "native_sources",
+    "native_source_batch": "native_sources",
+    "native_sources": "native_sources",
+    "guest32_state": "guest32_closure",
+    "guest32_closure": "guest32_closure"
+  },
+  "exports": {
+    "sdk": {
+      "event_timed": "sdk_event_timed",
+      "enhanced": "sdk_enhanced",
+      "replace_once": "sdk_replace_once",
+      "overlay_core": "sdk_overlay_core",
+      "adapt_attached": "sdk_adapt_attached",
+      "adapt_native_unload": "sdk_adapt_native_unload",
+      "rom": "sdk_rom",
+      "overlay": "sdk_overlay",
+      "bg_char_address": "sdk_bg_char_address",
+      "frame": "sdk_frame",
+      "math": "sdk_math",
+      "state": "sdk_state",
+      "edge_colors": "sdk_edge_colors",
+      "SPRITES": "sdk_SPRITES",
+      "SOURCE_SHA256": "sdk_SOURCE_SHA256",
+      "TEXT": "sdk_TEXT",
+      "TEXT_SHA256": "sdk_TEXT_SHA256",
+      "STATES": "sdk_STATES",
+      "STATES_SHA256": "sdk_STATES_SHA256",
+      "pc_box_adapt": "sdk_pc_box_adapt",
+      "SOURCE": "sdk_SOURCE",
+      "SHA256": "sdk_SHA256",
+      "transition_adapt": "sdk_transition_adapt",
+      "HASHES": "sdk_HASHES",
+      "body": "sdk_body",
+      "resource_adapt": "sdk_resource_adapt",
+      "palette_main": "sdk_palette_main",
+      "TRANSFORMS": "sdk_TRANSFORMS",
+      "write": "sdk_write",
+      "main": "sdk_main"
+    },
+    "native_network_adapt": {
+      "PINS": "network_adapt_PINS",
+      "ACCESS_PINS": "network_adapt_ACCESS_PINS",
+      "HTTP_SOURCE": "network_adapt_HTTP_SOURCE",
+      "HTTP_PIN": "network_adapt_HTTP_PIN",
+      "body": "network_adapt_body",
+      "adapt": "network_adapt_adapt",
+      "access": "network_adapt_access",
+      "http": "network_adapt_http",
+      "auth_fields": "network_adapt_auth_fields"
+    },
+    "native_source_batch": {
+      "digest": "source_batch_digest",
+      "publish_dependencies": "source_batch_publish_dependencies",
+      "run": "source_batch_run"
+    },
+    "native_sources": {},
+    "guest32_state": {
+      "write": "guest32_state_write",
+      "conflicts": "guest32_state_conflicts",
+      "emit_bindings": "guest32_state_emit_bindings",
+      "prove": "guest32_state_prove",
+      "cli_guest32_state": "guest32_state_cli_guest32_state",
+      "guest32_typed_state_original_script_names": "guest32_state_guest32_typed_state_original_script_names",
+      "guest32_typed_state_flat": "guest32_state_guest32_typed_state_flat",
+      "guest32_typed_state_plain": "guest32_state_guest32_typed_state_plain",
+      "pointer_free": "guest32_state_pointer_free",
+      "guest32_typed_state_ROLE_INPUTS": "guest32_state_guest32_typed_state_ROLE_INPUTS",
+      "guest32_typed_state_prove_script_command_roles": "guest32_state_guest32_typed_state_prove_script_command_roles",
+      "guest32_typed_state_plans": "guest32_state_guest32_typed_state_plans",
+      "plans": "guest32_state_plans",
+      "guest32_typed_state_emit": "guest32_state_guest32_typed_state_emit",
+      "emit": "guest32_state_emit",
+      "guest32_sdk_storage_dependency_paths": "guest32_state_guest32_sdk_storage_dependency_paths",
+      "guest32_sdk_storage_recover": "guest32_state_guest32_sdk_storage_recover"
+    },
+    "guest32_closure": {}
+  },
+  "cli": {
+    "sdk": "native_sources",
+    "native_source_batch": "native_sources",
+    "guest32_state": "guest32_closure"
+  }
+}

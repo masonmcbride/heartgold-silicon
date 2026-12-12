@@ -1,0 +1,27 @@
+{
+  "src/font_data.c": {
+    "before_sha256": "308e5083177eb936e1eb342ea191e3accdcc46fcc58fbb0bdeb86eaa84773ce5",
+    "after_sha256": "2c41ea6d5318e2589b7c3ac4439e7ac7e58a78c1be264fd5f3aee04467e43b7f",
+    "added_lines": 27
+  },
+  "src/font.c": {
+    "before_sha256": "43c7616ceba37f7bf86364c75c7236d9dee28781429465b4fc301f14f34e79ff",
+    "after_sha256": "ee60c82dd9ba3e6fe18eb483c7a65c5017b5b780bb70f01c362a76e643e2ef3c",
+    "added_lines": 7
+  },
+  "src/render_text.c": {
+    "before_sha256": "66092b85bbb399e4bb292c28443506ea0d6469b8e9c196f155ace1b6513abfc0",
+    "after_sha256": "99ef8d2adb64f4b7c558cc4c39aeb68e98706c741f8692d83569c707c1360b00",
+    "added_lines": 8
+  },
+  "src/naming_screen.c": {
+    "before_sha256": "ef42dab58e70bfd447f93fd0e44557f06b7f3032f50518cc85dea6aac4c55d8b",
+    "after_sha256": "661f7d79a9b17f2a909935f947525897f7614aa1b8e98c455707a1c31a117cdb",
+    "added_lines": 34
+  },
+  "src/application/main_menu/wonder_card_album.c": {
+    "before_sha256": "c849d0c4a75c0d7b9516cf36f2bdba3b20416be5a305314a3efcd6d1160d1083",
+    "after_sha256": "45911fd8e191ee42a981c86a0ef598ddab295e2246c542f58e79626bd1c08f76",
+    "added_lines": 22
+  }
+}

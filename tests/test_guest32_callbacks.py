@@ -11,12 +11,12 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'compiler/guest32'), str(ROOT/'cmake')]
-from frontend import flags
-from code_ids import allocate
-from native_link_evidence import recorded_link_tokens
+from image import incremental_frontend_flags as flags
+from image import original_layout_allocate as allocate
+from native_overlay_link import link_evidence_recorded_link_tokens as recorded_link_tokens
 from native_image_graph import parse_manifest, source_record
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 
 def main():
@@ -219,7 +219,7 @@ g32_destroy(ram);puts("original cross-image SysTask callback/lifetime passed");r
         tbd.write_text('--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '+str(resident)+'\nexports:\n  - targets: [ arm64-macos ]\n    symbols: [ '+', '.join(sorted(set(names)))+' ]\n...\n')
         run([llvm/'clang','-dynamiclib',objs[2],tbd,runtime,'-o',overlay])
         run([llvm/'clang',*san,'-dynamiclib',*[o for i,o in enumerate(objs) if i != 2],overlay,runtime,'-o',resident])
-        run([sys.executable,ROOT/'cmake/native_overlay_preflight.py','--otool','/usr/bin/otool',overlay])
+        run([sys.executable,ROOT/'cmake/native_overlay_link.py', "--task", 'native_overlay_preflight','--otool','/usr/bin/otool',overlay])
         assert '___asan_report_' in run([llvm/'llvm-nm','--undefined-only',objs[0]])
         assert '___asan_report_' not in run([llvm/'llvm-nm','--undefined-only',objs[2]])
         exe = directory/'callbacks'

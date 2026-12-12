@@ -9,8 +9,8 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from discovery import discover,stable_overlay,compile_backend,backend_workspace
-from incremental import snapshot_tools,verify_tools
+from closure import discovery_discover as discover, discovery_stable_overlay as stable_overlay, discovery_compile_backend as compile_backend, discovery_backend_workspace as backend_workspace
+from image import incremental_snapshot_tools as snapshot_tools, incremental_verify_tools as verify_tools
 
 BUILD=CLANG=LOWERER=None
 

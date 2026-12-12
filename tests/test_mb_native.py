@@ -47,14 +47,14 @@ for name in ('mb_task_piece_buffer', 'mb_task_thread', 'mb_parent_send_block'):
         assert 'source drift' in str(error), str(error)
     else:
         raise AssertionError('Changed original MB source accepted')
-    record = native.coordinated.SOURCES[relative]
+    record = native._source_catalogue['native_patches'][relative]
     saved = record['edits']
-    record['edits'] = [(old + ' changed typedef' if '} Task;' in old and not new else old, new)
-                       for old, new in saved]
+    line, delete, insert = saved[0]
+    record['edits'] = [[line, delete + 1, insert], *saved[1:]]
     try:
         native.adapt(relative, original, game)
     except ValueError as error:
-        assert 'fragment changed' in str(error), str(error)
+        assert 'output drift' in str(error), str(error)
     else:
         raise AssertionError('Missing original Task typedef accepted')
     finally:

@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / 'upstream/pokeheartgold'
-spec = importlib.util.spec_from_file_location('batch', ROOT / 'cmake/native_coordinated.py')
+spec = importlib.util.spec_from_file_location('batch', ROOT / 'cmake/native_sources.py')
 batch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(batch)
 
@@ -34,7 +34,7 @@ class CoordinatedSources(unittest.TestCase):
     def test_shared_header_routing_preserves_local_exceptions_and_source_guards(self):
         relative = 'src/union_room_objects.c'
         original = (GAME/relative).read_text()
-        edits = dict(batch.header_edits(relative, original))
+        edits = dict(batch.coordinated_header_edits(relative, original))
         self.assertNotIn('#include "union_room_internal.h"', edits)
         self.assertNotIn('#include "union_room_talk.h"', edits)
         self.assertTrue(edits)
@@ -377,33 +377,33 @@ int main(void) {
             fixture_run([str(executable)], check=True)
 
     def test_fail_closed_and_reproducible(self):
-        for relative, record in batch.SOURCES.items():
+        for relative, record in batch.COORDINATED_SOURCES.items():
             original = apply_pristine_compat(relative, (GAME / relative).read_text())
             self.assertEqual(hashlib.sha256(original.encode()).hexdigest(), record['sha256'])
-            first = batch.adapt(relative, original)
-            self.assertEqual(first, batch.adapt(relative, original))
+            first = batch.coordinated_adapt(relative, original)
+            self.assertEqual(first, batch.coordinated_adapt(relative, original))
             with self.assertRaises(ValueError):
-                batch.adapt(relative, original + '\n')
+                batch.coordinated_adapt(relative, original + '\n')
 
     def test_mb_fragment_guards(self):
         for name in ('mb_cache', 'mb_task_thread', 'mb_parent_send_block', 'mb_read_segment',
                      'mb_parent_data', 'mb_parent_send_data'):
             relative = 'lib/NitroSDK/src/mb/' + name + '.c'
             original = (GAME / relative).read_text()
-            record = batch.SOURCES[relative]
+            record = batch.COORDINATED_SOURCES[relative]
             saved = record['edits']
             try:
-                for i, (old, new) in enumerate(saved):
-                    record['edits'] = saved[:i] + [(old + ' changed guard', new)] + saved[i+1:]
+                for i, (line, delete, insert) in enumerate(saved):
+                    record['edits'] = saved[:i] + [[line, delete, insert + ' changed guard']] + saved[i+1:]
                     with self.assertRaisesRegex(ValueError, 'fragment changed'):
-                        batch.adapt(relative, original)
+                        batch.coordinated_adapt(relative, original)
             finally:
                 record['edits'] = saved
 
     def test_field_protection_boundary_only(self):
         relative = 'src/field/fieldmap.c'
         original = (GAME / relative).read_text()
-        adapted = batch.adapt(relative, original)
+        adapted = batch.coordinated_adapt(relative, original)
         # The complete source must be recoverable by removing ONLY the three
         # native platform guards; no fake status or field-state operation added.
         restored = adapted.replace('#ifndef SDK_PORT\n', '').replace('\n#endif /* original DS cartridge protection instrumentation */', '')
@@ -415,12 +415,12 @@ int main(void) {
 
     def test_original_msl_generation(self):
         first = ''
-        for relative in batch.RUNTIME_INPUTS:
+        for relative in batch.COORDINATED_RUNTIME_INPUTS:
             original = (GAME / relative).read_text()
-            output = batch.runtime_source(relative, original)
-            self.assertEqual(output, batch.runtime_source(relative, original))
+            output = batch.coordinated_runtime_source(relative, original)
+            self.assertEqual(output, batch.coordinated_runtime_source(relative, original))
             with self.assertRaises(ValueError):
-                batch.runtime_source(relative, original + '\n')
+                batch.coordinated_runtime_source(relative, original + '\n')
             first += output
         self.assertIn('u32 NTR_StrToU32(', first)
         self.assertIn('void NTR_QSort(', first)
@@ -428,20 +428,20 @@ int main(void) {
         self.assertNotIn('void qsort(', first)
         self.assertIn('NTR_Digit[128]', first)
         self.assertIn('__upper_mapC[128]', first)
-        for relative, expected in batch.RUNTIME_INPUTS.items():
+        for relative, expected in batch.COORDINATED_RUNTIME_INPUTS.items():
             self.assertEqual(hashlib.sha256((GAME / relative).read_bytes()).hexdigest(), expected)
 
     def test_md5_tables_are_original(self):
         spec = importlib.util.spec_from_file_location(
-            "native_hash1", ROOT / "cmake/native_hash1.py")
+            "native_hash1", ROOT / "cmake/native_data_ir.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
 
         original = (GAME / "lib/NitroSDK/src/dgt_hash.c").read_text()
         asm = (GAME / "lib/asm/nitro_sdk_data.s").read_text()
-        implementation = module.generate(original, asm)
+        implementation = module.hash1_generate(original, asm)
 
-        self.assertEqual(implementation, module.generate(original, asm))
+        self.assertEqual(implementation, module.hash1_generate(original, asm))
         for name, next_name, length in [
             ("gDgtHash1MessageOrder", "gDgtHash1Constants", 48),
             ("gDgtHash1Constants", "_02110E6C", 64),

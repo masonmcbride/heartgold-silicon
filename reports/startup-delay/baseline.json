@@ -1,0 +1,195 @@
+{
+  "method": "Full canonical build then run_cmd; first launch distinguished from repeated launches; actual Metal presentedTime; no debugger; no OS cache purge",
+  "label": "baseline",
+  "clean_build": true,
+  "dyld_statistics": false,
+  "runtime": {
+    "save": {
+      "path": "local-runtime/startup-measurement-inputs/source-cartridge.nds.sav",
+      "sha256": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3"
+    },
+    "cartridge": {
+      "path": "local-runtime/source-cartridge.nds",
+      "sha256": "864fe9e974b2132bd14f66bec51732f523a14de1fcaa3809d61bcd9cf654a17f"
+    },
+    "firmware": {
+      "path": "local-runtime/startup-measurement-inputs/firmware.bin",
+      "sha256": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+    }
+  },
+  "environment": {},
+  "trials": [
+    {
+      "trial": 1,
+      "timed_out": false,
+      "process_status": -15,
+      "runtime_sha256": {
+        "save": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3",
+        "firmware": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+      },
+      "command": [
+        "./run_cmd"
+      ],
+      "start_ns": 30132689741000,
+      "start_mach_ns": 29475382090375,
+      "stages_ms": {
+        "main": 10611.058,
+        "bindings_ready": 10814.947,
+        "cartridge_save_ready": 10815.915,
+        "sound_ready": 10816.038,
+        "desktop_begin": 10816.104,
+        "window_ready": 10891.026,
+        "controllers_ready": 10893.79,
+        "desktop_ready": 10974.264,
+        "nitro_main": 10974.328,
+        "gpu_begin": 11001.91,
+        "gpu_device": 11002.06,
+        "gpu_library": 11002.655,
+        "gpu_pipelines": 11003.936,
+        "gpu_ready": 11004.027,
+        "first_present": 11074.382
+      },
+      "first_present_ms": 11074.221791,
+      "build_exit_to_launch_ms": 2.992
+    },
+    {
+      "trial": 2,
+      "timed_out": false,
+      "process_status": -15,
+      "runtime_sha256": {
+        "save": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3",
+        "firmware": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+      },
+      "command": [
+        "./run_cmd"
+      ],
+      "start_ns": 30143784755000,
+      "start_mach_ns": 29486477163791,
+      "stages_ms": {
+        "main": 32.667,
+        "bindings_ready": 252.18,
+        "cartridge_save_ready": 252.387,
+        "sound_ready": 252.444,
+        "desktop_begin": 252.459,
+        "window_ready": 332.388,
+        "controllers_ready": 335.156,
+        "desktop_ready": 413.321,
+        "nitro_main": 413.386,
+        "gpu_begin": 441.549,
+        "gpu_device": 441.61,
+        "gpu_library": 442.248,
+        "gpu_pipelines": 443.595,
+        "gpu_ready": 443.702,
+        "first_present": 504.386
+      },
+      "first_present_ms": 504.144959,
+      "build_exit_to_launch_ms": null
+    },
+    {
+      "trial": 3,
+      "timed_out": false,
+      "process_status": -15,
+      "runtime_sha256": {
+        "save": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3",
+        "firmware": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+      },
+      "command": [
+        "./run_cmd"
+      ],
+      "start_ns": 30144300066000,
+      "start_mach_ns": 29486992477791,
+      "stages_ms": {
+        "main": 33.234,
+        "bindings_ready": 232.615,
+        "cartridge_save_ready": 232.825,
+        "sound_ready": 232.88,
+        "desktop_begin": 232.894,
+        "window_ready": 310.113,
+        "controllers_ready": 312.934,
+        "desktop_ready": 385.583,
+        "nitro_main": 385.65,
+        "gpu_begin": 414.625,
+        "gpu_device": 416.086,
+        "gpu_library": 416.736,
+        "gpu_pipelines": 418.015,
+        "gpu_ready": 418.118,
+        "first_present": 480.736
+      },
+      "first_present_ms": 480.494459,
+      "build_exit_to_launch_ms": null
+    },
+    {
+      "trial": 4,
+      "timed_out": false,
+      "process_status": -15,
+      "runtime_sha256": {
+        "save": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3",
+        "firmware": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+      },
+      "command": [
+        "./run_cmd"
+      ],
+      "start_ns": 30144800682000,
+      "start_mach_ns": 29487493097208,
+      "stages_ms": {
+        "main": 31.149,
+        "bindings_ready": 236.309,
+        "cartridge_save_ready": 236.511,
+        "sound_ready": 236.567,
+        "desktop_begin": 236.587,
+        "window_ready": 325.691,
+        "controllers_ready": 328.454,
+        "desktop_ready": 395.805,
+        "nitro_main": 395.866,
+        "gpu_begin": 422.427,
+        "gpu_device": 424.129,
+        "gpu_library": 424.763,
+        "gpu_pipelines": 425.993,
+        "gpu_ready": 426.097,
+        "first_present": 488.445
+      },
+      "first_present_ms": 488.205042,
+      "build_exit_to_launch_ms": null
+    },
+    {
+      "trial": 5,
+      "timed_out": false,
+      "process_status": -15,
+      "runtime_sha256": {
+        "save": "faa824b971e0d1fc14fc943ec2755560517b4508b0bf29fbbe392a0d835af6a3",
+        "firmware": "94a11c3b6c7c391b033c3ce2101570976176ed31ad11b45139bf9493b2c2f02a"
+      },
+      "command": [
+        "./run_cmd"
+      ],
+      "start_ns": 30145300012000,
+      "start_mach_ns": 29487992429250,
+      "stages_ms": {
+        "main": 32.829,
+        "bindings_ready": 237.976,
+        "cartridge_save_ready": 238.182,
+        "sound_ready": 238.237,
+        "desktop_begin": 238.254,
+        "window_ready": 318.937,
+        "controllers_ready": 321.752,
+        "desktop_ready": 395.81,
+        "nitro_main": 395.874,
+        "gpu_begin": 425.315,
+        "gpu_device": 425.384,
+        "gpu_library": 426.11,
+        "gpu_pipelines": 427.421,
+        "gpu_ready": 427.535,
+        "first_present": 489.098
+      },
+      "first_present_ms": 488.869791,
+      "build_exit_to_launch_ms": null
+    }
+  ],
+  "cleanup": {
+    "removed_existing_tree": true,
+    "preserved_runtime_inputs": [],
+    "retained_records": "reports/startup-delay/baseline-previous-build-records"
+  },
+  "build_seconds": 164.34887808300118,
+  "build_status": 0
+}

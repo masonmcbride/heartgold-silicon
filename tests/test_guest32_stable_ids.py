@@ -3,8 +3,8 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'cmake'), str(ROOT/'compiler/guest32')]
-from code_ids import candidate, allocate
-from shared import plan, extend
+from image import original_layout_candidate as candidate, original_layout_allocate as allocate
+from image import shared_plan as plan, shared_extend as extend
 
 
 def fn(owner, name):
@@ -120,7 +120,7 @@ class StableIDs(unittest.TestCase):
 
     def test_colliding_new_ids_probe_deterministically(self):
         functions={f['key']:f for f in self.catalogs['OVY_0']['codes']}
-        with patch('code_ids.candidate',return_value=0x21111110):
+        with patch('image.original_layout_candidate',return_value=0x21111110):
             forward=allocate(functions)
             self.assertEqual(forward, allocate(dict(reversed(list(functions.items())))))
         self.assertEqual(sorted(forward.values()), [0x21111110, 0x21111114])

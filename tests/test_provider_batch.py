@@ -9,8 +9,8 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from discovery import compile_backends,compile_objects
-from incremental import snapshot_tools,verify_tools
+from closure import discovery_compile_backends as compile_backends, discovery_compile_objects as compile_objects
+from image import incremental_snapshot_tools as snapshot_tools, incremental_verify_tools as verify_tools
 
 
 def run(command,ok=True):

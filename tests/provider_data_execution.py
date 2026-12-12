@@ -3,8 +3,8 @@ import argparse,atexit,json,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from original_layout import annotated_sections
-from incremental import snapshot_tools
+from image import original_layout_annotated_sections as annotated_sections
+from image import incremental_snapshot_tools as snapshot_tools
 from provider_software_execution import compile_step
 
 def main():

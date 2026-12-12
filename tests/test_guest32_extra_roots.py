@@ -13,9 +13,9 @@ sys.path.insert(
     0, str(pathlib.Path(__file__).resolve().parents[1]
            / 'compiler/guest32')
 )
-from closure import original_root_owners,declared_execution_members
+from closure import original_root_owners, declared_execution_members
 from image import compiler_catalog
-from abi_buffers import image_buffer
+from image import original_layout_image_buffer as image_buffer
 
 LOWERER = BUILD = None
 
@@ -44,7 +44,7 @@ class CompilerCatalog(unittest.TestCase):
     def test_preserves_every_reader_field_and_identity(self):
         # Fail when Image::read grows a new input that serialization omits.
         header = (pathlib.Path(__file__).resolve().parents[1]
-                  / 'compiler/guest32/image.h').read_text()
+                  / 'compiler/guest32/lower.cpp').read_text()
         reader = header.split('struct Image {', 1)[1].split(
             'static bool hasArgumentHomes', 1)[0]
         reader = reader.split('for(auto &V:*A)', 1)[1]

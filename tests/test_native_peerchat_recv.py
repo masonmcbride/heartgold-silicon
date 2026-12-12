@@ -17,7 +17,7 @@ spec.loader.exec_module(native)
 
 source = (UPSTREAM / "src/chat/chat_socket.c").read_text()
 assert "src/chat/chat_socket.c" in native.OVERLAY_NATIVE_SOURCES
-adapted = native._adapt("src/chat/chat_socket.c", source, UPSTREAM)
+adapted = native.adapt("src/chat/chat_socket.c", source, UPSTREAM)
 start = adapted.index("void ciSocketThinkRecv(ChatSocket *socket) {")
 end = adapted.index("// Sends and receives.", start)
 function = adapted[start:end]

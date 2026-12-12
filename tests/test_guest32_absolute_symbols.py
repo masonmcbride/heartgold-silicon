@@ -7,8 +7,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT/'compiler/guest32'), str(ROOT/'cmake')]
-from frontend import flags
-from original_layout import overlay_id_symbols
+from image import incremental_frontend_flags as flags
+from image import original_layout_overlay_id_symbols as overlay_id_symbols
 from native_image_graph import parse_manifest
 
 

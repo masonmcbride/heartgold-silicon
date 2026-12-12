@@ -12,10 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / 'upstream/pokeheartgold'
 sys.path.insert(0, str(ROOT / 'cmake'))
-import native_assembly_data as assembly
+import native_data_ir as assembly
 from native_data_ir import parse, raw_layout, native_blocks
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 MEMBERS = (
     'pokeathlon_course_data', 'pokeathlon_event_data',
@@ -48,10 +48,10 @@ class ClosureDataTests(unittest.TestCase):
             native_blocks(source, layout)
         layout['table']['pointer_addends'] = {'0': 3, '4': -2}
         blocks = native_blocks(source, layout)
-        source.write_text(assembly.emit_reviewed(blocks))
+        source.write_text(assembly.assembly_data_emit_reviewed(blocks))
         obj = source.with_suffix('.o')
         subprocess.run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)], check=True)
-        self.assertTrue(assembly.validate_object(obj, blocks)['validated'])
+        self.assertTrue(assembly.assembly_data_validate_object(obj, blocks)['validated'])
         source.write_text('.data\ntable:\n.word external + 4, external - 2\n')
         with self.assertRaisesRegex(ValueError, 'addend requires ABI review'):
             native_blocks(source, layout)
@@ -65,22 +65,22 @@ class ClosureDataTests(unittest.TestCase):
         for member in MEMBERS:
             with self.subTest(member=member):
                 original = 'asm/' + member + '.o'
-                blocks = assembly.recipe(GAME, original)
+                blocks = assembly.assembly_data_recipe(GAME, original)
                 source = directory / (member + '.S')
                 obj = source.with_suffix('.o')
-                text = assembly.emit_reviewed(blocks)
+                text = assembly.assembly_data_emit_reviewed(blocks)
                 if not source.exists() or source.read_text() != text:
                     source.write_text(text)
                 result = compile_step([compiler, '-arch', 'arm64', '-c', str(source), '-o', str(obj)], tools)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(assembly.validate_object(obj, blocks)['validated'])
+                self.assertTrue(assembly.assembly_data_validate_object(obj, blocks)['validated'])
 
     def test_numeric_pokeathlon_tables_retain_all_original_bytes(self):
         for member in MEMBERS[2:10]:
             original = GAME / ('asm/' + member + '.s')
             sections, _, references = raw_layout(parse(original))
             self.assertFalse(references)
-            blocks = assembly.recipe(GAME, 'asm/' + member + '.o')
+            blocks = assembly.assembly_data_recipe(GAME, 'asm/' + member + '.o')
             self.assertEqual(bytes(v for b in blocks for v in b['bytes']), bytes(sections['.rodata']))
             self.assertFalse(any(b['pointers'] for b in blocks))
 

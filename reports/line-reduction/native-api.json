@@ -1,0 +1,150 @@
+{
+  "ARM_INLINE_OPERATIONS": [
+    "tests/test_shared_provider_native.py"
+  ],
+  "BATTLE_CALLBACK_HEADERS": [
+    "tests/test_native_sources.py"
+  ],
+  "COMPILER_BOUNDED_OPERATIONS": [
+    "tests/test_shared_provider_native.py"
+  ],
+  "COMPILER_OPERATIONS": [
+    "tests/test_native_sources.py"
+  ],
+  "COORDINATED_SOURCES": [
+    "tests/test_mb_native.py",
+    "tests/test_native_sources.py"
+  ],
+  "GUEST32_PRISTINE_COMPAT": [
+    "compiler/guest32/closure.py",
+    "compiler/guest32/image.py",
+    "tests/test_guest32_provider_frontend.py"
+  ],
+  "LIBC_DECLARATIONS": [
+    "tests/test_native_sources.py"
+  ],
+  "MAIN_NATIVE_SOURCES": [
+    "tests/test_native_image_graph.py",
+    "tests/test_native_sources.py"
+  ],
+  "OVERLAY_NATIVE_SOURCES": [
+    "cmake/native_image_graph.py",
+    "tests/audit_overlays.py",
+    "tests/investigate_guest_abi.py",
+    "tests/test_field_effect_abi.py",
+    "tests/test_native_peerchat_recv.py",
+    "tests/test_native_sources.py"
+  ],
+  "PRINTF_DECLARATIONS": [
+    "tests/test_native_sources.py"
+  ],
+  "PRISTINE_COMPAT": [
+    "tests/test_guest32_provider_frontend.py"
+  ],
+  "PRIVATE_FUNCTIONS": [
+    "compiler/guest32/image.py",
+    "tests/test_native_sources.py"
+  ],
+  "QSORT_DECLARATIONS": [
+    "tests/test_native_qsort.py",
+    "tests/test_native_sources.py"
+  ],
+  "SINIT_CALLBACKS": [
+    "tests/test_native_sources.py"
+  ],
+  "STORAGE": [
+    "tests/test_native_sources.py"
+  ],
+  "_adapt": [
+    "tests/test_native_peerchat_recv.py",
+    "tests/test_native_sources.py"
+  ],
+  "_dtcm_irq_edits": [
+    "tests/test_native_sources.py"
+  ],
+  "adapt": [
+    "compiler/guest32/closure.py",
+    "tests/audit_overlays.py",
+    "tests/test_coordinated_sources.py",
+    "tests/test_dwc_common_native.py",
+    "tests/test_dwc_socket_storage.py",
+    "tests/test_dwc_typed_data.py",
+    "tests/test_lobby_callbacks_native.py",
+    "tests/test_lobby_strings_native.py",
+    "tests/test_lobby_tree_native.py",
+    "tests/test_main_menu_storage.py",
+    "tests/test_mb_native.py",
+    "tests/test_native_peerchat_recv.py",
+    "tests/test_native_qsort.py",
+    "tests/test_native_sources.py",
+    "tests/test_pc_box_native.py",
+    "tests/test_semantic_slots.py",
+    "tests/test_shared_provider_native.py",
+    "tests/test_system_card_native.py",
+    "tests/test_transition_timing.py",
+    "tests/wireless/test_arm7_image.py"
+  ],
+  "adapt_original": [
+    "tests/test_native_sources.py"
+  ],
+  "apply_pristine_compat": [
+    "tests/test_coordinated_sources.py",
+    "tests/test_native_sources.py"
+  ],
+  "asset_types": [
+    "tests/test_asset_indices.py",
+    "tests/test_g3_emission.py",
+    "tests/test_guest32_bridge.py"
+  ],
+  "coordinated_adapt": [
+    "tests/test_native_sources.py"
+  ],
+  "coordinated_header_edits": [
+    "tests/test_native_sources.py"
+  ],
+  "drop": [
+    "tests/test_native_sources.py"
+  ],
+  "guest32_frontend": [
+    "compiler/guest32/closure.py",
+    "compiler/guest32/image.py",
+    "tests/test_guest32_effective_inputs.py",
+    "tests/test_guest32_execution170.py",
+    "tests/test_guest32_provider_frontend.py"
+  ],
+  "is_file": [
+    "cmake/profile_build.py"
+  ],
+  "native_libc": [
+    "tests/test_native_sources.py"
+  ],
+  "native_socket_state": [
+    "cmake/native_data_ir.py",
+    "tests/test_dwc_socket_storage.py"
+  ],
+  "native_storage": [
+    "tests/test_native_sources.py"
+  ],
+  "party_actions": [
+    "tests/test_native_sources.py"
+  ],
+  "replace": [
+    "tests/test_native_sources.py"
+  ],
+  "source_batch_publish_dependencies": [
+    "cmake/wl_arm7_guest32.py"
+  ],
+  "span": [
+    "tests/test_native_sources.py"
+  ],
+  "write_if_changed": [
+    "compiler/guest32/closure.py",
+    "compiler/guest32/image.py",
+    "tests/test_guest32_effective_inputs.py",
+    "tests/test_guest32_execution170.py",
+    "tests/test_native_sources.py"
+  ],
+  "write_text": [
+    "compiler/guest32/image.py"
+  ]
+}

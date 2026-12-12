@@ -10,8 +10,8 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
-from provider_plan import load,DEFAULT_PLAN
-from native_image_graph import parse_manifest,source_record
+from image import provider_plan_load as load, provider_plan_DEFAULT_PLAN as DEFAULT_PLAN
+from native_image_graph import parse_manifest, source_record
 
 BUILD=ROOT/'build'
 

@@ -12,8 +12,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'compiler/guest32'))
-from semantic_slots import (approval_path,canonical,identity,launch,publish_approvals,
-                            replace_if_changed,write)
+from closure import semantic_slots_approval_path as approval_path, semantic_slots_canonical as canonical, semantic_slots_identity as identity, semantic_slots_launch as launch, semantic_slots_publish_approvals as publish_approvals, semantic_slots_replace_if_changed as replace_if_changed, semantic_slots_write as write
 
 
 def emit(source,build,lowerer):
@@ -49,7 +48,7 @@ class NativeDependencies(unittest.TestCase):
             for name,value in (('a',1),('b',2)):
                 (source/(name+'.c')).write_text('int '+name+'(void){return '+str(value)+';}\n')
             (source/'main.c').write_text('#include <stdlib.h>\nint a(void),b(void);int main(int argc,char**argv){return argc!=2||a()+b()!=atoi(argv[1]);}\n')
-            driver=ROOT/'compiler/guest32/semantic_slots.py'
+            driver=ROOT/'compiler/guest32/closure.py'
             script=Path(__file__).resolve()
             # Same ownership and missing-output rules as the production graph.
             (source/'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.24)
@@ -70,11 +69,11 @@ foreach(name a b)
  list(APPEND approvals "${approval}")
 endforeach()
 add_custom_target(approvals
- COMMAND "'''+sys.executable+'" "'+str(driver)+'''" ensure "${semantic}/registry.json"
+ COMMAND "'''+sys.executable+'" "'+str(driver)+'''" --task semantic_slots ensure "${semantic}/registry.json"
  BYPRODUCTS ${approvals} DEPENDS census VERBATIM)
 add_dependencies(heartgold_main approvals)
 set_property(TARGET heartgold_main PROPERTY C_COMPILER_LAUNCHER
- "'''+sys.executable+';-B;'+str(driver)+''';launch;${semantic}/registry.json")
+ "'''+sys.executable+';-B;'+str(driver)+''';--task;semantic_slots;launch;${semantic}/registry.json")
 ''')
             def run(command,success=True):
                 r=subprocess.run(list(map(str,command)),capture_output=True,text=True)

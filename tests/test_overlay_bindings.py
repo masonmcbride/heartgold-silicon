@@ -12,7 +12,7 @@ p.add_argument('--compiler',default='clang')
 a=p.parse_args()
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'cmake'))
-import native_overlay_bindings as binding
+import native_overlay_link as binding
 work=a.build.resolve()/'overlay-binding-test'; work.mkdir(parents=True,exist_ok=True)
 
 def run(command,check=True):
@@ -31,7 +31,7 @@ int (*const A_callback)(void)=B_read;
 ''',2:'''extern int A_read(void);
 const unsigned HG_NativeOverlay2_ID=2;
 int B_read(void) { return A_read()+1; }
-int (*const B_callback)(void)=A_read;
+int (*B_callback)(void)=A_read;
 '''}
 providers={'_main_provider':-1}; images={}
 for ident,source in sources.items():
@@ -45,14 +45,19 @@ main=work/'main.c'
 main.write_text('''#include "ntr_host.h"
 #include "overlay_native.h"
 #include <assert.h>
+#include <dlfcn.h>
 extern int HG_PrepareGameOverlays(void);
 extern int A_read(void), A_step(void);
-extern int (*const A_callback)(void), (*const B_callback)(void);
+extern int (*const A_callback)(void);
+extern int (*B_callback)(void);
+static unsigned lookup_count;
+void *HG_TestLookup(void *handle, const char *name) { ++lookup_count; return dlsym(handle,name); }
 int main_provider(void) { return 23; }
 int main(int argc, char **argv) {
     (void)argv;
-    if (argc>1) { assert(!HG_PrepareGameOverlays()); return 0; }
+    if (argc>1) { B_callback=0; assert(!HG_PrepareGameOverlays()); return 0; }
     assert(HG_PrepareGameOverlays());
+    assert(lookup_count==3); // A_read, B_read and main_provider, each exactly once.
     HG_OverlayImage *a=HG_GetOverlayImage(1), *b=HG_GetOverlayImage(2);
     assert(a && b && HG_LoadOverlayImage(a) && HG_LoadOverlayImage(b));
     assert(HG_StartOverlayImage(a) && HG_StartOverlayImage(b));
@@ -81,11 +86,14 @@ for ident in sources:
          '@'+str(work/f'image_{ident}.rsp'),
          f'-Wl,-install_name,@rpath/libheartgold_image_{ident}.dylib',
          '-Wl,-rpath,@loader_path','-o',images[ident]])
-binding.generate(images,providers,work/'bindings.inc',work/'bindings.json')
+binding.overlay_bindings_generate(images,providers,work/'bindings.inc',work/'bindings.json')
 def compile_main():
+    run([a.compiler,'-arch','arm64','-std=c11','-UNDEBUG','-Ddlsym=HG_TestLookup',
+         '-I'+str(a.sdk.resolve()/'include'),'-I'+str(root/'hardware_drivers/os'),'-I'+str(work),
+         '-c',root/'hardware_drivers/os/game_overlays.c','-o',work/'game_overlays.o'])
     run([a.compiler,'-arch','arm64','-std=c11','-UNDEBUG',
          '-I'+str(a.sdk.resolve()/'include'),'-I'+str(root/'hardware_drivers/os'),'-I'+str(work),
-         root/'hardware_drivers/os/game_overlays.c',root/'hardware_drivers/os/overlay_native.c',main,
+         work/'game_overlays.o',root/'hardware_drivers/os/overlay_native.c',main,
          *images.values(),'-Wl,-export_dynamic,-rpath,@executable_path','-o',work/'heartgold'])
 compile_main()
 # Link-time interfaces must be unavailable during actual dyld execution.
@@ -93,14 +101,16 @@ interfaces=list((work/'interfaces').glob('*.tbd'))
 for path in interfaces: path.rename(path.with_suffix('.offline'))
 try:
     run([work/'heartgold'])
+    corrupted=run([work/'heartgold','corrupt'])
+    assert 'HG_BINDING_FAILURE' in corrupted.stderr
 finally:
     for path in interfaces: path.with_suffix('.offline').rename(path)
 wrong=dict(providers); wrong['_B_read']=1
 try:
-    binding.generate(images,wrong,work/'bindings.inc',work/'wrong-bindings.json')
+    binding.overlay_bindings_generate(images,wrong,work/'bindings.inc',work/'wrong-bindings.json')
 except ValueError as error:
     assert 'Incorrect two-level provider' in str(error)
 else:
     raise AssertionError('Incorrect provider accepted')
-binding.generate(images,providers,work/'bindings.inc',work/'bindings.json')
+binding.overlay_bindings_generate(images,providers,work/'bindings.inc',work/'bindings.json')
 print('Cyclic Mach-O GOT/data bindings, provider ownership, load/start/unload/reset and wrong-owner rejection passed')

@@ -1,0 +1,22 @@
+[
+  {
+    "path": "compiler/guest32/__pycache__",
+    "files": 15,
+    "bytes": 312349
+  },
+  {
+    "path": "cmake/__pycache__",
+    "files": 13,
+    "bytes": 4100029
+  },
+  {
+    "path": "cmake/build_trace/__pycache__",
+    "files": 1,
+    "bytes": 3193
+  },
+  {
+    "path": "cmake/sdk/__pycache__",
+    "files": 6,
+    "bytes": 22263
+  }
+]

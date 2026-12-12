@@ -17,7 +17,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'compiler/guest32'))
-from semantic_slots import canonical, PRODUCTION_TARGET, lifetime_provider_sources, dependency_paths, identity, launch
+from closure import semantic_slots_canonical as canonical, semantic_slots_PRODUCTION_TARGET as PRODUCTION_TARGET, semantic_slots_lifetime_provider_sources as lifetime_provider_sources, semantic_slots_dependency_paths as dependency_paths, semantic_slots_identity as identity, semantic_slots_launch as launch
 for depfile in ('unit.o: one.h two.h\n', 'unit.o: one.h \\\n two.h\n',
                 'unit.o: path\\ with\\ spaces.h\n',
                 'unit.o: "quoted header.h"\n', 'unit.o: unicode\u00a0name.h\n',
@@ -373,7 +373,7 @@ negative_results.append('connected_component_observation')
 # record extent and slot offset must stay DS-sized, independently of native IR.
 ds = out / 'ds_layout.c'
 ds.write_text('#include "script.h"\n_Static_assert(sizeof(EngagedTrainer)==28,"DS extent");\n_Static_assert(__builtin_offsetof(EngagedTrainer,approachTask)==24,"DS slot");\n')
-from frontend import flags as guest_flags
+from image import incremental_frontend_flags as guest_flags
 run([llvm / 'clang', *guest_flags(ROOT / 'upstream/pokeheartgold', build), '-fsyntax-only', ds])
 results = []
 for optimization in ('O0', 'O2'):

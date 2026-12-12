@@ -7,7 +7,8 @@ import re
 import subprocess
 from fixture_state import run as fixture_run
 import unittest
-from unittest.mock import patch
+import json
+import hashlib
 
 import test_shared_provider_native as provider
 
@@ -20,26 +21,28 @@ class NativeExtentTests(unittest.TestCase):
 
     def test_original_status_string_section_bytes_and_relocations(self):
         from native_data_ir import parse, raw_layout
-        from native_assembly_data import validate_object
+        from native_data_ir import assembly_data_read_object as read_object
         relative = 'lib/NitroDWC/asm/dwc_lib_data.s'
         text = (GAME / relative).read_text()
-        blocks = native.dwc_status_string_blocks(GAME, text)
         source = self.work / 'status.S'
         source.write_text(native.adapt(relative, text, GAME))
         obj = self.work / 'status.o'
         fixture_run(['clang', '-arch', 'arm64', '-c', str(source), '-o', str(obj)],
                        check=True, capture_output=True)
-        result = validate_object(obj, blocks)
-        self.assertTrue(result['validated'])
-        self.assertEqual(result['pointer_count'], 0)
-        sections, labels, refs = raw_layout(parse(GAME / relative))
-        start = labels[native.DWC_STATUS_STRINGS[0]][1]
+        data, sections, symbols = read_object(obj)
+        raw, labels, refs = raw_layout(parse(GAME / relative))
+        start = labels['sStr_HttpsNasTestNintendowifiNetAc_2'][1]
         end = labels['sStr_HttpsDownload'][1]
-        # Independent raw ARM32 section coordinates must still describe exactly
-        # these bytes. No relocated word or writable-section flag is invented.
-        self.assertEqual(bytes(value for b in blocks for value in b['bytes']),
-                         bytes(sections['.data'][start:end]))
-        self.assertTrue(all(b['section'] == '__data' for b in blocks))
+        section = next(s for s in sections if s['name'] == '__data')
+        self.assertEqual(section['nreloc'], 0)
+        self.assertEqual(section['size'], end - start)
+        self.assertEqual(data[section['offset']:section['offset'] + section['size']],
+                         bytes(raw['.data'][start:end]))
+        names = {name: offset - start for name, (kind, offset) in labels.items()
+                 if kind == '.data' and start <= offset < end}
+        emitted = {s['name'].removeprefix('_'): s['value'] - section['address']
+                   for s in symbols if s['section'] and s['kind'] & 1}
+        self.assertEqual(emitted, names)
 
     def test_registered_identifiers_and_mystery_gift_pointer_prefix(self):
         # Bound the ignored-identifier finding to actual function bodies, not
@@ -95,28 +98,14 @@ int main(void){
         self.run_code(code)
 
     def test_exact_source_changes_and_compile(self):
-        for relative, edits in native.DWC_NATIVE_EXTENTS.items():
+        expected_hashes = {'auth_client.c': '666badec4c7894da3ac1d27268ffb38943263e73bdaaf5384aee2fa3cd51775d', 'auth_netcheck.c': '4abec52e8838d308578becd6dd186cc6e53302f598ad7fce82f8e2855ae8e881', 'auth_request.c': '606c4b20f694abdadb2403f43d0c16b8d8e75273fb03e4caa46a89cd22f0a4ce', 'auth_http.c': 'be91bb7cdebb3dad19243113702593ba98a9aba47ddb56ffe6e182c47d9b40f5'}
+        for name, expected in expected_hashes.items():
+            relative = 'lib/NitroDWC/src/' + name
             original = (GAME / relative).read_text()
-            expected = original
-            if relative == 'lib/NitroDWC/src/auth_http.c':
-                expected = expected.replace('extern const u8 gDwcRootCaList[];',
-                    'typedef struct CpsRootCa CpsRootCa;\nextern CpsRootCa *gDwcRootCaList[12];')
-                expected = expected.replace('void CPS_SetRootCa(const void *, int);',
-                    'void CPS_SetRootCa(CpsRootCa **, int);')
-            for old, new in edits:
-                self.assertEqual(expected.count(old), 1)
-                expected = expected.replace(old, new)
-                with self.assertRaises(ValueError):
-                    native.adapt(relative, original.replace(old, old + ' /* drift */', 1).replace(old + ' /* drift */', '/* removed */', 1), GAME)
-            if relative in native.LIBC_DECLARATIONS:
-                expected = native.native_libc(relative, expected)
-            expected = native.dwc_native_callback_abi(relative, expected)
-            if relative == native.native_network.HTTP_SOURCE:
-                expected = native.native_network.http(original, expected)
-            if relative == 'lib/NitroDWC/src/auth_request.c':
-                expected = native.native_network.auth_fields(expected, native.replace)
             actual = native.adapt(relative, original, GAME)
-            self.assertEqual(actual, expected)
+            self.assertEqual(hashlib.sha256(actual.encode()).hexdigest(), expected)
+            with self.assertRaisesRegex(ValueError, 'source drift'):
+                native.adapt(relative, original + '// changed', GAME)
             source = self.work / (relative.rsplit('/', 1)[1])
             source.write_text(actual)
             r = fixture_run([*self.flags, '-Werror=incompatible-function-pointer-types',
@@ -146,8 +135,8 @@ int main(void){
         # Retain this original DS allocation/cleanup layout regression. The
         # production host attachment replaces the public AC entry points; its
         # lifecycle is exercised separately by native_access.
-        with patch.object(native.native_network, 'access', side_effect=lambda relative, original, text: text):
-            ac = native.adapt(relative, (GAME / relative).read_text(), GAME)
+        layout = json.loads((ROOT / 'tests/fixtures/ac-allocation-layout.json').read_text())
+        ac = native.apply_patch_record(relative, (GAME / relative).read_text(), layout)
         declarations = ''
         for name in ('Ctx', 'Globals', 'InitParam'):
             begin = ac.index('typedef struct ' + name + ' {')

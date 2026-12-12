@@ -11,8 +11,8 @@ import sys
 import time
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'compiler/guest32'),str(ROOT/'cmake')]
-from native_data_ir import parse,raw_layout
-from incremental import prepare as prepare_command, Pending, snapshot_tools
+from native_data_ir import parse, raw_layout
+from image import incremental_prepare as prepare_command, incremental_Pending as Pending, incremental_snapshot_tools as snapshot_tools
 
 
 def compile_step(command, tools, *, execute=True, deadline=None):

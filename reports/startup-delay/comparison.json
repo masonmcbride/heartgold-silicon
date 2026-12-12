@@ -1,0 +1,65 @@
+{
+  "baseline": {
+    "build_seconds": 164.34887808300118,
+    "first_present_ms": 11074.221791,
+    "warm_median_ms": 488.5374165,
+    "warm_min_ms": 480.494459,
+    "warm_max_ms": 504.144959,
+    "main_ms": 10611.058,
+    "bindings_ms": 203.8889999999992,
+    "window_ms": 10891.026,
+    "desktop_audio_ms": 10974.264,
+    "first_minus_warm_median_ms": 10585.6843745,
+    "build_exit_to_launch_ms": 2.992,
+    "build_plus_first_frame_seconds": 175.4230998740012
+  },
+  "after": {
+    "build_seconds": 162.0625715419992,
+    "first_present_ms": 348.318125,
+    "warm_median_ms": 338.88575,
+    "warm_min_ms": 297.2255,
+    "warm_max_ms": 380.153084,
+    "main_ms": 28.873,
+    "bindings_ms": 43.74799999999999,
+    "window_ms": 166.423,
+    "desktop_audio_ms": 262.604,
+    "first_minus_warm_median_ms": 9.432375000000036,
+    "build_exit_to_launch_ms": 2.802,
+    "build_plus_first_frame_seconds": 162.4108896669992
+  },
+  "latency_reduction_percent": 96.85469433813329,
+  "native_images": 121,
+  "strong_application_imports": 19018,
+  "missing_imports": 0,
+  "binding_slots": 19568,
+  "unique_target_lookups": 4669,
+  "build_intervals": {
+    "native-overlays/icon-ready.stamp": {
+      "start_ms": 54027,
+      "end_ms": 55210
+    },
+    "native-overlays/startup-ready.stamp": {
+      "start_ms": 55210,
+      "end_ms": 67196
+    },
+    "test-state/ready.json": {
+      "start_ms": 54028,
+      "end_ms": 107681
+    }
+  },
+  "assessment_overlap_ms": 11986,
+  "unchanged_build": {
+    "startup_and_icon_stamps_unchanged": true,
+    "assessment_actions_executed": 0,
+    "timings": {
+      "Bootstrap": 1.0,
+      "Dependencies and configure": 0.968,
+      "Source audit": 0.393,
+      "Native build": 1.459,
+      "Symbol closure": 0.164,
+      "ARM64 executable": 0.008,
+      "Testing": 21.856,
+      "CTest evidence": 2.892
+    }
+  }
+}

@@ -15,15 +15,15 @@ def main():
     a=p.parse_args();b=a.build.resolve();out=b/'native-overlays/guest32-admission'
     sys.path[:0]=[str(ROOT/'cmake'),str(ROOT/'compiler/guest32')]
     from native_image_graph import parse_manifest
-    from original_layout import overlay_id_constants
-    from native_data_ir import parse,raw_layout
+    from image import original_layout_overlay_id_constants as overlay_id_constants
+    from native_data_ir import parse, raw_layout
     game=ROOT/'upstream/pokeheartgold'
     original=parse_manifest(game/'main.lsf')
     data,labels,refs=raw_layout(parse(game/'asm/gts_data.s',constants=overlay_id_constants(game,original)))
     section,offset=labels['gGtsTradeSequenceTemplate']
     assert int.from_bytes(data[section][offset+12:offset+16],'little')==original['OVY_71']['id']
     assert (section,offset+12) not in refs
-    r=subprocess.run([sys.executable,'-B',str(ROOT/'cmake/guest32_admission.py'),
+    r=subprocess.run([sys.executable,'-B',str(ROOT/'cmake/guest32_closure.py'), "--task", 'guest32_admission',
         '--build',str(b),'--closure',str(b/'provider-closure170'),'--out',str(out),
         '--llvm-bin',str(a.llvm_bin),'--lowerer',str(a.lowerer)],capture_output=True,text=True)
     assert r.returncode != 0 and 'admission rejected' in r.stderr,r.stdout+r.stderr

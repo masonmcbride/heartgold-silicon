@@ -1,0 +1,316 @@
+--- src/font_data.c
++++ native/src/font_data.c
+@@ -1,3 +1,4 @@
++#include "os/unicode_text.h"
+ #include "font_data.h"
+ 
+ #include "global.h"
+@@ -147,8 +148,31 @@
+ #pragma unused(fontData)
+ }
+ 
++int HG_FontDataUnicode(struct FontData *fontData, uint32_t scalar, struct GlyphInfo *ret) {
++    u8 tiles[64], width;
++    if (!HG_TextGlyph(scalar, fontData->header.fixedHeight,
++            fontData->isFixedWidthFont ? fontData->header.fixedWidth : 0, tiles, &width)) return FALSE;
++    for (int i = 0; i < 4; ++i) DecompressGlyphTile(tiles + i * 16, ret->data + i * 32);
++    ret->width = width;
++    ret->height = fontData->header.fixedHeight;
++    return TRUE;
++}
++
++static u32 HG_StringGlyphWidth(struct FontData *fontData, const u16 **string) {
++    const u16 *start = *string;
++    uint32_t scalar = HG_TextRead(string);
++    if (*string - start == 2) {
++        u8 width;
++        if (HG_TextGlyph(scalar, fontData->header.fixedHeight,
++                fontData->isFixedWidthFont ? fontData->header.fixedWidth : 0, NULL, &width)) return width;
++        return fontData->glyphWidthFunc(fontData, 428 - 1);
++    }
++    return fontData->glyphWidthFunc(fontData, *start - 1);
++}
++
+ void TryLoadGlyph(struct FontData *fontData, u16 glyphId, struct GlyphInfo *ret) {
+-    if (glyphId <= fontData->header.numGlyphs) {
++    if (glyphId > fontData->header.numGlyphs && HG_FontDataUnicode(fontData, HG_TextUnicode(glyphId), ret)) return;
++    if (glyphId && glyphId <= fontData->header.numGlyphs) {
+         glyphId--;
+     } else {
+         glyphId = 428 - 1;
+@@ -218,8 +242,7 @@
+             }
+             break;
+         } else {
+-            ret += fontData->glyphWidthFunc(fontData, *string - 1) + letterSpacing;
+-            string++;
++            ret += HG_StringGlyphWidth(fontData, &string) + letterSpacing;
+         }
+     }
+     return ret - letterSpacing;
+@@ -236,8 +259,7 @@
+             }
+             break;
+         } else {
+-            ret += fontData->glyphWidthFunc(fontData, *string - 1) + letterSpacing;
+-            string++;
++            ret += HG_StringGlyphWidth(fontData, &string) + letterSpacing;
+         }
+     }
+     return ret - letterSpacing;
+@@ -250,26 +272,32 @@
+             if (*string == EOS) {
+                 return TRUE;
+             }
+-            // bug: if multiple ext ctrl codes in tandem,
+-            // incorrectly returns false
+-        }
+-        if (*string - 1 >= fontData->header.numGlyphs) {
+-            return FALSE;
+-        }
+-        string++;
++            continue;
++        }
++        const u16 *start = string;
++        uint32_t scalar = HG_TextRead(&string);
++        if (string - start == 2 || !*start || *start - 1 >= fontData->header.numGlyphs) {
++            if (!HG_TextGlyph(scalar, fontData->header.fixedHeight,
++                    fontData->isFixedWidthFont ? fontData->header.fixedWidth : 0, NULL, NULL)) return FALSE;
++        }
+     }
+     return TRUE;
+ }
+ 
+ static u32 GetGlyphWidth_VariableWidth(struct FontData *fontData, int glyphId) {
+-    if (glyphId < fontData->header.numGlyphs) {
++    if (glyphId >= 0 && glyphId < fontData->header.numGlyphs) {
+         return fontData->glyphWidths[glyphId];
+     } else {
+-        return fontData->glyphWidths[428 - 1];
++        int width = HG_TextCodeWidth((u16)(glyphId + 1), fontData->header.fixedHeight, 0);
++        return width >= 0 ? width : fontData->glyphWidths[428 - 1];
+     }
+ }
+ 
+ static u32 GetGlyphWidth_FixedWidth(struct FontData *fontData, int glyphId) {
++    if (glyphId < 0 || glyphId >= fontData->header.numGlyphs) {
++        int width = HG_TextCodeWidth((u16)(glyphId + 1), fontData->header.fixedHeight, fontData->header.fixedWidth);
++        if (width >= 0) return width;
++    }
+     return fontData->header.fixedWidth;
+ }
+ 
+@@ -286,8 +314,7 @@
+             cur = 0;
+             string++;
+         } else {
+-            cur += fontData->glyphWidthFunc(fontData, *string - 1) + letterSpacing;
+-            string++;
++            cur += HG_StringGlyphWidth(fontData, &string) + letterSpacing;
+         }
+     }
+     if (ret < cur - letterSpacing) {
+--- src/font.c
++++ native/src/font.c
+@@ -1,3 +1,4 @@
++#include "os/unicode_text.h"
+ #include "font.h"
+ 
+ #include "global.h"
+@@ -104,6 +105,12 @@
+     return &sFontWork->glyph_buffer;
+ }
+ 
++struct GlyphInfo *HG_FontUnicodeGlyph(uint8_t fontId, uint32_t scalar) {
++    if (!HG_FontDataUnicode(sFontWork->fontDataMan[fontId], scalar, &sFontWork->glyph_buffer))
++        return FontID_TryLoadGlyph(fontId, 428);
++    return &sFontWork->glyph_buffer;
++}
++
+ RenderResult FontID_RenderText(int fontId, TextPrinter *printer) {
+     struct TextPrinterSubStruct *sub;
+ 
+--- src/render_text.c
++++ native/src/render_text.c
+@@ -1,3 +1,4 @@
++#include "os/unicode_text.h"
+ #include "render_text.h"
+ 
+ #include "global.h"
+@@ -278,7 +279,14 @@
+             return RENDER_UPDATE;
+         }
+ 
+-        GlyphInfo *glyphInfo = FontID_TryLoadGlyph(subStruct->fontId, currentChar);
++        GlyphInfo *glyphInfo;
++        if (currentChar >= 0xD800 && currentChar <= 0xDBFF &&
++                *printer->template.currentChar.raw >= 0xDC00 && *printer->template.currentChar.raw <= 0xDFFF) {
++            u16 low = *printer->template.currentChar.raw++;
++            glyphInfo = HG_FontUnicodeGlyph(subStruct->fontId, 0x10000 + ((currentChar - 0xD800) << 10) + low - 0xDC00);
++        } else {
++            glyphInfo = FontID_TryLoadGlyph(subStruct->fontId, currentChar);
++        }
+         CopyGlyphToWindow(printer->template.window,
+             glyphInfo->data,
+             glyphInfo->width,
+--- src/naming_screen.c
++++ native/src/naming_screen.c
+@@ -1,3 +1,4 @@
++#include "os/unicode_text.h"
+ #include <naming_screen.h>
+ 
+ #include "global.h"
+@@ -520,6 +521,7 @@
+             NamingScreen_LoadMonIcon(data->monIconCharData, data->plttData, data->playerGenderOrMonSpecies, data->monForm);
+         }
+         sAppData = data;
++        HG_NameBegin(data->entryBufBak, data->maxLen);
+         data->paletteBlink = PaletteBlink_New(NULL, PM_LCD_BOTTOM, 12, HEAP_ID_NAMING_SCREEN);
+         *pState = NS_MAIN_STATE_WAIT_FADE_IN;
+         return TRUE;
+@@ -608,6 +610,20 @@
+ 
+ static NamingScreenMainState NamingScreen_HandleInput(NamingScreenAppData *data, NamingScreenMainState state) {
+     NamingScreenMainState ret = state;
++    HG_NameSync(data->entryBuf, data->textCursorPos);
++    int units = HG_NameTake(data->entryBuf, data->maxLen + 1);
++    if (units >= 0) {
++        data->textCursorPos = units;
++        for (int i = units; i < data->maxLen; ++i) data->entryBuf[i] = CHAR_JP_SPACE;
++        data->entryBuf[data->maxLen] = EOS;
++        FillWindowPixelBuffer(&data->windows[3], 1);
++        if (units) NamingScreen_BlitRawCharactersToWindow(&data->windows[3], data->entryBuf, 0, 0, 12, TEXT_SPEED_INSTANT, MAKE_TEXT_COLOR(14, 15, 1), NULL);
++        CopyWindowToVram(&data->windows[3]);
++        NamingScreen_PrintLastCharacterOfEntryBuf(&data->windows[4], data->entryBuf, data->textCursorPos, data->tmpBuf, data->charBuf, data->unkJapaneseString);
++        NamingScreen_UpdateSprite_HighlightedCharacterInInputBuffer(data->textEntrySprites, data->textCursorPos, data->maxLen);
++        ++data->spriteAnimUpdateReq[5];
++        return ret;
++    }
+ 
+     NamingScreen_GetPlayerInput(data);
+     if (gSystem.newKeys & PAD_BUTTON_SELECT) {
+@@ -694,6 +710,7 @@
+ }
+ 
+ BOOL NamingScreenApp_Exit(OverlayManager *ovyMan, int *pState) {
++    HG_NameEnd();
+     NamingScreenAppData *data = OverlayManager_GetData(ovyMan);
+     NamingScreenArgs *args = OverlayManager_GetArgs(ovyMan);
+ 
+@@ -1516,8 +1533,8 @@
+     int i = 0;
+     int width;
+     int centerX;
+-    u16 pmCharBuf[2];
+-    String *string = String_New(2, HEAP_ID_NAMING_SCREEN);
++    u16 pmCharBuf[3];
++    String *string = String_New(3, HEAP_ID_NAMING_SCREEN);
+     while (rawChars[i] != EOS) {
+         if (rawChars[i] == NAME_SCREEN_CONTROL_DAKU || rawChars[i] == NAME_SCREEN_CONTROL_HANDAKU || rawChars[i] == NAME_SCREEN_CONTROL_SPACE) {
+             // This is unreachable outside of Japan.
+@@ -1529,10 +1546,15 @@
+         } else {
+             pmCharBuf[0] = rawChars[i];
+             pmCharBuf[1] = EOS;
++            if (rawChars[i] >= 0xD800 && rawChars[i] <= 0xDBFF && rawChars[i+1] >= 0xDC00 && rawChars[i+1] <= 0xDFFF) {
++                pmCharBuf[1] = rawChars[i+1];
++                pmCharBuf[2] = EOS;
++            }
+             width = FontID_FlatArray_GetWidth(0, pmCharBuf, 0);
+             CopyU16ArrayToString(string, pmCharBuf);
+             centerX = x + i * spacing + ((spacing - width) / 2);
+             AddTextPrinterParameterizedWithColor(window, 0, string, centerX, y, textSpeed, color, NULL);
++            if (pmCharBuf[1] != EOS) ++i;
+         }
+         ++i;
+     }
+@@ -1586,6 +1608,8 @@
+         character = NAME_SCREEN_CONTROL_SPACE;
+     } else {
+         character = entryBuf[cursorPos - 1];
++        if (cursorPos >= 2 && character >= 0xDC00 && character <= 0xDFFF && entryBuf[cursorPos-2] >= 0xD800 && entryBuf[cursorPos-2] <= 0xDBFF)
++            character = CHAR_JP_SPACE; // Kana variant buttons have one character slot.
+     }
+ 
+     switch (character) {
+@@ -1643,6 +1667,17 @@
+     }
+ }
+ 
++static u16 HG_NameErase(u16 *text, u16 cursor) {
++    if (!cursor) return 0;
++    --cursor;
++    if (cursor && text[cursor] >= 0xDC00 && text[cursor] <= 0xDFFF && text[cursor-1] >= 0xD800 && text[cursor-1] <= 0xDBFF) {
++        text[cursor] = CHAR_JP_SPACE;
++        --cursor;
++    }
++    text[cursor] = EOS;
++    return cursor;
++}
++
+ static NamingScreenMainState NamingScreen_HandleCharacterInput(NamingScreenAppData *data, u16 key, BOOL isButtonInput) {
+     if (key == NAME_SCREEN_CONTROL_SPACE || key == NAME_SCREEN_CONTROL_SKIP) {
+         key = CHAR_JP_SPACE;
+@@ -1694,8 +1729,7 @@
+         break;
+     case NAME_SCREEN_BUTTON_BACK:
+         if (data->textCursorPos != 0) {
+-            data->entryBuf[data->textCursorPos - 1] = EOS;
+-            --data->textCursorPos;
++            data->textCursorPos = HG_NameErase(data->entryBuf, data->textCursorPos);
+             FillWindowPixelBuffer(&data->windows[3], 1);
+             if (data->textCursorPos == 0) {
+                 CopyWindowToVram(&data->windows[3]);
+--- src/application/main_menu/wonder_card_album.c
++++ native/src/application/main_menu/wonder_card_album.c
+@@ -1,3 +1,4 @@
++#include <stdint.h>
+ #include "application/main_menu/wonder_card_album.h"
+ 
+ #include "global.h"
+@@ -194,6 +195,24 @@
+ static BOOL WonderCardAlbum_ShowShareYesNo(void *data, Window *window, u32 color);
+ static BOOL WonderCardAlbum_ShowTrashYesNo(void *data, Window *window, u32 color);
+ 
++// List menu values are 32 bits; native callback addresses are 64 bits.
++static const MysteryGiftMenuFunc HG_AlbumActions[] = {
++    WonderCardAlbum_ReturnToCardMenu, WonderCardAlbum_ConfirmTrash,
++    WonderCardAlbum_SelectShare, WonderCardAlbum_SelectTrash,
++};
++static u32 HG_AlbumActionId(MysteryGiftMenuFunc action) {
++    uintptr_t state = (uintptr_t)action;
++    if (state < 31) return (u32)state;
++    for (u32 i = 0; i < NELEMS(HG_AlbumActions); ++i)
++        if (HG_AlbumActions[i] == action) return 0x10000 + i;
++    GF_ASSERT(FALSE);
++    return 0;
++}
++static MysteryGiftMenuFunc HG_AlbumAction(u32 id) {
++    if (id >= 0x10000 && id - 0x10000 < NELEMS(HG_AlbumActions)) return HG_AlbumActions[id - 0x10000];
++    return NULL;
++}
++
+ static MysteryGiftMenuItem sWonderCardAlbumWirelessYesNoItems[2] = {
+     { msg_0247_00065, (MysteryGiftMenuFunc)ALBUM_STATE_SHARE_FADE_OUT },
+     { msg_0247_00066, WonderCardAlbum_ReturnToCardMenu                },
+@@ -568,7 +587,7 @@
+     album->listMenuItems = ListMenuItems_New(count, HEAP_ID_85);
+     album->msgData = NewMsgDataFromNarc(MSGDATA_LOAD_DIRECT, NARC_msgdata_msg, NARC_msg_msg_0247_bin, HEAP_ID_85);
+     for (i = 0; i < count; i++) {
+-        ListMenuItems_AppendFromMsgData(album->listMenuItems, album->msgData, items[i].msgId, (int)items[i].func);
++        ListMenuItems_AppendFromMsgData(album->listMenuItems, album->msgData, items[i].msgId, HG_AlbumActionId(items[i].func));
+     }
+     DestroyMsgData(album->msgData);
+     template = sWonderCardAlbumListMenuTemplate;
+@@ -940,7 +959,10 @@
+                 return;
+             }
+             sWonderCardAlbumMenuInput = input;
+-            nextState = ((MysteryGiftMenuFunc)input)(manager);
++            MysteryGiftMenuFunc action = HG_AlbumAction(input);
++            GF_ASSERT(action != NULL);
++            if (!action) return;
++            nextState = action(manager);
+             if (nextState != -1) {
+                 *state = nextState;
+             }

@@ -16,7 +16,7 @@ from unittest.mock import patch
 from contextlib import redirect_stdout
 from io import StringIO
 
-import native_link_evidence as lc
+import native_overlay_link as lc
 from shlex import split as shlex_split
 
 
@@ -28,7 +28,7 @@ class UnitTests(unittest.TestCase):
         with patch.object(Path,'is_file',return_value=True), \
              patch.object(lc.subprocess,'run',return_value=result), \
              patch.object(lc.shlex,'split',wraps=shlex_split) as split:
-            tokens=lc.recorded_link_tokens(ROOT/'build/game','game')
+            tokens=lc.link_evidence_recorded_link_tokens(ROOT/'build/game','game')
         self.assertEqual(tokens,['clang','object with spaces.o','-o','game with spaces'])
         self.assertEqual(split.call_count,1)
 
@@ -39,17 +39,17 @@ class UnitTests(unittest.TestCase):
             'clang -c later.c -o later.o\n','')
         with patch.object(Path,'is_file',return_value=True), \
              patch.object(lc.subprocess,'run',return_value=result):
-            self.assertEqual(lc.recorded_link_tokens(ROOT/'build/game','game'),
+            self.assertEqual(lc.link_evidence_recorded_link_tokens(ROOT/'build/game','game'),
                              ['clang','final.o','-o','final'])
         result.stdout='clang -c later.c -o later.o\n'
         with patch.object(Path,'is_file',return_value=True), \
              patch.object(lc.subprocess,'run',return_value=result):
             with self.assertRaisesRegex(ValueError,'No Ninja linker invocation'):
-                lc.recorded_link_tokens(ROOT/'build/game','game')
+                lc.link_evidence_recorded_link_tokens(ROOT/'build/game','game')
 
     def test_posix_nm_and_archive_members(self):
         nm = '/tmp/liba.a[a.o]: _foo T 0 9\n/tmp/liba.a[b.o]: _bar U\n/tmp/main.o: _foo U\n'
-        objects = lc.parse_nm(nm, [Path('/tmp/liba.a'), Path('/tmp/main.o')])
+        objects = lc.link_evidence_parse_nm(nm, [Path('/tmp/liba.a'), Path('/tmp/main.o')])
         self.assertEqual(objects['/tmp/liba.a::a.o'].defs['_foo'], 'T')
         self.assertEqual(objects['/tmp/liba.a::b.o'].undefs, {'_bar'})
         self.assertEqual(objects['/tmp/main.o'].undefs, {'_foo'})
@@ -58,17 +58,17 @@ class UnitTests(unittest.TestCase):
         with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as d:
             path = Path(d) / 'ledger.md'
             path.write_text('| S001 | _bar | OVL-01 | make it | test it | Not started |\n')
-            self.assertEqual(lc.load_ledger(path)['_bar']['pkg'], 'OVL-01')
+            self.assertEqual(lc.link_evidence_load_ledger(path)['_bar']['pkg'], 'OVL-01')
 
     def test_ld64_diagnostic(self):
         with fixture_workspace(Path(__file__).resolve().parents[1]/'build/game',self) as d:
             path = Path(d) / 'actual.log'
             path.write_text('Undefined symbols for architecture arm64:\n  "_abc", referenced from:\n'
                             '      _main in main.o\n  "_def", referenced from:\n')
-            self.assertEqual(lc.load_linker_diagnostic(path), {'_abc', '_def'})
+            self.assertEqual(lc.link_evidence_load_linker_diagnostic(path), {'_abc', '_def'})
 
     def test_scc(self):
-        cycles = lc.components({'a': {'b'}, 'b': {'a'}, 'c': {'b'}})
+        cycles = lc.link_evidence_components({'a': {'b'}, 'b': {'a'}, 'c': {'b'}})
         self.assertEqual(cycles, [['b', 'a']])
 
 
@@ -100,7 +100,7 @@ class IntegrationTests(unittest.TestCase):
                     project=str(p), build='build', link=str(cmd_file),
                     lsf=None, ledger='ledger.md', diagnostic=None,
                     out='build/analysis', nm='nm', arch='arm64'))()
-                self.assertEqual(lc.run(args), 0)
+                self.assertEqual(lc.link_evidence_run(args), 0)
             result = json.loads((build / 'analysis/analysis.json').read_text())
             self.assertEqual(result['metadata']['modeled_unresolved'], 0)
             self.assertEqual(result['metadata']['tracked_symbols'], 1)
@@ -124,13 +124,13 @@ class IntegrationTests(unittest.TestCase):
             for stem in ('a', 'b'):
                 fixture_run(['ar', 'qc', str(p / ('lib' + stem + '.a')),
                                 str(p / (stem + '.o'))], check=True, capture_output=True)
-            objects, errors = lc.scan_binary_files(list(p.glob('*.o')) + list(p.glob('*.a')), 'nm', None)
+            objects, errors = lc.link_evidence_scan_binary_files(list(p.glob('*.o')) + list(p.glob('*.a')), 'nm', None)
             self.assertFalse(errors)
-            selected, _ = lc.model_extraction([
-                lc.LinkInput(str(p / 'main.o'), 'object'),
-                lc.LinkInput(str(p / 'libb.a'), 'archive'),
-                lc.LinkInput(str(p / 'liba.a'), 'archive')], objects)
-            self.assertEqual(lc.undefined_of(selected, objects), {'_b' if sys.platform == 'darwin' else 'b'})
+            selected, _ = lc.link_evidence_model_extraction([
+                lc.link_evidence_LinkInput(str(p / 'main.o'), 'object'),
+                lc.link_evidence_LinkInput(str(p / 'libb.a'), 'archive'),
+                lc.link_evidence_LinkInput(str(p / 'liba.a'), 'archive')], objects)
+            self.assertEqual(lc.link_evidence_undefined_of(selected, objects), {'_b' if sys.platform == 'darwin' else 'b'})
 
 
 if __name__ == '__main__':

@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cmake'))
-import native_overlay_manifest as manifest
+import native_image_graph as manifest
 
 
 class ManifestTests(unittest.TestCase):
@@ -21,20 +21,20 @@ class ManifestTests(unittest.TestCase):
             binary=Path(d);out=binary/'native-overlays';adapted=binary/'native'
             names=['OVY_36','intro_title','OVY_62','ds_protect']
             model=graph(game,binary)
-            before=manifest.generate(game,out,names.copy(),adapted,supported=True)
+            before=manifest.overlay_manifest_generate(game,out,names.copy(),adapted,supported=True)
             outputs={p.name:p.read_bytes() for p in out.iterdir() if p.is_file()}
-            after=manifest.generate(game,out,names.copy(),adapted,supported=True,model=model)
+            after=manifest.overlay_manifest_generate(game,out,names.copy(),adapted,supported=True,model=model)
             self.assertEqual(before,after)
             self.assertEqual(outputs,{p.name:p.read_bytes() for p in out.iterdir() if p.is_file()})
             wrong=copy.deepcopy(model);wrong['images']['OVY_36']['after']=[]
             with self.assertRaisesRegex(ValueError,'membership differs'):
-                manifest.generate(game,out,names.copy(),adapted,model=wrong)
+                manifest.overlay_manifest_generate(game,out,names.copy(),adapted,model=wrong)
             with self.assertRaisesRegex(ValueError,'output roots differ'):
-                manifest.generate(game,binary/'wrong', ['OVY_72'],adapted,model=model)
+                manifest.overlay_manifest_generate(game,binary/'wrong', ['OVY_72'],adapted,model=model)
 
     def test_original_membership_ids_and_after(self):
         game = ROOT / 'upstream/pokeheartgold'
-        images = manifest.parse_manifest(game / 'main.lsf')
+        images = manifest.overlay_manifest_parse_manifest(game / 'main.lsf')
         self.assertEqual(len([i for i in images.values() if i['kind'] == 'Overlay']), 129)
         self.assertEqual(images['OVY_37'], dict(name='OVY_37', kind='Overlay', id=37,
             after=['main'], objects=['src/application/drawing_session/drawing_session.o']))
@@ -42,7 +42,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(images['OVY_62']['id'], 62)
         self.assertEqual(images['OVY_36']['id'], 36)
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', ROOT/'build')) as d:
-            selected = manifest.generate(game, Path(d), ['OVY_36', 'intro_title', 'OVY_62', 'OVY_37'])
+            selected = manifest.overlay_manifest_generate(game, Path(d), ['OVY_36', 'intro_title', 'OVY_62', 'OVY_37'])
             self.assertEqual([i['id'] for i in selected], [36, 37, 60, 62])
             self.assertIn('HG_NATIVE_OVERLAY(37)', (Path(d)/'registry.inc').read_text())
             self.assertEqual(len(selected[1]['sources']), 1)
@@ -50,13 +50,13 @@ class ManifestTests(unittest.TestCase):
     def test_missing_provider_rejected(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get('HEARTGOLD_TEST_BINARY_DIR', ROOT/'build')) as d:
             with self.assertRaisesRegex(ValueError, 'missing native C provider'):
-                manifest.select({'OVY_0': dict(kind='Overlay', name='OVY_0', id=0,
+                manifest.overlay_manifest_select({'OVY_0': dict(kind='Overlay', name='OVY_0', id=0,
                     objects=['asm/test.o'], after=['main'])}, ['OVY_0'], Path(d))
 
     def test_explicit_native_protection_policy_preserves_image_provenance(self):
         game = ROOT / 'upstream/pokeheartgold'
-        original = manifest.parse_manifest(game/'main.lsf')
-        image = manifest.select(original, ['ds_protect'], game)[0]
+        original = manifest.overlay_manifest_parse_manifest(game/'main.lsf')
+        image = manifest.overlay_manifest_select(original, ['ds_protect'], game)[0]
         self.assertEqual(image['id'], 123)
         self.assertEqual(image['objects'], original['ds_protect']['objects'])
         self.assertEqual(len(image['objects']), 18)
@@ -74,7 +74,7 @@ class ManifestTests(unittest.TestCase):
                 path = Path(d)/'main.lsf'
                 path.write_text(text)
                 with self.assertRaisesRegex(ValueError, message):
-                    manifest.parse_manifest(path)
+                    manifest.overlay_manifest_parse_manifest(path)
 
 
 if __name__ == '__main__':

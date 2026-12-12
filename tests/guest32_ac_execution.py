@@ -6,7 +6,7 @@ import struct
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'cmake'))
-from dwc_native_data import pin, view, RODATA, DATA
+from native_data_ir import dwc_native_data_pin as pin, dwc_native_data_view as view, dwc_native_data_RODATA as RODATA, dwc_native_data_DATA as DATA
 
 
 def build_ac(game,build,out,llvm,run,flags):

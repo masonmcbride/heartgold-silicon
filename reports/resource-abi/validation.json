@@ -1,0 +1,30 @@
+{
+  "canonical_build": "./build.sh",
+  "exit_status": 0,
+  "ctest_total": 159,
+  "ctest_passed": 159,
+  "native_images": 121,
+  "required_application_imports": 19018,
+  "missing_application_imports": 0,
+  "resource_test": {
+    "sanitizers": [
+      "address",
+      "undefined"
+    ],
+    "authentic_samples": 50,
+    "scanned_assets": 16877,
+    "constructed_formats": [
+      "NMCR",
+      "NMAR",
+      "NFTR"
+    ],
+    "allocations_above_4GiB": true,
+    "original_vblank_callback": true,
+    "immutable_file_comparison": true,
+    "deferred_consumption": true
+  },
+  "gameplay_validation": "omitted at user request; no encounter/menu completion claimed",
+  "pinned_sources_unchanged": true,
+  "production_save_unchanged": true,
+  "limitations": "See README.md per-format matrix and historical crash analysis."
+}

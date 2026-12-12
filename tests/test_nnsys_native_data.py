@@ -9,7 +9,7 @@ import sys
 import re
 import struct
 from provider_software_execution import compile_step
-from incremental import snapshot_tools
+from image import incremental_snapshot_tools as snapshot_tools
 
 p=argparse.ArgumentParser(description=__doc__)
 p.add_argument('--build',type=Path,required=True)
@@ -171,8 +171,8 @@ for i,path in enumerate(sources):
     run([args[0],*flags,*extra,'-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-c',str(path),'-o',str(obj)])
     objects.append(str(obj))
 sys.path.insert(0,str(root/'cmake'))
-import native_link_evidence as lc
-inputs,missing=lc.parse_link_command(build/'CMakeFiles/heartgold.dir/link.txt',build)
+import native_overlay_link as lc
+inputs,missing=lc.link_evidence_parse_link_command(build/'CMakeFiles/heartgold.dir/link.txt',build)
 # This fixture links its own instrumented consumers against production archives.
 # Executable objects (including the overlay registry blocked on image closure)
 # are not fixture inputs. Require every actual archive, without relying on stale
@@ -182,7 +182,7 @@ assert not missing_archives, missing_archives
 libraries=list(dict.fromkeys(i.file for i in inputs if i.file.endswith('.a')))
 # Carry the system frameworks declared by the production graph as well as its
 # archives. Native host objects must retain their real platform dependencies.
-production_link=lc.recorded_link_tokens(build,'heartgold')
+production_link=lc.link_evidence_recorded_link_tokens(build,'heartgold')
 platform_flags=[]
 for i,token in enumerate(production_link[:-1]):
     if token in ('-framework','-weak_framework','-isysroot'):
@@ -286,11 +286,11 @@ print('Original Bag, Apricorn and Safari consumer record sizes verified')
 # Every recovered movement-step relocation must use the exact original native
 # BOOL(LocalMapObject *) callback ABI, checked against the real definitions.
 sys.path.insert(0,str(root/'cmake'))
-import native_assembly_data as assembly
+import native_data_ir as assembly
 targets=set()
 game=root/'upstream/pokeheartgold'
 for member in ['unk_data_020FD978','map_object_movement_command_steps']:
-    for block in assembly.recipe(game,'asm/'+member+'.o'):targets.update(block['pointers'])
+    for block in assembly.assembly_data_recipe(game,'asm/'+member+'.o'):targets.update(block['pointers'])
 entries=json.loads((build/'compile_commands.json').read_text())
 commands_entry=next(e for e in entries if e['file'].endswith('/src/map_object_movement_commands.c'))
 probe=work/'movement-callbacks.c'
